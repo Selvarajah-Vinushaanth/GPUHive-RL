@@ -44,11 +44,15 @@ VENV_PY="${VENV_PATH}/bin/python"
 VENV_PIP="${VENV_PATH}/bin/pip"
 echo -e "${GREEN}[+] Active virtual environment: ${VENV_PY}${NC}"
 
-# 3. Build Native C++ / CUDA Execution Engine
+# 3. Install Python Dependencies
+echo -e "${BLUE}[*] Installing dependencies from requirements.txt...${NC}"
+${VENV_PIP} install -r "${REPO_ROOT}/requirements.txt" 2>/dev/null || true
+
+# 4. Build Native C++ / CUDA Execution Engine
 echo -e "${BLUE}[*] Compiling Native C++ / CUDA Execution Engine (libgpuhive_exec.so)...${NC}"
 bash "${REPO_ROOT}/gpuhive-runtime/scripts/build_runtime.sh"
 
-# 4. Link Planes into Site-Packages
+# 5. Link Planes into Site-Packages
 echo -e "${BLUE}[*] Linking Decision Plane & Runtime Plane into Python environment...${NC}"
 SITE_PKG="$(${VENV_PY} -c "import site; print(site.getsitepackages()[0])" 2>/dev/null || echo "${VENV_PATH}/lib/python${PY_VER}/site-packages")"
 mkdir -p "${SITE_PKG}"
@@ -56,8 +60,7 @@ mkdir -p "${SITE_PKG}"
 echo "${REPO_ROOT}/gpuhive-rl/src" > "${SITE_PKG}/gpuhive.pth"
 echo "${REPO_ROOT}/gpuhive-runtime/src" > "${SITE_PKG}/gpuhive_runtime.pth"
 
-
-# 5. Sanity Check
+# 6. Sanity Check
 echo -e "${BLUE}==================================================================${NC}"
 echo -e "${BLUE} Running GPUHive Environment Sanity Check...                      ${NC}"
 echo -e "${BLUE}==================================================================${NC}"
