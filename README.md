@@ -140,9 +140,14 @@ uv run examples/03_inspect_rl_decision.py
 
 ### Standard Setup with `pip`
 ```bash
+# 1. Create virtual environment
 python3 -m venv .venv
 source .venv/bin/activate
+
+# 2. Install workspace planes
 pip install -e ./gpuhive-rl -e ./gpuhive-runtime
+
+# 3. Build native C++/CUDA execution engine
 ./gpuhive-runtime/scripts/build_runtime.sh
 ```
 
