@@ -111,17 +111,41 @@ fyp-ag/
 
 ## ⚡ Quick Start
 
-### 1-Command Automated Setup
-Clone the repository and run the setup script:
+### 1-Command Automated Setup (Recommended)
+Clone the repository and run the setup script (automatically detects and leverages `uv` if present):
 ```bash
-git clone https://github.com/gpuhive/gpuhive.git
+git clone https://github.com/Selvarajah-Vinushaanth/gpuhive.git
 cd gpuhive
 ./setup.sh
 ```
 
-Activate the generated virtual environment:
+### Manual Setup with `uv` (⚡ 10-100x Faster)
+If you use [Astral `uv`](https://github.com/astral-sh/uv):
 ```bash
-source venv/bin/activate
+# 1. Create virtual environment
+uv venv .venv
+source .venv/bin/activate
+
+# 2. Install dependencies & monorepo planes
+uv pip install -r requirements.txt
+uv pip install -e ./gpuhive-rl -e ./gpuhive-runtime
+
+# 3. Build native C++/CUDA execution engine
+./gpuhive-runtime/scripts/build_runtime.sh
+
+# 4. Run scripts directly with uv
+uv run examples/01_standard_workload_gemm.py
+uv run examples/02_custom_kernel.py
+uv run examples/03_inspect_rl_decision.py
+```
+
+### Standard Setup with `pip`
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+./gpuhive-runtime/scripts/build_runtime.sh
+pip install -e ./gpuhive-rl -e ./gpuhive-runtime
 ```
 
 ---
