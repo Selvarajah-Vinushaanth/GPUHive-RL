@@ -143,7 +143,8 @@ extern "C" int gpuhive_exec_custom_{safe_hash}(const float* in, float* out, int6
             "t_idle_ms": 0.0,
             "backend": self.backend_name,
             "config_hash": config_hash,
-            "cached_binary": str(cached_so)
+            "cached_binary": str(cached_so),
+            "decision": decision
         }
         return out_arr, metrics
 
@@ -165,6 +166,7 @@ extern "C" int gpuhive_exec_custom_{safe_hash}(const float* in, float* out, int6
         metrics["cached_binary"] = str(cached_binary)
         metrics["backend"] = self.backend_name
         metrics["config_hash"] = decision.get("config_hash", "000000")
+        metrics["decision"] = decision
         return result, metrics
 
     def _submit_conv2d(
@@ -184,6 +186,7 @@ extern "C" int gpuhive_exec_custom_{safe_hash}(const float* in, float* out, int6
         metrics["cached_binary"] = str(cached_binary)
         metrics["backend"] = self.backend_name
         metrics["config_hash"] = decision.get("config_hash", "000000")
+        metrics["decision"] = decision
         return result, metrics
 
     def _submit_stencil(
@@ -203,6 +206,7 @@ extern "C" int gpuhive_exec_custom_{safe_hash}(const float* in, float* out, int6
         metrics["cached_binary"] = str(cached_binary)
         metrics["backend"] = self.backend_name
         metrics["config_hash"] = decision.get("config_hash", "000000")
+        metrics["decision"] = decision
         return result, metrics
 
     def _submit_reduce(
@@ -222,6 +226,7 @@ extern "C" int gpuhive_exec_custom_{safe_hash}(const float* in, float* out, int6
         metrics["cached_binary"] = str(cached_binary)
         metrics["backend"] = self.backend_name
         metrics["config_hash"] = decision.get("config_hash", "000000")
+        metrics["decision"] = decision
         return result, metrics
 
     def _submit_batched_infer(
@@ -242,6 +247,7 @@ extern "C" int gpuhive_exec_custom_{safe_hash}(const float* in, float* out, int6
         metrics["cached_binary"] = str(cached_binary)
         metrics["backend"] = self.backend_name
         metrics["config_hash"] = decision.get("config_hash", "000000")
+        metrics["decision"] = decision
         return result, metrics
 
     def _get_rl_decision(self, kernel_name: str, dim0: int, dim1: int, dim2: int) -> Dict[str, Any]:
