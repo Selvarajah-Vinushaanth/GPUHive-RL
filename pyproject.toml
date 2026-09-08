@@ -33,3 +33,4 @@ members = [
 [tool.uv.sources]
 gpuhive = { workspace = true }
 gpuhive-runtime = { workspace = true }
+

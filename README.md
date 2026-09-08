@@ -126,8 +126,7 @@ If you use [Astral `uv`](https://github.com/astral-sh/uv):
 uv venv .venv
 source .venv/bin/activate
 
-# 2. Install dependencies & monorepo planes
-uv pip install -r requirements.txt
+# 2. Install workspace planes (auto-installs all dependencies from pyproject.toml)
 uv pip install -e ./gpuhive-rl -e ./gpuhive-runtime
 
 # 3. Build native C++/CUDA execution engine
@@ -143,9 +142,8 @@ uv run examples/03_inspect_rl_decision.py
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt
-./gpuhive-runtime/scripts/build_runtime.sh
 pip install -e ./gpuhive-rl -e ./gpuhive-runtime
+./gpuhive-runtime/scripts/build_runtime.sh
 ```
 
 ---

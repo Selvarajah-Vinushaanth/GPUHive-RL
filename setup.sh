@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# GPUHive: One-Step Automated Setup Script (with uv & standard pip support)
+# GPUHive: One-Step Automated Setup Script (uv & pip compatible)
 # Department of Computer Science & Engineering, University of Moratuwa
 # ==============================================================================
 set -e
@@ -18,59 +18,45 @@ echo -e "${BLUE}================================================================
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "${REPO_ROOT}"
 
-# 1. Detect uv or fallback to standard python
+# 1. Environment and Package Manager Detection
+VENV_PATH="${REPO_ROOT}/.venv"
 HAS_UV=false
+
 if command -v uv >/dev/null 2>&1; then
     HAS_UV=true
     echo -e "${GREEN}[+] Detected uv (Astral): ultra-fast package manager enabled ⚡${NC}"
-    echo -e "${GREEN}    Version: $(uv --version)${NC}"
+    if [ ! -d "${VENV_PATH}" ]; then
+        echo -e "${BLUE}[*] Creating virtual environment with uv...${NC}"
+        uv venv "${VENV_PATH}"
+    fi
+    VENV_PY="${VENV_PATH}/bin/python"
+    VENV_PIP="${VENV_PATH}/bin/pip"
+    echo -e "${BLUE}[*] Installing packages via uv pip...${NC}"
+    uv pip install -e "${REPO_ROOT}/gpuhive-rl" -e "${REPO_ROOT}/gpuhive-runtime" 2>/dev/null || true
 else
-    echo -e "${YELLOW}[!] uv not detected. Using standard Python venv + pip.${NC}"
-    echo -e "${YELLOW}    Tip: Install uv for 10-100x faster setup (curl -LsSf https://astral.sh/uv/install.sh | sh)${NC}"
-fi
-
-# 2. Virtual Environment Setup (.venv)
-VENV_PATH="${REPO_ROOT}/.venv"
-
-if [ "$HAS_UV" = true ]; then
-    echo -e "${BLUE}[*] Creating/syncing virtual environment with uv...${NC}"
-    uv venv "${VENV_PATH}"
-    source "${VENV_PATH}/bin/activate"
-    
-    echo -e "${BLUE}[*] Installing dependencies with uv pip...${NC}"
-    uv pip install -r "${REPO_ROOT}/requirements.txt" 2>/dev/null || true
-    
-    echo -e "${BLUE}[*] Installing gpuhive-rl & gpuhive-runtime in editable mode...${NC}"
-    uv pip install -e "${REPO_ROOT}/gpuhive-rl" 2>/dev/null || true
-    uv pip install -e "${REPO_ROOT}/gpuhive-runtime" 2>/dev/null || true
-else
+    echo -e "${YELLOW}[!] uv not detected. Using standard Python venv.${NC}"
     PYTHON_BIN="$(which python3 || which python || true)"
     if [ -z "${PYTHON_BIN}" ]; then
         echo -e "${RED}[ERROR] Python 3 not found in PATH. Please install Python >= 3.10.${NC}"
         exit 1
     fi
-
-    PY_VER="$(${PYTHON_BIN} -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')"
-    echo -e "${GREEN}[+] Detected Python version: ${PY_VER}${NC}"
-
     if [ ! -d "${VENV_PATH}" ]; then
         echo -e "${BLUE}[*] Creating virtual environment at ./.venv ...${NC}"
         ${PYTHON_BIN} -m venv --system-site-packages "${VENV_PATH}"
     fi
-
-    source "${VENV_PATH}/bin/activate"
-    
-    echo -e "${BLUE}[*] Installing dependencies from requirements.txt...${NC}"
-    pip install -r "${REPO_ROOT}/requirements.txt" 2>/dev/null || true
+    VENV_PY="${VENV_PATH}/bin/python"
+    VENV_PIP="${VENV_PATH}/bin/pip"
+    echo -e "${BLUE}[*] Installing packages via pip...${NC}"
+    ${VENV_PIP} install --no-build-isolation -e "${REPO_ROOT}/gpuhive-rl" -e "${REPO_ROOT}/gpuhive-runtime" 2>/dev/null || true
 fi
 
-# 3. Build Native C++ / CUDA Execution Engine
+echo -e "${GREEN}[+] Active virtual environment: ${VENV_PY}${NC}"
+
+# 2. Build Native C++ / CUDA Execution Engine
 echo -e "${BLUE}[*] Compiling Native C++ / CUDA Execution Engine (libgpuhive_exec.so)...${NC}"
 bash "${REPO_ROOT}/gpuhive-runtime/scripts/build_runtime.sh"
 
-VENV_PY="${VENV_PATH}/bin/python"
-
-# 4. Link Planes into Site-Packages (guarantees offline & local import availability)
+# 3. Link Planes into Site-Packages (guarantees offline & local import availability)
 echo -e "${BLUE}[*] Linking Decision Plane & Runtime Plane into Python environment...${NC}"
 SITE_PKG="$(${VENV_PY} -c "import site; print(site.getsitepackages()[0])" 2>/dev/null || echo "${VENV_PATH}/lib/python3/site-packages")"
 mkdir -p "${SITE_PKG}"
@@ -78,7 +64,7 @@ mkdir -p "${SITE_PKG}"
 echo "${REPO_ROOT}/gpuhive-rl/src" > "${SITE_PKG}/gpuhive.pth"
 echo "${REPO_ROOT}/gpuhive-runtime/src" > "${SITE_PKG}/gpuhive_runtime.pth"
 
-# 5. Sanity Check
+# 4. Sanity Check
 echo -e "${BLUE}==================================================================${NC}"
 echo -e "${BLUE} Running GPUHive Environment Sanity Check...                      ${NC}"
 echo -e "${BLUE}==================================================================${NC}"

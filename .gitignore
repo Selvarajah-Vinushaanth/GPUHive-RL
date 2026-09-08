@@ -21,12 +21,12 @@ wheels/
 *.egg
 
 # Virtual environments
-.venv/
-.venv
-venv/
-venv
-ENV/
-env/
+/.venv
+/.venv/
+/venv
+/venv/
+/ENV/
+/env/
 
 # C/C++ & CUDA build outputs
 *.o
