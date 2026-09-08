@@ -1,0 +1,17 @@
+{
+  "path": "artifacts/policies/final-verification/stage2-pretrained.npz",
+  "sha256": "dab9b04a1387babc59ad8b027bbe86c463a2e51c78051705e855d6868138ddb2",
+  "size_bytes": 459081,
+  "sealed_at": 1788885493.9024622,
+  "kind": "policy",
+  "config_hash": "",
+  "cache_key": "",
+  "contract_version": "1.0",
+  "format_version": "1",
+  "producer": "gpuhive-agent/ppo",
+  "scan_summary": "",
+  "metadata_hash": "73fab50319a6040113024ae93fd95a7b66d69318c9028006fe74cbce9b4f7046",
+  "extra": {
+    "n_parameters": 59299
+  }
+}

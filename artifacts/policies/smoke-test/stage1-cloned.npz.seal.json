@@ -1,0 +1,17 @@
+{
+  "path": "artifacts/policies/smoke-test/stage1-cloned.npz",
+  "sha256": "cae1b6b7307eda688e456908f1882c7104a670dcd1fa11aee6e1cd63e39b3cb2",
+  "size_bytes": 459054,
+  "sealed_at": 1788885475.9088328,
+  "kind": "policy",
+  "config_hash": "",
+  "cache_key": "",
+  "contract_version": "1.0",
+  "format_version": "1",
+  "producer": "gpuhive-agent/behaviour-cloning",
+  "scan_summary": "",
+  "metadata_hash": "2bf38dbcb31aa4b0d0c286e57e1b8cb8c4d71e06dc07f1edbdd51697a659d2e9",
+  "extra": {
+    "n_parameters": 59299
+  }
+}

@@ -1,0 +1,253 @@
+{
+  "config": {
+    "out_dir": "artifacts/policies",
+    "run_name": "smoke-test",
+    "seed": 42,
+    "clone": true,
+    "clone_samples": 64,
+    "clone_epochs": 15,
+    "clone_entropy_coef": 0.02,
+    "pretrain_steps": 200,
+    "pretrain_machine": "hetero-4",
+    "pretrain_envs": 4,
+    "domain_randomise": true,
+    "finetune_steps": 0,
+    "finetune_machine": "auto",
+    "finetune_backend": "auto",
+    "finetune_envs": 1,
+    "finetune_lr": 5e-05,
+    "ppo": {
+      "n_steps": 64,
+      "n_envs": 8,
+      "epochs": 6,
+      "batch_size": 128,
+      "lr": 0.0003,
+      "lr_final": 5e-05,
+      "gamma": 0.8,
+      "gae_lambda": 0.95,
+      "clip_range": 0.2,
+      "clip_range_final": 0.05,
+      "value_coef": 0.5,
+      "max_grad_norm": 0.5,
+      "target_kl": 0.25,
+      "normalise_advantages": true,
+      "seed": 0
+    },
+    "reward": {
+      "w_speed": 1.0,
+      "w_comm": 0.3,
+      "w_idle": 0.3,
+      "w_regression": 1.0,
+      "w_failure": 10.0,
+      "use_speed": true,
+      "use_comm": true,
+      "use_idle": true,
+      "use_regression": true,
+      "use_failure": true,
+      "speed_clip": 3.0,
+      "device_cost": 0.01,
+      "cache_bonus": 0.0
+    },
+    "policy": {
+      "hidden": [
+        128,
+        128
+      ],
+      "activation": "tanh",
+      "obs_dim": 298,
+      "max_devices": 8,
+      "entropy_participation": 0.01,
+      "entropy_allocation": 0.003,
+      "entropy_discrete": 0.008,
+      "participation_bias": 0.5,
+      "allocation_bias": 0.5413
+    },
+    "classes": [],
+    "ablate": [],
+    "episode_length": 32,
+    "algorithm": "ppo",
+    "eval_every": 0,
+    "verify": false
+  },
+  "stages": [
+    {
+      "name": "behaviour-cloning",
+      "steps": 64,
+      "wall_seconds": 0.3064791630022228,
+      "artefact": "artifacts/policies/smoke-test/stage1-cloned.npz",
+      "final_reward": NaN,
+      "final_speedup": NaN,
+      "single_device_rate": NaN,
+      "history": [
+        {
+          "epoch": 1,
+          "loss": 5.986746077421414,
+          "participation_accuracy": 0.7265625,
+          "share_mae": 0.09879143872912705,
+          "discrete_accuracy": 0.265625,
+          "n_samples": 64
+        },
+        {
+          "epoch": 2,
+          "loss": 5.439270524951343,
+          "participation_accuracy": 0.7265625,
+          "share_mae": 0.09646243377673061,
+          "discrete_accuracy": 0.875,
+          "n_samples": 64
+        },
+        {
+          "epoch": 3,
+          "loss": 4.831008914598095,
+          "participation_accuracy": 0.7265625,
+          "share_mae": 0.09364407760889756,
+          "discrete_accuracy": 0.875,
+          "n_samples": 64
+        },
+        {
+          "epoch": 4,
+          "loss": 4.141523733686708,
+          "participation_accuracy": 0.7265625,
+          "share_mae": 0.09021039564253946,
+          "discrete_accuracy": 0.875,
+          "n_samples": 64
+        },
+        {
+          "epoch": 5,
+          "loss": 3.3952986636122326,
+          "participation_accuracy": 0.7265625,
+          "share_mae": 0.08635605476652897,
+          "discrete_accuracy": 0.875,
+          "n_samples": 64
+        },
+        {
+          "epoch": 6,
+          "loss": 2.6227765473713314,
+          "participation_accuracy": 0.7265625,
+          "share_mae": 0.08239156706273444,
+          "discrete_accuracy": 0.875,
+          "n_samples": 64
+        },
+        {
+          "epoch": 7,
+          "loss": 1.8553826563037157,
+          "participation_accuracy": 0.7265625,
+          "share_mae": 0.07887228222724563,
+          "discrete_accuracy": 0.875,
+          "n_samples": 64
+        },
+        {
+          "epoch": 8,
+          "loss": 1.122879537023078,
+          "participation_accuracy": 0.7265625,
+          "share_mae": 0.0756330946267859,
+          "discrete_accuracy": 0.875,
+          "n_samples": 64
+        },
+        {
+          "epoch": 9,
+          "loss": 0.450346724197043,
+          "participation_accuracy": 0.7265625,
+          "share_mae": 0.07278584332081509,
+          "discrete_accuracy": 0.875,
+          "n_samples": 64
+        },
+        {
+          "epoch": 10,
+          "loss": -0.1448417886242362,
+          "participation_accuracy": 0.7265625,
+          "share_mae": 0.07062977887872365,
+          "discrete_accuracy": 0.875,
+          "n_samples": 64
+        },
+        {
+          "epoch": 11,
+          "loss": -0.653926863205192,
+          "participation_accuracy": 0.7265625,
+          "share_mae": 0.06905444944721548,
+          "discrete_accuracy": 0.875,
+          "n_samples": 64
+        },
+        {
+          "epoch": 12,
+          "loss": -1.075454755749808,
+          "participation_accuracy": 0.7265625,
+          "share_mae": 0.06793661879744553,
+          "discrete_accuracy": 0.875,
+          "n_samples": 64
+        },
+        {
+          "epoch": 13,
+          "loss": -1.4133411679937236,
+          "participation_accuracy": 0.7265625,
+          "share_mae": 0.06697260461676731,
+          "discrete_accuracy": 0.875,
+          "n_samples": 64
+        },
+        {
+          "epoch": 14,
+          "loss": -1.6747016786735547,
+          "participation_accuracy": 0.7265625,
+          "share_mae": 0.06613638507832764,
+          "discrete_accuracy": 0.875,
+          "n_samples": 64
+        },
+        {
+          "epoch": 15,
+          "loss": -1.8680747076418707,
+          "participation_accuracy": 0.7265625,
+          "share_mae": 0.06533022231437634,
+          "discrete_accuracy": 0.875,
+          "n_samples": 64
+        }
+      ],
+      "skipped": ""
+    },
+    {
+      "name": "cost-model-pretraining",
+      "steps": 256,
+      "wall_seconds": 0.3777363150002202,
+      "artefact": "artifacts/policies/smoke-test/stage2-pretrained.npz",
+      "final_reward": -0.24639203274637111,
+      "final_speedup": 1.1166797061782092,
+      "single_device_rate": 0.0703125,
+      "history": [
+        {
+          "iteration": 1,
+          "timesteps": 256,
+          "policy_loss": 0.26762212863911483,
+          "value_loss": 1.07057378416985,
+          "entropy": 0.027272918770068592,
+          "approx_kl": 2.2078894722056246,
+          "clip_fraction": 1.0,
+          "grad_norm": 48.98700663799042,
+          "explained_variance": -0.003689826229740456,
+          "ratio_saturation": 0.17578125,
+          "mean_reward": -0.24639203274637111,
+          "mean_episode_return": -7.884545123298137,
+          "mean_speedup": 1.1166797061782092,
+          "single_device_rate": 0.0703125,
+          "fallback_rate": 0.0,
+          "failure_rate": 0.0,
+          "cache_hit_rate": 1.0,
+          "mean_devices": 2.609375,
+          "stage": "loaded",
+          "wall_seconds": 0.3367431850019784,
+          "early_stopped_at": 0
+        }
+      ],
+      "skipped": ""
+    },
+    {
+      "name": "hardware-finetuning",
+      "steps": 0,
+      "wall_seconds": 0.0,
+      "artefact": "",
+      "final_reward": NaN,
+      "final_speedup": NaN,
+      "single_device_rate": NaN,
+      "history": [],
+      "skipped": "zero steps"
+    }
+  ],
+  "finished_at": 1788885476.2888286
+}

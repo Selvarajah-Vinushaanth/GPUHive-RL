@@ -1,0 +1,15 @@
+{
+  "path": "packages/gpuhive-agent/src/gpuhive/agent/pretrained/default.npz",
+  "sha256": "c2b79e334602208406b83aaa0b850a79c4421025a64ee23079d8d57982978203",
+  "size_bytes": 459343,
+  "sealed_at": 1788840175.440872,
+  "kind": "policy",
+  "config_hash": "",
+  "cache_key": "",
+  "contract_version": "1.0",
+  "format_version": "1",
+  "producer": "gpuhive train --pretrain-steps 400000 --machine hetero-4",
+  "scan_summary": "",
+  "metadata_hash": "481514e230de4fdb036514afea7c1c55d393cb6506bc52838189f0440a807a10",
+  "extra": {}
+}

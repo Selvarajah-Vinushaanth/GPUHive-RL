@@ -1,0 +1,17 @@
+{
+  "path": "artifacts/policies/smoke-test/stage2-pretrained.npz",
+  "sha256": "7689aef9f5b246786335e83a7f309dd0c7f8604516613322e8c62578d9133d2a",
+  "size_bytes": 459084,
+  "sealed_at": 1788885476.2862113,
+  "kind": "policy",
+  "config_hash": "",
+  "cache_key": "",
+  "contract_version": "1.0",
+  "format_version": "1",
+  "producer": "gpuhive-agent/ppo",
+  "scan_summary": "",
+  "metadata_hash": "a568b7988b4bfd25f2fee3e2fab1942275506f8363b98cc95891c1b4c8c574eb",
+  "extra": {
+    "n_parameters": 59299
+  }
+}
