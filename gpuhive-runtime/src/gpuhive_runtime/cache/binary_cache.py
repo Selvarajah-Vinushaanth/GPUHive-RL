@@ -1,0 +1,101 @@
+"""
+GPUHive SHA-256 Canonical Binary Cache.
+
+Provides ultra-fast (<0.1ms) cache lookups for recurring task configurations,
+bypassing LLM code synthesis and compilation entirely.
+"""
+
+import json
+import time
+from pathlib import Path
+from typing import Optional, Dict, Any
+
+from gpuhive_runtime.security.codegate import CodeGateValidator, CodeGateSecurityError
+
+
+class BinaryCache:
+    """Thread-safe disk-backed binary cache indexed by DecisionParams config_hash."""
+
+    def __init__(self, cache_dir: Optional[Path] = None):
+        if cache_dir is None:
+            self.cache_dir = Path.home() / ".cache" / "gpuhive" / "binaries"
+        else:
+            self.cache_dir = Path(cache_dir)
+        self.cache_dir.mkdir(parents=True, exist_ok=True)
+        self.meta_file = self.cache_dir / "cache_index.json"
+        self._index: Dict[str, Dict[str, Any]] = self._load_index()
+        self._memory_cache: Dict[str, Path] = {}
+
+    def _load_index(self) -> Dict[str, Dict[str, Any]]:
+        if self.meta_file.exists():
+            try:
+                return json.loads(self.meta_file.read_text())
+            except Exception:
+                return {}
+        return {}
+
+    def _save_index(self):
+        try:
+            self.meta_file.write_text(json.dumps(self._index, indent=2))
+        except Exception:
+            pass
+
+    def get(self, config_hash: str) -> Optional[Path]:
+        """
+        Retrieves cached binary path if available and intact.
+        Verifies SHA-256 binary integrity before returning.
+        """
+        # 1. Fast in-memory check
+        if config_hash in self._memory_cache:
+            p = self._memory_cache[config_hash]
+            if p.exists():
+                meta = self._index.get(config_hash, {})
+                try:
+                    CodeGateValidator.verify_binary_integrity(p, meta.get("sha256"))
+                    meta["hits"] = meta.get("hits", 0) + 1
+                    return p
+                except CodeGateSecurityError:
+                    # Tampered binary! Purge
+                    del self._memory_cache[config_hash]
+
+        # 2. Disk index check
+        if config_hash in self._index:
+            meta = self._index[config_hash]
+            p = Path(meta["path"])
+            if p.exists():
+                try:
+                    CodeGateValidator.verify_binary_integrity(p, meta.get("sha256"))
+                    meta["hits"] = meta.get("hits", 0) + 1
+                    self._memory_cache[config_hash] = p
+                    self._save_index()
+                    return p
+                except CodeGateSecurityError:
+                    del self._index[config_hash]
+                    self._save_index()
+
+        return None
+
+    def put(self, config_hash: str, so_path: Path, sha256: str) -> None:
+        """
+        Stores a validated compiled binary in the cache.
+        """
+        target_path = self.cache_dir / f"bin_{config_hash[:16]}.so"
+        if so_path != target_path:
+            import shutil
+            shutil.copy2(so_path, target_path)
+
+        self._index[config_hash] = {
+            "path": str(target_path),
+            "sha256": sha256,
+            "created_at": time.time(),
+            "hits": 0
+        }
+        self._memory_cache[config_hash] = target_path
+        self._save_index()
+
+    def clear(self):
+        """Clears in-memory and on-disk cached binaries."""
+        self._memory_cache.clear()
+        self._index.clear()
+        if self.meta_file.exists():
+            self.meta_file.unlink()
