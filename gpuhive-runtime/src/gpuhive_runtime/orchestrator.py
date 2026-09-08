@@ -10,6 +10,7 @@ Ties together:
 """
 
 import sys
+import hashlib
 from pathlib import Path
 from typing import Dict, Any, Tuple, Optional
 import numpy as np
@@ -26,7 +27,7 @@ from gpuhive_runtime.security.codegate import CodeGateValidator
 
 
 class GPUHiveOrchestrator:
-    """Coordinates scheduling intelligence with execution mechanisms."""
+    """Coordinates scheduling intelligence with execution mechanisms across all 5 workloads."""
 
     def __init__(self, lib_path: Optional[Path] = None):
         self.executor = NativeExecutor(lib_path=lib_path)
@@ -41,13 +42,21 @@ class GPUHiveOrchestrator:
         decision_override: Optional[Dict[str, Any]] = None
     ) -> Tuple[Any, Dict[str, Any]]:
         """
-        Transparent task submission entry point.
+        Transparent task submission entry point for all 5 benchmark classes.
         """
         workload_lower = workload.lower()
         if workload_lower == "matmul":
             return self._submit_matmul(inputs, decision_override)
+        elif workload_lower in ["conv2d", "convolution"]:
+            return self._submit_conv2d(inputs, decision_override)
+        elif workload_lower == "stencil":
+            return self._submit_stencil(inputs, decision_override)
+        elif workload_lower in ["reduce", "reduction"]:
+            return self._submit_reduce(inputs, decision_override)
+        elif workload_lower in ["batched_infer", "inference", "infer"]:
+            return self._submit_batched_infer(inputs, decision_override)
         else:
-            raise NotImplementedError(f"Workload '{workload}' execution pipeline pending.")
+            raise NotImplementedError(f"Unsupported workload '{workload}'. Valid options: matmul, conv2d, stencil, reduce, batched_infer.")
 
     def _submit_matmul(
         self,
@@ -59,25 +68,94 @@ class GPUHiveOrchestrator:
         M, K = A.shape
         _, N = B.shape
 
-        # 1. Obtain DecisionParams from Decision Plane or use override
-        if decision_override is not None:
-            decision = decision_override
-        else:
-            decision = self._get_rl_decision(M, N, K)
-
-        # 2. Query Binary Cache or Synthesize + Compile via Gate 2
+        decision = decision_override or self._get_rl_decision("matmul", M, N, K)
         task_info = {"kernel_name": "matmul", "M": M, "N": N, "K": K}
         cached_binary = self.synthesizer.get_or_synthesize(decision, task_info)
 
-        # 3. Execute on C++ / CUDA Native Engine
         result, metrics = self.executor.run_matmul(A, B, decision)
         metrics["cached_binary"] = str(cached_binary)
         metrics["backend"] = self.backend_name
         metrics["config_hash"] = decision.get("config_hash", "000000")
-
         return result, metrics
 
-    def _get_rl_decision(self, M: int, N: int, K: int) -> Dict[str, Any]:
+    def _submit_conv2d(
+        self,
+        inputs: Dict[str, Any],
+        decision_override: Optional[Dict[str, Any]] = None
+    ) -> Tuple[np.ndarray, Dict[str, Any]]:
+        in_tensor = inputs.get("input", inputs.get("in"))
+        filter_tensor = inputs.get("filter", inputs.get("kernel"))
+        batch, in_h, in_w, in_c = in_tensor.shape
+
+        decision = decision_override or self._get_rl_decision("conv2d", batch, in_h, in_w)
+        task_info = {"kernel_name": "conv2d", "dim_0": batch}
+        cached_binary = self.synthesizer.get_or_synthesize(decision, task_info)
+
+        result, metrics = self.executor.run_conv2d(in_tensor, filter_tensor, decision)
+        metrics["cached_binary"] = str(cached_binary)
+        metrics["backend"] = self.backend_name
+        metrics["config_hash"] = decision.get("config_hash", "000000")
+        return result, metrics
+
+    def _submit_stencil(
+        self,
+        inputs: Dict[str, Any],
+        decision_override: Optional[Dict[str, Any]] = None
+    ) -> Tuple[np.ndarray, Dict[str, Any]]:
+        grid = inputs.get("input", inputs.get("grid"))
+        iterations = inputs.get("iterations", 1)
+        dim_y, dim_x = grid.shape
+
+        decision = decision_override or self._get_rl_decision("stencil", dim_y, dim_x, 1)
+        task_info = {"kernel_name": "stencil", "dim_0": dim_y}
+        cached_binary = self.synthesizer.get_or_synthesize(decision, task_info)
+
+        result, metrics = self.executor.run_stencil(grid, iterations, decision)
+        metrics["cached_binary"] = str(cached_binary)
+        metrics["backend"] = self.backend_name
+        metrics["config_hash"] = decision.get("config_hash", "000000")
+        return result, metrics
+
+    def _submit_reduce(
+        self,
+        inputs: Dict[str, Any],
+        decision_override: Optional[Dict[str, Any]] = None
+    ) -> Tuple[float, Dict[str, Any]]:
+        arr = inputs.get("input", inputs.get("array"))
+        op = inputs.get("op", "sum")
+        total_elements = arr.size
+
+        decision = decision_override or self._get_rl_decision("reduce", total_elements, 1, 1)
+        task_info = {"kernel_name": "reduce", "dim_0": total_elements}
+        cached_binary = self.synthesizer.get_or_synthesize(decision, task_info)
+
+        result, metrics = self.executor.run_reduce(arr, op, decision)
+        metrics["cached_binary"] = str(cached_binary)
+        metrics["backend"] = self.backend_name
+        metrics["config_hash"] = decision.get("config_hash", "000000")
+        return result, metrics
+
+    def _submit_batched_infer(
+        self,
+        inputs: Dict[str, Any],
+        decision_override: Optional[Dict[str, Any]] = None
+    ) -> Tuple[np.ndarray, Dict[str, Any]]:
+        in_batch = inputs.get("input", inputs.get("x"))
+        weights = inputs.get("weights", inputs.get("w"))
+        bias = inputs.get("bias", inputs.get("b", None))
+        batch_size, in_dim = in_batch.shape
+
+        decision = decision_override or self._get_rl_decision("batched_infer", batch_size, in_dim, weights.shape[1])
+        task_info = {"kernel_name": "batched_infer", "dim_0": batch_size}
+        cached_binary = self.synthesizer.get_or_synthesize(decision, task_info)
+
+        result, metrics = self.executor.run_batched_infer(in_batch, weights, bias, decision)
+        metrics["cached_binary"] = str(cached_binary)
+        metrics["backend"] = self.backend_name
+        metrics["config_hash"] = decision.get("config_hash", "000000")
+        return result, metrics
+
+    def _get_rl_decision(self, kernel_name: str, dim0: int, dim1: int, dim2: int) -> Dict[str, Any]:
         """
         Queries the Decision Plane (gpuhive-rl) to produce a validated DecisionParams.
         """
@@ -85,19 +163,27 @@ class GPUHiveOrchestrator:
             from gpuhive.core import TaskSpec, KernelClass, SystemState
             from gpuhive.costmodel import CostModel
             from gpuhive.security import Validator
-            import hashlib
+
+            kclass_map = {
+                "matmul": KernelClass.MATMUL,
+                "conv2d": KernelClass.CONV2D,
+                "stencil": KernelClass.STENCIL,
+                "reduce": KernelClass.REDUCTION,
+                "batched_infer": KernelClass.BATCHED_INFERENCE,
+            }
+            kc = kclass_map.get(kernel_name, KernelClass.MATMUL)
 
             spec = TaskSpec(
-                task_id=f"matmul_{M}x{N}x{K}",
-                kernel_class=KernelClass.MATMUL,
-                data_volume_mb=((M * K + K * N + M * N) * 4) / (1024 * 1024),
-                workload_units=float(M),
-                working_set_mb=((M * K + K * N + M * N) * 4) / (1024 * 1024),
-                transfer_in_mb=((M * K + K * N) * 4) / (1024 * 1024),
-                transfer_out_mb=(M * N * 4) / (1024 * 1024),
-                flop_estimate=2.0 * M * N * K,
+                task_id=f"{kernel_name}_{dim0}x{dim1}x{dim2}",
+                kernel_class=kc,
+                data_volume_mb=(dim0 * dim1 * 4) / (1024 * 1024),
+                workload_units=float(dim0),
+                working_set_mb=(dim0 * dim1 * 4) / (1024 * 1024),
+                transfer_in_mb=(dim0 * dim1 * 4) / (1024 * 1024),
+                transfer_out_mb=(dim0 * dim2 * 4) / (1024 * 1024),
+                flop_estimate=2.0 * dim0 * dim1 * dim2,
                 is_divisible=True,
-                arithmetic_intensity=float(2.0 * M * N * K) / (((M * K + K * N + M * N) * 4) or 1.0)
+                arithmetic_intensity=float(2.0 * dim0 * dim1 * dim2) / (((dim0 * dim1 + dim1 * dim2) * 4) or 1.0)
             )
 
             state = SystemState.detect_live(max_devices=self.dev_count)
@@ -110,12 +196,11 @@ class GPUHiveOrchestrator:
         except Exception:
             pass
 
-        # Fallback decision
-        import hashlib
+        # Robust Fallback decision
         num_devs = max(1, self.dev_count)
         share = 1.0 / num_devs
         work_dist = {f"GPU{i}": share for i in range(num_devs)}
-        h = hashlib.sha256(f"{work_dist}_{num_devs}".encode("utf-8")).hexdigest()
+        h = hashlib.sha256(f"{kernel_name}_{work_dist}_{num_devs}".encode("utf-8")).hexdigest()
         return {
             "selected_gpus": list(range(num_devs)),
             "work_distribution": work_dist,

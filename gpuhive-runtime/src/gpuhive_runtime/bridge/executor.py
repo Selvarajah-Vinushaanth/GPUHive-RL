@@ -209,5 +209,152 @@ class NativeExecutor:
             "checksum": metrics.checksum,
         }
 
+    def run_conv2d(
+        self,
+        input_tensor: np.ndarray,
+        filter_tensor: np.ndarray,
+        decision: Dict[str, Any]
+    ) -> Tuple[np.ndarray, Dict[str, Any]]:
+        input_tensor = np.ascontiguousarray(input_tensor, dtype=np.float32)
+        filter_tensor = np.ascontiguousarray(filter_tensor, dtype=np.float32)
+        batch, in_h, in_w, in_c = input_tensor.shape
+        k_h, k_w, _, out_c = filter_tensor.shape
+        out_h = in_h - k_h + 1
+        out_w = in_w - k_w + 1
+        output_tensor = np.zeros((batch, out_h, out_w, out_c), dtype=np.float32)
+
+        cfg = self.build_config(decision, total_rows=batch)
+        cfg.kernel_class = 1
+        metrics = TelemetryMetricsC()
+
+        ptr_in = input_tensor.ctypes.data_as(ctypes.POINTER(ctypes.c_float))
+        ptr_f = filter_tensor.ctypes.data_as(ctypes.POINTER(ctypes.c_float))
+        ptr_out = output_tensor.ctypes.data_as(ctypes.POINTER(ctypes.c_float))
+
+        rc = self._lib.gpuhive_execute_conv2d(
+            ptr_in, ptr_f, ptr_out,
+            batch, in_h, in_w, in_c, out_c, k_h, k_w,
+            ctypes.byref(cfg), ctypes.byref(metrics)
+        )
+        if rc != 0:
+            raise RuntimeError(f"gpuhive_execute_conv2d failed with return code {rc}")
+
+        return output_tensor, {
+            "wall_time_ms": metrics.total_wall_time_ms,
+            "t_exec_ms": metrics.t_exec_ms,
+            "t_comm_ms": metrics.t_comm_ms,
+            "t_idle_ms": metrics.t_idle_ms,
+            "peak_vram_mb": metrics.peak_vram_mb,
+            "checksum": metrics.checksum,
+        }
+
+    def run_stencil(
+        self,
+        input_grid: np.ndarray,
+        iterations: int,
+        decision: Dict[str, Any]
+    ) -> Tuple[np.ndarray, Dict[str, Any]]:
+        input_grid = np.ascontiguousarray(input_grid, dtype=np.float32)
+        dim_y, dim_x = input_grid.shape
+        output_grid = np.zeros_like(input_grid)
+
+        cfg = self.build_config(decision, total_rows=dim_y)
+        cfg.kernel_class = 2
+        metrics = TelemetryMetricsC()
+
+        ptr_in = input_grid.ctypes.data_as(ctypes.POINTER(ctypes.c_float))
+        ptr_out = output_grid.ctypes.data_as(ctypes.POINTER(ctypes.c_float))
+
+        rc = self._lib.gpuhive_execute_stencil(
+            ptr_in, ptr_out, dim_x, dim_y, iterations,
+            ctypes.byref(cfg), ctypes.byref(metrics)
+        )
+        if rc != 0:
+            raise RuntimeError(f"gpuhive_execute_stencil failed with return code {rc}")
+
+        return output_grid, {
+            "wall_time_ms": metrics.total_wall_time_ms,
+            "t_exec_ms": metrics.t_exec_ms,
+            "t_comm_ms": metrics.t_comm_ms,
+            "t_idle_ms": metrics.t_idle_ms,
+            "peak_vram_mb": metrics.peak_vram_mb,
+            "checksum": metrics.checksum,
+        }
+
+    def run_reduce(
+        self,
+        input_array: np.ndarray,
+        op: str,
+        decision: Dict[str, Any]
+    ) -> Tuple[float, Dict[str, Any]]:
+        input_array = np.ascontiguousarray(input_array, dtype=np.float32).ravel()
+        total_elements = input_array.size
+        reduce_op = 0 if op.lower() in ["sum", "add"] else 1
+        output_val = ctypes.c_float(0.0)
+
+        cfg = self.build_config(decision, total_rows=total_elements)
+        cfg.kernel_class = 3
+        metrics = TelemetryMetricsC()
+
+        ptr_in = input_array.ctypes.data_as(ctypes.POINTER(ctypes.c_float))
+
+        rc = self._lib.gpuhive_execute_reduce(
+            ptr_in, ctypes.byref(output_val), total_elements, reduce_op,
+            ctypes.byref(cfg), ctypes.byref(metrics)
+        )
+        if rc != 0:
+            raise RuntimeError(f"gpuhive_execute_reduce failed with return code {rc}")
+
+        return float(output_val.value), {
+            "wall_time_ms": metrics.total_wall_time_ms,
+            "t_exec_ms": metrics.t_exec_ms,
+            "t_comm_ms": metrics.t_comm_ms,
+            "t_idle_ms": metrics.t_idle_ms,
+            "peak_vram_mb": metrics.peak_vram_mb,
+            "checksum": metrics.checksum,
+        }
+
+    def run_batched_infer(
+        self,
+        input_batch: np.ndarray,
+        weights: np.ndarray,
+        bias: Optional[np.ndarray],
+        decision: Dict[str, Any]
+    ) -> Tuple[np.ndarray, Dict[str, Any]]:
+        input_batch = np.ascontiguousarray(input_batch, dtype=np.float32)
+        weights = np.ascontiguousarray(weights, dtype=np.float32)
+        batch_size, in_dim = input_batch.shape
+        _, out_dim = weights.shape
+        output_batch = np.zeros((batch_size, out_dim), dtype=np.float32)
+
+        cfg = self.build_config(decision, total_rows=batch_size)
+        cfg.kernel_class = 4
+        metrics = TelemetryMetricsC()
+
+        ptr_in = input_batch.ctypes.data_as(ctypes.POINTER(ctypes.c_float))
+        ptr_w = weights.ctypes.data_as(ctypes.POINTER(ctypes.c_float))
+        ptr_out = output_batch.ctypes.data_as(ctypes.POINTER(ctypes.c_float))
+        if bias is not None:
+            bias = np.ascontiguousarray(bias, dtype=np.float32)
+            ptr_b = bias.ctypes.data_as(ctypes.POINTER(ctypes.c_float))
+        else:
+            ptr_b = None
+
+        rc = self._lib.gpuhive_execute_batched_infer(
+            ptr_in, ptr_w, ptr_b, ptr_out, batch_size, in_dim, out_dim,
+            ctypes.byref(cfg), ctypes.byref(metrics)
+        )
+        if rc != 0:
+            raise RuntimeError(f"gpuhive_execute_batched_infer failed with return code {rc}")
+
+        return output_batch, {
+            "wall_time_ms": metrics.total_wall_time_ms,
+            "t_exec_ms": metrics.t_exec_ms,
+            "t_comm_ms": metrics.t_comm_ms,
+            "t_idle_ms": metrics.t_idle_ms,
+            "peak_vram_mb": metrics.peak_vram_mb,
+            "checksum": metrics.checksum,
+        }
+
     def cleanup(self):
         self._lib.gpuhive_cleanup()
