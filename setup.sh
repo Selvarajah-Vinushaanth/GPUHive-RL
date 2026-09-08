@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# GPUHive: One-Step Automated Setup and Environment Provisioning Script
+# Department of Computer Science & Engineering, University of Moratuwa
+# ==============================================================================
+set -e
+
+GREEN='\033[0;32m'
+BLUE='\033[0;34m'
+YELLOW='\033[1;33m'
+RED='\033[0;31m'
+NC='\033[0m'
+
+echo -e "${BLUE}==================================================================${NC}"
+echo -e "${BLUE}       GPUHive (RL-Split) Runtime & Decision Plane Setup         ${NC}"
+echo -e "${BLUE}==================================================================${NC}"
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "${REPO_ROOT}"
+
+# 1. Python Detection
+PYTHON_BIN="$(which python3 || which python || true)"
+if [ -z "${PYTHON_BIN}" ]; then
+    echo -e "${RED}[ERROR] Python 3 not found in PATH. Please install Python >= 3.10.${NC}"
+    exit 1
+fi
+
+PY_VER="$(${PYTHON_BIN} -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')"
+echo -e "${GREEN}[+] Detected Python version: ${PY_VER}${NC}"
+
+# 2. Virtual Environment Setup
+VENV_PATH="${REPO_ROOT}/venv"
+if [ ! -d "${VENV_PATH}" ]; then
+    if [ -d "${REPO_ROOT}/gpuhive-rl/.venv" ]; then
+        echo -e "${BLUE}[*] Linking existing environment at gpuhive-rl/.venv -> ./venv ...${NC}"
+        ln -s gpuhive-rl/.venv "${VENV_PATH}"
+    else
+        echo -e "${BLUE}[*] Creating virtual environment at ./venv ...${NC}"
+        ${PYTHON_BIN} -m venv --system-site-packages "${VENV_PATH}"
+    fi
+fi
+
+VENV_PY="${VENV_PATH}/bin/python"
+VENV_PIP="${VENV_PATH}/bin/pip"
+echo -e "${GREEN}[+] Active virtual environment: ${VENV_PY}${NC}"
+
+# 3. Build Native C++ / CUDA Execution Engine
+echo -e "${BLUE}[*] Compiling Native C++ / CUDA Execution Engine (libgpuhive_exec.so)...${NC}"
+bash "${REPO_ROOT}/gpuhive-runtime/scripts/build_runtime.sh"
+
+# 4. Link Planes into Site-Packages
+echo -e "${BLUE}[*] Linking Decision Plane & Runtime Plane into Python environment...${NC}"
+SITE_PKG="$(${VENV_PY} -c "import site; print(site.getsitepackages()[0])" 2>/dev/null || echo "${VENV_PATH}/lib/python${PY_VER}/site-packages")"
+mkdir -p "${SITE_PKG}"
+
+echo "${REPO_ROOT}/gpuhive-rl/src" > "${SITE_PKG}/gpuhive.pth"
+echo "${REPO_ROOT}/gpuhive-runtime/src" > "${SITE_PKG}/gpuhive_runtime.pth"
+
+
+# 5. Sanity Check
+echo -e "${BLUE}==================================================================${NC}"
+echo -e "${BLUE} Running GPUHive Environment Sanity Check...                      ${NC}"
+echo -e "${BLUE}==================================================================${NC}"
+
+${VENV_PY} -c "
+import gpuhive_runtime as gph
+import numpy as np
+
+print('✓ GPUHive Runtime imported successfully')
+executor = gph.NativeExecutor()
+count, backend = executor.init_devices()
+print(f'✓ Native Engine Backend: {backend}')
+print(f'✓ Available Hardware Devices: {count}')
+
+# Quick test run
+x = np.ones((256, 256), dtype=np.float32)
+res, metrics = gph.submit('matmul', {'A': x, 'B': x})
+print(f'✓ Quick Verification GEMM Succeeded: shape={res.shape}, latency={metrics[\"t_total_ms\"]:.2f} ms')
+"
+
+echo -e "${GREEN}==================================================================${NC}"
+echo -e "${GREEN} ✓ GPUHive Setup Completed Successfully!                         ${NC}"
+echo -e "${GREEN}==================================================================${NC}"
+echo -e "To activate the environment:"
+echo -e "   source venv/bin/activate"
+echo -e ""
+echo -e "To run examples:"
+echo -e "   python3 examples/01_standard_workload_gemm.py"
+echo -e "   python3 examples/02_custom_kernel.py"
+echo -e "   python3 examples/03_inspect_rl_decision.py"
+echo -e ""
+echo -e "To run test suites:"
+echo -e "   pytest gpuhive-rl/tests/ -v"
+echo -e "   pytest gpuhive-runtime/tests/ -v"
+echo -e "${GREEN}==================================================================${NC}"

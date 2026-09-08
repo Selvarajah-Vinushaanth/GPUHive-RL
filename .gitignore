@@ -22,7 +22,9 @@ wheels/
 
 # Virtual environments
 .venv/
+.venv
 venv/
+venv
 ENV/
 env/
 
