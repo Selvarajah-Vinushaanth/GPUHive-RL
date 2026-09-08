@@ -10,6 +10,9 @@ set -e
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
+# Always ensure src/ is in PYTHONPATH regardless of environment setup
+export PYTHONPATH="${REPO_ROOT}/src:${PYTHONPATH}"
+
 echo "=================================================================="
 echo " GPUHive Hardware Testing & Fine-Tuning Suite"
 echo "=================================================================="
@@ -38,6 +41,19 @@ pip install --quiet nvidia-ml-py matplotlib || true
 
 # 4. Link repository source
 echo "/home/user/fyp-ag/src" > "${VENV}/lib/python3.12/site-packages/gpuhive.pth" 2>/dev/null || true
+# 4. Link repository source dynamically to site-packages for this Python environment
+echo "[+] Linking gpuhive source (${REPO_ROOT}/src)..."
+python -c "
+import site, pathlib
+src_dir = '${REPO_ROOT}/src'
+for sp in site.getsitepackages():
+    try:
+        pth = pathlib.Path(sp) / 'gpuhive.pth'
+        pth.write_text(src_dir + '\n')
+    except Exception:
+        pass
+"
+pip install --no-build-isolation --no-deps -e "${REPO_ROOT}" 2>/dev/null || true
 
 # 5. Run GPUHive Doctor to verify GPU telemetry & topology
 echo ""
