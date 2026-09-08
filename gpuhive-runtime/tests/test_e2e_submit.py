@@ -58,3 +58,24 @@ def test_e2e_submit_batched_infer():
     # ReLU implies all non-negative
     assert np.all(out >= 0.0)
     assert metrics["wall_time_ms"] > 0
+
+def test_e2e_submit_custom_kernel():
+    custom_c_code = """
+    extern "C" void my_vector_sq(const float* in, float* out, int64_t n) {
+        for (int64_t i = 0; i < n; ++i) {
+            out[i] = in[i] * in[i] + 0.5f;
+        }
+    }
+    """
+    x = np.array([1.0, 2.0, 3.0, 4.0], dtype=np.float32)
+    expected = x * x + 0.5
+
+    out, metrics = gph.submit_custom(
+        kernel_code=custom_c_code,
+        inputs={"x": x},
+        output_shape=(4,),
+        merge="CONCAT_DIM0"
+    )
+    assert np.allclose(out, expected, atol=1e-3)
+    assert metrics["wall_time_ms"] > 0
+    assert "cached_binary" in metrics

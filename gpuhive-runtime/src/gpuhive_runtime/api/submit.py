@@ -32,3 +32,24 @@ def submit(
     """
     orch = get_default_orchestrator()
     return orch.submit(workload, inputs, decision_override=decision_override)
+
+def submit_custom(
+    kernel_code: str,
+    inputs: Dict[str, Any],
+    output_shape: Tuple[int, ...],
+    merge: str = "CONCAT_DIM0",
+    decision_override: Optional[Dict[str, Any]] = None
+) -> Tuple[Any, Dict[str, Any]]:
+    """
+    Submits an arbitrary custom user-defined CUDA or C++ kernel.
+    The kernel is validated by Gate 2, synthesized into a multi-GPU wrapper,
+    JIT-compiled, cached, and dispatched.
+    """
+    orch = get_default_orchestrator()
+    return orch.submit_custom(
+        kernel_code=kernel_code,
+        inputs=inputs,
+        output_shape=output_shape,
+        merge=merge,
+        decision_override=decision_override
+    )
