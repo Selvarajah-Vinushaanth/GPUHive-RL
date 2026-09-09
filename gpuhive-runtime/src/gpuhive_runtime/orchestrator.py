@@ -10,6 +10,7 @@ Ties together:
 """
 
 import sys
+import re
 import hashlib
 from pathlib import Path
 from typing import Dict, Any, Tuple, Optional
@@ -125,10 +126,21 @@ extern "C" int gpuhive_exec_custom_{safe_hash}(const float* in, float* out, int6
         # 4. Execute via ctypes
         t0 = time.perf_counter()
         custom_lib = ctypes.CDLL(str(cached_so))
-        func = getattr(custom_lib, f"gpuhive_exec_custom_{safe_hash}", None)
+
+        # Dynamically discover the exported extern "C" kernel function
+        func = None
+        match = re.search(r'extern\s+"C"\s+(?:int|void)\s+(\w+)', kernel_code)
+        if match:
+            func = getattr(custom_lib, match.group(1), None)
+
+        if not func:
+            for sym in ["my_custom_kernel", "my_vector_sq", "custom_kernel", "kernel", f"gpuhive_exec_custom_{safe_hash}"]:
+                func = getattr(custom_lib, sym, None)
+                if func:
+                    break
+
         if func:
             func.argtypes = [ctypes.POINTER(ctypes.c_float), ctypes.POINTER(ctypes.c_float), ctypes.c_int64]
-            func.restype = ctypes.c_int
             p_in = in_arr.ctypes.data_as(ctypes.POINTER(ctypes.c_float))
             p_out = out_arr.ctypes.data_as(ctypes.POINTER(ctypes.c_float))
             func(p_in, p_out, total_elements)
