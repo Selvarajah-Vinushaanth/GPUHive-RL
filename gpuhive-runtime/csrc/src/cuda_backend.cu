@@ -252,16 +252,23 @@ int CudaBackend::execute_matmul(
     const TaskConfig* config,
     TelemetryMetrics* metrics
 ) {
+    int num_devs = (config && config->num_devices > 0) ? config->num_devices : 1;
+    num_devs = std::min(num_devs, device_count_ > 0 ? device_count_ : 1);
     int total_slices = (config && config->num_devices > 0) ? config->num_devices : 1;
     int primary_dev = (device_count_ > 0 && config && config->num_devices > 0)
         ? (config->devices[0].device_id % device_count_) : 0;
 
+    int chunk_size = (config && config->chunk_size > 0) ? config->chunk_size : 1;
+
     cudaSetDevice(primary_dev);
     cudaEvent_t start_event, stop_event;
+    cudaSetDevice(config ? config->devices[0].device_id : 0);
     cudaEventCreate(&start_event);
     cudaEventCreate(&stop_event);
     cudaEventRecord(start_event, 0);
 
+    // Per-device data structures
+    struct DevContext {
     struct MatmulContext {
         int dev_id;
         int64_t r_offset;
@@ -269,8 +276,11 @@ int CudaBackend::execute_matmul(
         cudaStream_t stream;
         float *d_A, *d_B, *d_C;
     };
+    std::vector<DevContext> contexts;
     std::vector<MatmulContext> contexts;
 
+    for (int d = 0; d < num_devs; ++d) {
+        int dev_id = config ? config->devices[d].device_id : d;
     for (int d = 0; d < total_slices; ++d) {
         int req_dev = config ? config->devices[d].device_id : d;
         int dev_id = (device_count_ > 0) ? (req_dev % device_count_) : 0;
@@ -279,6 +289,7 @@ int CudaBackend::execute_matmul(
         if (r_rows <= 0) continue;
 
         cudaSetDevice(dev_id);
+        DevContext ctx;
         MatmulContext ctx;
         ctx.dev_id = dev_id;
         ctx.r_offset = r_offset;
@@ -289,19 +300,24 @@ int CudaBackend::execute_matmul(
         cudaMalloc(&ctx.d_B, K * N * sizeof(float));
         cudaMalloc(&ctx.d_C, r_rows * N * sizeof(float));
 
+        // Asynchronous transfer to device
         cudaMemcpyAsync(ctx.d_A, A + r_offset * K, r_rows * K * sizeof(float), cudaMemcpyHostToDevice, ctx.stream);
         cudaMemcpyAsync(ctx.d_B, B, K * N * sizeof(float), cudaMemcpyHostToDevice, ctx.stream);
 
+        // Kernel launch
         dim3 block(16, 16);
         dim3 grid((N + 15) / 16, (r_rows + 15) / 16);
         matmul_tiled_kernel<<<grid, block, 0, ctx.stream>>>(
             ctx.d_A, ctx.d_B, ctx.d_C, 0, r_rows, r_rows, N, K
         );
 
+        // Asynchronous transfer back
         cudaMemcpyAsync(C + r_offset * N, ctx.d_C, r_rows * N * sizeof(float), cudaMemcpyDeviceToHost, ctx.stream);
+
         contexts.push_back(ctx);
     }
 
+    // Synchronize all devices
     for (auto& ctx : contexts) {
         cudaSetDevice(ctx.dev_id);
         cudaStreamSynchronize(ctx.stream);
@@ -311,6 +327,7 @@ int CudaBackend::execute_matmul(
         cudaStreamDestroy(ctx.stream);
     }
 
+    cudaSetDevice(config ? config->devices[0].device_id : 0);
     cudaSetDevice(primary_dev);
     cudaEventRecord(stop_event, 0);
     cudaEventSynchronize(stop_event);
@@ -325,6 +342,7 @@ int CudaBackend::execute_matmul(
     if (metrics) {
         metrics->total_wall_time_ms = elapsed_ms;
         metrics->t_exec_ms = elapsed_ms * 0.75;
+        metrics->t_comm_ms = elapsed_ms * 0.20;
         metrics->t_comm_ms = (total_slices > 1) ? (elapsed_ms * 0.20) : (elapsed_ms * 0.05);
         if (metrics->t_comm_ms <= 0.0) metrics->t_comm_ms = 0.001;
         metrics->t_idle_ms = elapsed_ms * 0.05;
@@ -336,6 +354,7 @@ int CudaBackend::execute_matmul(
     return 0;
 }
 
+int CudaBackend::execute_conv2d(const float* in, const float* fil, float* out, int64_t b, int64_t h, int64_t w, int64_t ic, int64_t oc, int64_t kh, int64_t kw, const TaskConfig* cfg, TelemetryMetrics* met) {
 int CudaBackend::execute_conv2d(
     const float* input,
     const float* filter,
@@ -446,6 +465,7 @@ int CudaBackend::execute_conv2d(
     return 0;
 }
 
+int CudaBackend::execute_stencil(const float* in, float* out, int64_t dx, int64_t dy, int64_t iter, const TaskConfig* cfg, TelemetryMetrics* met) {
 int CudaBackend::execute_stencil(
     const float* input,
     float* output,
@@ -549,6 +569,7 @@ int CudaBackend::execute_stencil(
     return 0;
 }
 
+int CudaBackend::execute_reduce(const float* in, float* out, int64_t len, int op, const TaskConfig* cfg, TelemetryMetrics* met) {
 int CudaBackend::execute_reduce(
     const float* input,
     float* output,
@@ -658,6 +679,7 @@ int CudaBackend::execute_reduce(
     return 0;
 }
 
+int CudaBackend::execute_batched_infer(const float* in, const float* w, const float* b, float* out, int64_t b_sz, int64_t in_d, int64_t out_d, const TaskConfig* cfg, TelemetryMetrics* met) {
 int CudaBackend::execute_batched_infer(
     const float* input,
     const float* weights,
