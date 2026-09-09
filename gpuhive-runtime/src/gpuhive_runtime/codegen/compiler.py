@@ -50,7 +50,7 @@ class JITCompiler:
         if has_nvcc and requires_nvcc:
             cmd = [
                 "nvcc", "-O3", "--shared", "-Xcompiler", "-fPIC",
-                "-std=c++20", str(src_path), "-o", str(so_path)
+                "-std=c++20", "-x", "cu", str(src_path), "-o", str(so_path)
             ]
         else:
             cmd = [

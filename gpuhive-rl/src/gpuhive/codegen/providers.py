@@ -223,7 +223,7 @@ class GeminiProvider(_HttpProvider):
 
     name = "gemini"
     env_key = "GEMINI_API_KEY"
-    default_model = "gemini-2.0-flash"
+    default_model = "gemini-2.5-flash"
     default_base = "https://generativelanguage.googleapis.com/v1beta"
 
     def complete(self, prompt: dict[str, str], **kwargs: Any) -> Completion:
