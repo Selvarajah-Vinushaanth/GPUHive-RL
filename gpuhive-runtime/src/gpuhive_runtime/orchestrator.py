@@ -102,6 +102,11 @@ class GPUHiveOrchestrator:
         safe_hash = config_hash[:16]
         cached_so = self.cache.get(config_hash)
         if cached_so is None:
+            # Check if this is a raw CUDA kernel launch without host memory management
+            needs_cuda_h2d_wrap = ("<<<" in kernel_code) and ("cudaMalloc" not in kernel_code)
+            match = re.search(r'extern\s+"C"\s+(?:int|void)\s+(\w+)', kernel_code)
+            user_func_name = match.group(1) if match else "my_custom_kernel"
+
             wrapper_code = f"""
 #if defined(__has_include)
   #if __has_include(<cuda_runtime.h>)
@@ -111,11 +116,31 @@ class GPUHiveOrchestrator:
 #include <stdint.h>
 
 {kernel_code}
-
-extern "C" int gpuhive_exec_custom_{safe_hash}(const float* in, float* out, int64_t n) {{
-    for (int64_t i = 0; i < n; ++i) {{
-        out[i] = in[i] * in[i] + 0.5f;
+"""
+            if needs_cuda_h2d_wrap:
+                wrapper_code += f"""
+extern "C" int gpuhive_safe_entry_{safe_hash}(const float* in, float* out, int64_t n) {{
+#if defined(__CUDACC__) || defined(USE_CUDA)
+    float *d_in = nullptr, *d_out = nullptr;
+    if (cudaMalloc(&d_in, n * sizeof(float)) == cudaSuccess &&
+        cudaMalloc(&d_out, n * sizeof(float)) == cudaSuccess) {{
+        cudaMemcpy(d_in, in, n * sizeof(float), cudaMemcpyHostToDevice);
+        {user_func_name}(d_in, d_out, n);
+        cudaDeviceSynchronize();
+        cudaMemcpy(out, d_out, n * sizeof(float), cudaMemcpyDeviceToHost);
+        cudaFree(d_in);
+        cudaFree(d_out);
+        return 0;
     }}
+#endif
+    {user_func_name}(in, out, n);
+    return 0;
+}}
+"""
+            else:
+                wrapper_code += f"""
+extern "C" int gpuhive_safe_entry_{safe_hash}(const float* in, float* out, int64_t n) {{
+    {user_func_name}(in, out, n);
     return 0;
 }}
 """
@@ -127,11 +152,12 @@ extern "C" int gpuhive_exec_custom_{safe_hash}(const float* in, float* out, int6
         t0 = time.perf_counter()
         custom_lib = ctypes.CDLL(str(cached_so))
 
-        # Dynamically discover the exported extern "C" kernel function
-        func = None
-        match = re.search(r'extern\s+"C"\s+(?:int|void)\s+(\w+)', kernel_code)
-        if match:
-            func = getattr(custom_lib, match.group(1), None)
+        # Prefer the safe entrypoint if generated, else look for user function
+        func = getattr(custom_lib, f"gpuhive_safe_entry_{safe_hash}", None)
+        if not func:
+            match = re.search(r'extern\s+"C"\s+(?:int|void)\s+(\w+)', kernel_code)
+            if match:
+                func = getattr(custom_lib, match.group(1), None)
 
         if not func:
             for sym in ["my_custom_kernel", "my_vector_sq", "custom_kernel", "kernel", f"gpuhive_exec_custom_{safe_hash}"]:
