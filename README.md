@@ -14,6 +14,11 @@ Department of Computer Science & Engineering, University of Moratuwa
 
 ---
 
+> [!TIP]
+> 📖 **Looking for the step-by-step setup guide?** See our complete **[Public User & Server Guide (USER_GUIDE.md)](USER_GUIDE.md)** for server setup, Ollama offline LLM installation, Gemini API configuration, and running examples.
+
+---
+
 ## 🏛️ Executive Summary
 
 Heterogeneous multi-GPU execution traditionally demands intricate, manual orchestration from programmers: allocating device buffers, partitioning workload slices, managing CUDA streams, synchronizing P2P/NCCL memory copies, and handling hardware topology asymmetries.
