@@ -203,7 +203,29 @@ print(f"Result shape: {result.shape}, First 5 elements: {result[:5]}")
 print(f"JIT Cache Binary: {metrics['cached_binary']}")
 ```
 
-### 3. Inspecting RL Policy Decisions
+### 3. LLM-Assisted Automated Codegen (`gpuhive.submit_llm`)
+Describe any mathematical operation in plain English. GPUHive prompts the LLM (Google Gemini, OpenAI, or local Ollama), verifies the generated code through Security Gate 2, compiles via JIT, and executes across GPUs:
+
+```python
+import numpy as np
+import gpuhive_runtime as gph
+
+x = np.random.randn(1_000_000).astype(np.float32)
+
+# Describe math operation in plain English
+result, metrics = gph.submit_llm(
+    prompt="Compute polynomial: if x > 0 return 2.5 * x^2 + 1.0; else return 0.05 * x",
+    inputs={"x": x},
+    output_shape=(1_000_000,),
+    provider="gemini"  # or "ollama" for self-hosted local models
+)
+
+print(f"Computed shape: {result.shape}")
+print(f"Gate 2 Security: {'PASSED' if metrics['security_gate2_passed'] else 'REJECTED'}")
+print("LLM-Generated CUDA Code:\n", metrics["generated_code"])
+```
+
+### 4. Inspecting RL Policy Decisions
 Every submission returns rich telemetry and the explicit RL scheduling contract:
 
 ```python

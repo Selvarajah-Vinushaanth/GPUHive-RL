@@ -145,6 +145,60 @@ extern "C" int gpuhive_exec_custom_{safe_hash}(const float* in, float* out, int6
         }
         return out_arr, self._enrich_metrics(metrics, decision, cached_so)
 
+    def submit_llm(
+        self,
+        prompt: str,
+        inputs: Dict[str, Any],
+        output_shape: Tuple[int, ...],
+        merge: str = "CONCAT_DIM0",
+        provider: str = "gemini",
+        api_key: Optional[str] = None,
+        model: Optional[str] = None,
+        decision_override: Optional[Dict[str, Any]] = None
+    ) -> Tuple[np.ndarray, Dict[str, Any]]:
+        """
+        Synthesizes a custom CUDA kernel using an LLM (Gemini / Ollama / OpenAI),
+        validates via Gate 2, compiles via JIT, and executes across GPUs.
+        """
+        from gpuhive.codegen.providers import open_provider, extract_code
+
+        llm_kwargs = {}
+        if api_key:
+            llm_kwargs["api_key"] = api_key
+        if model:
+            llm_kwargs["model"] = model
+
+        llm = open_provider(provider, **llm_kwargs)
+        
+        system_instruction = (
+            "You are an expert CUDA / C++ high-performance computing engineer. "
+            "Write a single extern \"C\" function named 'my_custom_kernel' taking "
+            "(const float* in, float* out, int64_t n). "
+            "Emit ONLY clean C++ / CUDA code. Strictly do not include markdown fences, prose, or dangerous syscalls."
+        )
+        
+        user_content = (
+            f"Implement a mathematical kernel that performs the following operation:\n"
+            f"{prompt}\n\n"
+            f"The function signature MUST BE:\n"
+            f'extern "C" void my_custom_kernel(const float* in, float* out, int64_t n)\n'
+        )
+
+        completion = llm.complete({"system": system_instruction, "user": user_content})
+        clean_code = extract_code(completion.text)
+
+        result, metrics = self.submit_custom(
+            kernel_code=clean_code,
+            inputs=inputs,
+            output_shape=output_shape,
+            merge=merge,
+            decision_override=decision_override
+        )
+        metrics["llm_provider"] = provider
+        metrics["generated_code"] = clean_code
+        metrics["llm_latency_ms"] = completion.latency_ms
+        return result, metrics
+
     def _enrich_metrics(self, metrics: Dict[str, Any], decision: Dict[str, Any], cached_binary: Any) -> Dict[str, Any]:
         metrics["cached_binary"] = str(cached_binary)
         metrics["backend"] = self.backend_name

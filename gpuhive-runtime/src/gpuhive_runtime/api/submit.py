@@ -53,3 +53,30 @@ def submit_custom(
         merge=merge,
         decision_override=decision_override
     )
+
+def submit_llm(
+    prompt: str,
+    inputs: Dict[str, Any],
+    output_shape: Tuple[int, ...],
+    merge: str = "CONCAT_DIM0",
+    provider: str = "gemini",
+    api_key: Optional[str] = None,
+    model: Optional[str] = None,
+    decision_override: Optional[Dict[str, Any]] = None
+) -> Tuple[Any, Dict[str, Any]]:
+    """
+    Submits a task by describing the desired mathematical computation in natural language.
+    GPUHive queries the selected LLM provider (Gemini / Ollama / OpenAI) to write the CUDA kernel,
+    validates the output through Gate 2 AST security, compiles, caches, and executes across GPUs.
+    """
+    orch = get_default_orchestrator()
+    return orch.submit_llm(
+        prompt=prompt,
+        inputs=inputs,
+        output_shape=output_shape,
+        merge=merge,
+        provider=provider,
+        api_key=api_key,
+        model=model,
+        decision_override=decision_override
+    )
