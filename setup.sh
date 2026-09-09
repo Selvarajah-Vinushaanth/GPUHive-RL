@@ -22,6 +22,13 @@ cd "${REPO_ROOT}"
 VENV_PATH="${REPO_ROOT}/.venv"
 HAS_UV=false
 
+# Auto-install uv if not present
+if ! command -v uv >/dev/null 2>&1; then
+    echo -e "${BLUE}[*] uv not detected. Automatically installing Astral uv...${NC}"
+    curl -LsSf https://astral.sh/uv/install.sh | sh >/dev/null 2>&1 || true
+    export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+fi
+
 if command -v uv >/dev/null 2>&1; then
     HAS_UV=true
     echo -e "${GREEN}[+] Detected uv (Astral): ultra-fast package manager enabled ⚡${NC}"
@@ -32,9 +39,12 @@ if command -v uv >/dev/null 2>&1; then
     VENV_PY="${VENV_PATH}/bin/python"
     VENV_PIP="${VENV_PATH}/bin/pip"
     echo -e "${BLUE}[*] Installing packages via uv pip...${NC}"
+    echo -e "${BLUE}[*] Installing dependencies & pytest via uv...${NC}"
+    uv pip install pytest "numpy>=1.24.0" "gymnasium>=0.29.0" "jinja2>=3.1.0" "requests>=2.28.0" 2>/dev/null || true
     uv pip install -e "${REPO_ROOT}/gpuhive-rl" -e "${REPO_ROOT}/gpuhive-runtime" 2>/dev/null || true
 else
     echo -e "${YELLOW}[!] uv not detected. Using standard Python venv.${NC}"
+    echo -e "${YELLOW}[!] uv not available. Using standard Python venv.${NC}"
     PYTHON_BIN="$(which python3 || which python || true)"
     if [ -z "${PYTHON_BIN}" ]; then
         echo -e "${RED}[ERROR] Python 3 not found in PATH. Please install Python >= 3.10.${NC}"
@@ -47,10 +57,23 @@ else
     VENV_PY="${VENV_PATH}/bin/python"
     VENV_PIP="${VENV_PATH}/bin/pip"
     echo -e "${BLUE}[*] Installing packages via pip...${NC}"
+    echo -e "${BLUE}[*] Installing dependencies & pytest via pip...${NC}"
+    ${VENV_PIP} install pytest "numpy>=1.24.0" "gymnasium>=0.29.0" "jinja2>=3.1.0" "requests>=2.28.0" 2>/dev/null || true
     ${VENV_PIP} install --no-build-isolation -e "${REPO_ROOT}/gpuhive-rl" -e "${REPO_ROOT}/gpuhive-runtime" 2>/dev/null || true
 fi
 
+# Ensure pytest executable wrapper is guaranteed in .venv/bin/pytest
+if [ ! -f "${VENV_PATH}/bin/pytest" ]; then
+    cat << 'EOF' > "${VENV_PATH}/bin/pytest"
+#!/usr/bin/env bash
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+exec "${SCRIPT_DIR}/python" -m pytest "$@"
+EOF
+    chmod +x "${VENV_PATH}/bin/pytest"
+fi
+
 echo -e "${GREEN}[+] Active virtual environment: ${VENV_PY}${NC}"
+echo -e "${GREEN}[+] pytest available at: ${VENV_PATH}/bin/pytest${NC}"
 
 # 2. Build Native C++ / CUDA Execution Engine
 echo -e "${BLUE}[*] Compiling Native C++ / CUDA Execution Engine (libgpuhive_exec.so)...${NC}"
@@ -110,4 +133,13 @@ else
     echo -e "   pytest gpuhive-rl/tests/ -v"
     echo -e "   pytest gpuhive-runtime/tests/ -v"
 fi
+echo -e "To run test suites:"
+echo -e "   pytest gpuhive-rl/tests/ -v"
+echo -e "   pytest gpuhive-runtime/tests/ -v"
+echo -e ""
+echo -e "To run examples:"
+echo -e "   python3 examples/01_standard_workload_gemm.py"
+echo -e "   python3 examples/02_custom_kernel.py"
+echo -e "   python3 examples/03_inspect_rl_decision.py"
+echo -e "   python3 examples/04_llm_code_generation.py"
 echo -e "${GREEN}==================================================================${NC}"
