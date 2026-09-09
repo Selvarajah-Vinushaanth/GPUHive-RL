@@ -48,7 +48,10 @@ def main():
         )
         print("\n[+] LLM Code Generation & Execution Succeeded!")
         print(f"    - LLM Provider       : {metrics.get('llm_provider')}")
-        print(f"    - LLM Query Latency  : {metrics.get('llm_latency_ms', 0):.2f} ms")
+        if metrics.get("llm_cache_hit"):
+            print(f"    - LLM Prompt Cache   : HIT (0.00 ms - skipped API call!)")
+        else:
+            print(f"    - LLM Query Latency  : {metrics.get('llm_latency_ms', 0):.2f} ms")
         print(f"    - Security Gate 2    : PASSED (No dangerous syscalls)")
         print(f"    - Output Shape       : {result.shape}")
         print(f"    - First 5 Results    : {result[:5]}")

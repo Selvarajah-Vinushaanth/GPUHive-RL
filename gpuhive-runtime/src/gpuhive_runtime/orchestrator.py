@@ -222,8 +222,22 @@ extern "C" int gpuhive_safe_entry_{safe_hash}(const float* in, float* out, int64
             f'extern "C" void my_custom_kernel(const float* in, float* out, int64_t n)\n'
         )
 
-        completion = llm.complete({"system": system_instruction, "user": user_content})
-        clean_code = extract_code(completion.text)
+        # Check Prompt Synthesis Cache to skip LLM network roundtrip on repeat prompts
+        prompt_hash = hashlib.sha256(f"{prompt.strip()}_{provider}".encode()).hexdigest()
+        prompt_cache_dir = Path.home() / ".cache" / "gpuhive" / "prompt_code"
+        prompt_cache_dir.mkdir(parents=True, exist_ok=True)
+        code_cache_file = prompt_cache_dir / f"{prompt_hash[:16]}.cu"
+
+        if code_cache_file.exists():
+            clean_code = code_cache_file.read_text()
+            llm_latency_ms = 0.0
+            cache_hit = True
+        else:
+            completion = llm.complete({"system": system_instruction, "user": user_content})
+            clean_code = extract_code(completion.text)
+            code_cache_file.write_text(clean_code)
+            llm_latency_ms = completion.latency_ms
+            cache_hit = False
 
         result, metrics = self.submit_custom(
             kernel_code=clean_code,
@@ -234,7 +248,8 @@ extern "C" int gpuhive_safe_entry_{safe_hash}(const float* in, float* out, int64
         )
         metrics["llm_provider"] = provider
         metrics["generated_code"] = clean_code
-        metrics["llm_latency_ms"] = completion.latency_ms
+        metrics["llm_latency_ms"] = llm_latency_ms
+        metrics["llm_cache_hit"] = cache_hit
         return result, metrics
 
     def _enrich_metrics(self, metrics: Dict[str, Any], decision: Dict[str, Any], cached_binary: Any) -> Dict[str, Any]:
