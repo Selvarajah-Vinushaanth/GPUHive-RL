@@ -401,7 +401,7 @@ def open_provider(spec: str | None = None, **kwargs: Any) -> LLMProvider:
         kwargs.setdefault("base_url", os.environ.get(
             "GPUHIVE_OLLAMA_BASE_URL", "http://localhost:11434/v1"))
         kwargs.setdefault("model", os.environ.get(
-            "GPUHIVE_OLLAMA_MODEL", "codellama:13b"))
+            "GPUHIVE_OLLAMA_MODEL", "qwen2.5-coder:7b"))
     if spec in ("vllm", "llama"):
         kwargs.setdefault("base_url", os.environ.get(
             "GPUHIVE_VLLM_BASE_URL", "http://localhost:8000/v1"))

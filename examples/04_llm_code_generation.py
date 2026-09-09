@@ -28,15 +28,23 @@ def main():
 
     # Check if Gemini API key or Ollama is available
     api_key = os.environ.get("GEMINI_API_KEY")
+    ollama_provider = os.environ.get("GPUHIVE_LLM_PROVIDER", "").lower() == "ollama"
 
-    if api_key:
-        print("\n[*] Live GEMINI_API_KEY detected! Querying Gemini to generate CUDA kernel...")
+    if api_key or ollama_provider:
+        provider = "gemini" if api_key else "ollama"
+        ollama_model = os.environ.get("GPUHIVE_OLLAMA_MODEL", "qwen2.5-coder:7b")
+        if provider == "gemini":
+            print("\n[*] Live GEMINI_API_KEY detected! Querying Gemini to generate CUDA kernel...")
+        else:
+            print(f"\n[*] Local Ollama LLM provider detected! Querying local model '{ollama_model}'...")
+
         result, metrics = gph.submit_llm(
             prompt=math_prompt,
             inputs={"x": x},
             output_shape=(n_elements,),
-            provider="gemini",
-            api_key=api_key
+            provider=provider,
+            api_key=api_key,
+            model=ollama_model if provider == "ollama" else None
         )
         print("\n[+] LLM Code Generation & Execution Succeeded!")
         print(f"    - LLM Provider       : {metrics.get('llm_provider')}")
@@ -44,15 +52,15 @@ def main():
         print(f"    - Security Gate 2    : PASSED (No dangerous syscalls)")
         print(f"    - Output Shape       : {result.shape}")
         print(f"    - First 5 Results    : {result[:5]}")
-        print(f"    - Execution Time     : {metrics['t_exec_ms']:.2f} ms")
-        print(f"    - JIT Cached Binary  : {metrics['cached_binary']}")
+        print(f"    - Execution Time     : {metrics.get('t_exec_ms', 0):.2f} ms")
+        print(f"    - JIT Cached Binary  : {metrics.get('cached_binary')}")
         print("\n[+] LLM-Generated CUDA Source Code:")
         print("-" * 50)
         print(metrics.get("generated_code"))
         print("-" * 50)
 
     else:
-        print("\n[i] Note: GEMINI_API_KEY not set in environment.")
+        print("\n[i] Note: Neither GEMINI_API_KEY nor GPUHIVE_LLM_PROVIDER=ollama set.")
         print("    To run with a live LLM, run: export GEMINI_API_KEY=\"your_key_here\"")
         print("    Or for local open-source models: export GPUHIVE_LLM_PROVIDER=\"ollama\"")
         print("\n[*] Demonstrating direct programmatic LLM codegen flow (dry-run/template):")
