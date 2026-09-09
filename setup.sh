@@ -38,12 +38,10 @@ if command -v uv >/dev/null 2>&1; then
     fi
     VENV_PY="${VENV_PATH}/bin/python"
     VENV_PIP="${VENV_PATH}/bin/pip"
-    echo -e "${BLUE}[*] Installing packages via uv pip...${NC}"
     echo -e "${BLUE}[*] Installing dependencies & pytest via uv...${NC}"
     uv pip install pytest "numpy>=1.24.0" "gymnasium>=0.29.0" "jinja2>=3.1.0" "requests>=2.28.0" 2>/dev/null || true
     uv pip install -e "${REPO_ROOT}/gpuhive-rl" -e "${REPO_ROOT}/gpuhive-runtime" 2>/dev/null || true
 else
-    echo -e "${YELLOW}[!] uv not detected. Using standard Python venv.${NC}"
     echo -e "${YELLOW}[!] uv not available. Using standard Python venv.${NC}"
     PYTHON_BIN="$(which python3 || which python || true)"
     if [ -z "${PYTHON_BIN}" ]; then
@@ -56,7 +54,6 @@ else
     fi
     VENV_PY="${VENV_PATH}/bin/python"
     VENV_PIP="${VENV_PATH}/bin/pip"
-    echo -e "${BLUE}[*] Installing packages via pip...${NC}"
     echo -e "${BLUE}[*] Installing dependencies & pytest via pip...${NC}"
     ${VENV_PIP} install pytest "numpy>=1.24.0" "gymnasium>=0.29.0" "jinja2>=3.1.0" "requests>=2.28.0" 2>/dev/null || true
     ${VENV_PIP} install --no-build-isolation -e "${REPO_ROOT}/gpuhive-rl" -e "${REPO_ROOT}/gpuhive-runtime" 2>/dev/null || true
@@ -114,25 +111,6 @@ echo -e "${GREEN}===============================================================
 echo -e "To activate the environment:"
 echo -e "   source .venv/bin/activate"
 echo -e ""
-if [ "$HAS_UV" = true ]; then
-    echo -e "Or run commands directly with uv:"
-    echo -e "   uv run examples/01_standard_workload_gemm.py"
-    echo -e "   uv run examples/02_custom_kernel.py"
-    echo -e "   uv run examples/03_inspect_rl_decision.py"
-    echo -e ""
-    echo -e "To run test suites with uv:"
-    echo -e "   uv run pytest gpuhive-rl/tests/ -v"
-    echo -e "   uv run pytest gpuhive-runtime/tests/ -v"
-else
-    echo -e "To run examples:"
-    echo -e "   python3 examples/01_standard_workload_gemm.py"
-    echo -e "   python3 examples/02_custom_kernel.py"
-    echo -e "   python3 examples/03_inspect_rl_decision.py"
-    echo -e ""
-    echo -e "To run test suites:"
-    echo -e "   pytest gpuhive-rl/tests/ -v"
-    echo -e "   pytest gpuhive-runtime/tests/ -v"
-fi
 echo -e "To run test suites:"
 echo -e "   pytest gpuhive-rl/tests/ -v"
 echo -e "   pytest gpuhive-runtime/tests/ -v"
