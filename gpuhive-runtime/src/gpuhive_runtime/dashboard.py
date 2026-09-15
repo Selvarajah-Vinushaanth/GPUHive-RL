@@ -1000,13 +1000,40 @@ def get_dashboard_html() -> str:
     }
 
     /* BOTTOM TERMINAL PANE */
+    .terminal-resize-handle {
+      height: 6px;
+      flex-shrink: 0;
+      cursor: row-resize;
+      background: var(--bg-panel);
+      border-top: 1px solid var(--border-color);
+      position: relative;
+    }
+    .terminal-resize-handle::after {
+      content: "";
+      position: absolute;
+      top: 2px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 36px;
+      height: 2px;
+      border-radius: 2px;
+      background: var(--border-light);
+    }
+    .terminal-resize-handle:hover,
+    .terminal-resize-handle.dragging {
+      background: #dbeafe;
+    }
+    .terminal-resize-handle:hover::after,
+    .terminal-resize-handle.dragging::after {
+      background: var(--accent-blue);
+    }
     .terminal-panel {
       height: 220px;
       background-color: var(--bg-terminal);
-      border-top: 1px solid var(--border-color);
       display: flex;
       flex-direction: column;
       flex-shrink: 0;
+      min-height: 90px;
     }
     .terminal-header {
       height: 32px;
@@ -1440,7 +1467,8 @@ def get_dashboard_html() -> str:
       </div>
 
       <!-- BOTTOM TERMINAL PANE -->
-      <div class="terminal-panel">
+      <div class="terminal-resize-handle" id="terminal-resize-handle"></div>
+      <div class="terminal-panel" id="terminal-panel">
         <div class="terminal-header">
           <span>Terminal Output Console</span>
           <div class="terminal-actions">
@@ -2008,14 +2036,58 @@ print(f"[+] Total execution time: {metrics['t_total_ms']:.2f} ms")
     }
   }
 
+  // Freely drag-resize the terminal panel (no fixed/strict height)
+  function initTerminalResize() {
+    const handle = document.getElementById("terminal-resize-handle");
+    const panel = document.getElementById("terminal-panel");
+    const MIN_HEIGHT = 90;
+    const MAX_HEIGHT = () => window.innerHeight - 200;
+
+    let dragging = false;
+    let startY = 0;
+    let startHeight = 0;
+
+    handle.addEventListener("mousedown", (e) => {
+      dragging = true;
+      startY = e.clientY;
+      startHeight = panel.getBoundingClientRect().height;
+      handle.classList.add("dragging");
+      document.body.style.cursor = "row-resize";
+      document.body.style.userSelect = "none";
+      e.preventDefault();
+    });
+
+    window.addEventListener("mousemove", (e) => {
+      if (!dragging) return;
+      const delta = startY - e.clientY;
+      const next = Math.min(MAX_HEIGHT(), Math.max(MIN_HEIGHT, startHeight + delta));
+      panel.style.height = `${next}px`;
+    });
+
+    window.addEventListener("mouseup", () => {
+      if (!dragging) return;
+      dragging = false;
+      handle.classList.remove("dragging");
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+    });
+
+    // Double-click the handle to reset to the default height
+    handle.addEventListener("dblclick", () => {
+      panel.style.height = "220px";
+    });
+  }
+
   // Initialize
   window.addEventListener("DOMContentLoaded", () => {
     selectPreset("01_gemm");
     fetchStatus();
+    initTerminalResize();
   });
 </script>
 
 </body>
+
 </html>
 """
 
