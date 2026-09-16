@@ -1845,22 +1845,26 @@ print(f"[+] Total execution time: {metrics['t_total_ms']:.2f} ms")
 
     const t0 = performance.now();
 
+    // Fake progress-animation timers race with the real fetch below; track them
+    // so a slow timer firing *after* the response arrives can't clobber final state.
+    const stageTimers = [];
+
     try {
       // Advance pipeline animation steps
-      setTimeout(() => {
+      stageTimers.push(setTimeout(() => {
         setPipelineStepCompleted(1, "INGESTED");
         setPipelineStepActive(2, "INFERRING POLICY...");
-      }, 150);
+      }, 150));
 
-      setTimeout(() => {
+      stageTimers.push(setTimeout(() => {
         setPipelineStepCompleted(2, "POLICY DECIDED");
         setPipelineStepActive(3, "MASKING TOPOLOGY...");
-      }, 300);
+      }, 300));
 
-      setTimeout(() => {
+      stageTimers.push(setTimeout(() => {
         setPipelineStepCompleted(3, "TOPOLOGY VERIFIED");
         setPipelineStepActive(4, "CHECKING CACHE...");
-      }, 450);
+      }, 450));
 
       const resp = await fetch("/api/run_code", {
         method: "POST",
@@ -1871,6 +1875,13 @@ print(f"[+] Total execution time: {metrics['t_total_ms']:.2f} ms")
       const data = await resp.json();
       const elapsed = Math.round(performance.now() - t0);
       execTimeBadge.innerText = `${data.duration_ms || elapsed} ms`;
+
+      // The real response has arrived: cancel any still-pending fake animation
+      // timers and force steps 1-3 to their completed state before advancing.
+      stageTimers.forEach(clearTimeout);
+      setPipelineStepCompleted(1, "INGESTED");
+      setPipelineStepCompleted(2, "POLICY DECIDED");
+      setPipelineStepCompleted(3, "TOPOLOGY VERIFIED");
 
       // Complete stages 4, 5, 6
       setPipelineStepCompleted(4, "CACHE RESOLVED");
@@ -1938,6 +1949,7 @@ print(f"[+] Total execution time: {metrics['t_total_ms']:.2f} ms")
       }
 
     } catch (err) {
+      stageTimers.forEach(clearTimeout);
       logTerminal(`Execution request error: ${err.message}`, "err");
       statusText.innerText = "Network Error";
       statusText.style.color = "#dc2626";
