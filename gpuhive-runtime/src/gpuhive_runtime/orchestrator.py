@@ -386,6 +386,24 @@ extern "C" int gpuhive_safe_entry_{safe_hash}(const float* in, float* out, int64
             )
 
             state = SystemState.detect_live(max_devices=self.dev_count)
+
+            # 1. Inference with trained RL policy (honors GPUHIVE_POLICY and bundled pretrained weights)
+            try:
+                from gpuhive.agent import RLPolicy, bundled_policy
+                from gpuhive.security.masking import MaskBuilder
+
+                b_path = bundled_policy()
+                if b_path is not None:
+                    mask = MaskBuilder().build(state)
+                    rl_pol = RLPolicy(artefact=b_path)
+                    rl_dec = rl_pol.decide(state, mask)
+                    is_valid, _ = Validator.validate(rl_dec, spec, state)
+                    if is_valid:
+                        return rl_dec.to_dict()
+            except Exception:
+                pass
+
+            # 2. Analytical Cost Model fallback
             cm = CostModel()
             opt_decision = cm.find_optimal_decision(spec, state)
             is_valid, _ = Validator.validate(opt_decision, spec, state)
