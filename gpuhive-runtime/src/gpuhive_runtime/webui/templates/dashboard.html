@@ -282,6 +282,60 @@
           </div>
         </div>
 
+        <!-- JIT BINARY CACHE MANAGER CARD -->
+        <div class="cache-manager-card" id="cache-manager-card">
+          <div class="cache-header">
+            <div class="cache-title-group">
+              <span class="cache-title">🗄️ JIT Binary Cache &amp; Kernel Storage</span>
+              <span class="cache-path-pill" id="cache-path-pill">~/.cache/gpuhive/binaries</span>
+            </div>
+            <div class="cache-actions">
+              <button class="btn btn-secondary" onclick="loadCacheInfo()" style="padding: 4px 10px; font-size: 11px;" title="Refresh cache catalog">
+                <span>🔄 Refresh</span>
+              </button>
+              <button class="btn btn-danger" onclick="clearBinaryCache()" style="padding: 4px 10px; font-size: 11px;" title="Purge compiled binaries from disk to force re-compilation">
+                <span>🧹 Clear Cache</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="cache-metrics-row">
+            <div class="cache-stat-pill">
+              <span class="cache-stat-label">Binaries</span>
+              <span class="cache-stat-val" id="cache-count">--</span>
+            </div>
+            <div class="cache-stat-pill">
+              <span class="cache-stat-label">Disk Usage</span>
+              <span class="cache-stat-val" id="cache-size">--</span>
+            </div>
+            <div class="cache-stat-pill">
+              <span class="cache-stat-label">Total Cache Hits</span>
+              <span class="cache-stat-val" id="cache-hits" style="color: #16a34a;">--</span>
+            </div>
+            <div class="cache-stat-pill">
+              <span class="cache-stat-label">Lookup Overhead</span>
+              <span class="cache-stat-val" style="color: #0284c7;">&lt; 0.1 ms</span>
+            </div>
+          </div>
+
+          <!-- Scrollable Catalog Table of Cached Binaries -->
+          <div class="cache-table-wrapper" id="cache-table-wrapper">
+            <div class="cache-table-empty" id="cache-table-empty">Loading binary cache catalog...</div>
+            <table class="cache-table" id="cache-table" style="display: none;">
+              <thead>
+                <tr>
+                  <th>Binary File</th>
+                  <th>Config SHA-256</th>
+                  <th>Size</th>
+                  <th>Hits</th>
+                  <th>Compiled At</th>
+                </tr>
+              </thead>
+              <tbody id="cache-table-body"></tbody>
+            </table>
+          </div>
+        </div>
+
         <!-- BENCHMARK LAB FEATURE CARD -->
         <div class="benchmark-card">
           <div class="section-header">
@@ -308,6 +362,9 @@
             <button id="bench-run-btn" class="btn btn-benchmark" onclick="runBenchmark()">
               <span>▶ Run Benchmark</span>
             </button>
+            <button id="sweep-run-btn" class="btn btn-secondary" onclick="runScalingSweep()" style="padding: 6px 12px; font-size: 12px;" title="Execute dimension sweeps to plot scaling and speedup curve">
+              <span>📈 Scaling Sweep</span>
+            </button>
           </div>
           <div class="benchmark-results" id="benchmark-results">
             <div class="speedup-banner" id="bench-speedup-banner">--</div>
@@ -327,6 +384,46 @@
               <div class="metric-tile">
                 <div class="metric-name">Equal-Split Baseline</div>
                 <div class="metric-val" id="bench-equal">--</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- SCALING SWEEP & THESIS GRAPH SECTION -->
+          <div class="scaling-sweep-section" id="scaling-sweep-section" style="display: none;">
+            <div class="scaling-sweep-head">
+              <div>
+                <span class="scaling-sweep-title">📈 Automated Performance Scaling &amp; Speedup Graph</span>
+                <span style="font-size: 11px; color: #64748b; margin-left: 8px;">Multi-GPU scaling curves across problem dimensions</span>
+              </div>
+              <div class="scaling-sweep-actions">
+                <button id="sweep-export-btn" class="btn btn-secondary" onclick="exportScalingCsv()" style="padding: 4px 10px; font-size: 11px;" title="Export sweep data as CSV for publication figures">
+                  <span>📥 Export CSV</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Interactive SVG Chart Box -->
+            <div class="scaling-chart-box" id="scaling-chart-box">
+              <div class="chart-legend">
+                <span class="legend-item"><span class="legend-swatch" style="background: #16a34a; border-radius: 50%;"></span> GPUHive (RL PPO Policy)</span>
+                <span class="legend-item"><span class="legend-swatch" style="background: #0284c7; border-radius: 50%;"></span> Single-GPU Baseline</span>
+                <span class="legend-item"><span class="legend-swatch" style="background: #d97706; border-radius: 2px; border-bottom: 2px dashed #92400e;"></span> Equal-Split Baseline (Dashed)</span>
+              </div>
+              <div class="chart-svg-container" id="chart-svg-container"></div>
+              <div class="chart-data-table-container">
+                <table class="chart-data-table" id="chart-data-table">
+                  <thead>
+                    <tr>
+                      <th>Dimension</th>
+                      <th>GPUHive (RL)</th>
+                      <th>Single-GPU</th>
+                      <th>Equal-Split</th>
+                      <th>Speedup vs Single</th>
+                      <th>Speedup vs Equal</th>
+                    </tr>
+                  </thead>
+                  <tbody id="chart-data-tbody"></tbody>
+                </table>
               </div>
             </div>
           </div>

@@ -504,6 +504,7 @@ async function executeCurrentCode() {
       timestamp: new Date().toISOString()
     };
     renderStreamTimeline(m);
+    loadCacheInfo();
 
     if (data.exit_code === 0) {
       resCard.className = "results-card success-card";
@@ -847,6 +848,217 @@ async function runShellCommand() {
 }
 
 // ---------------------------------------------------------------------------
+// JIT BINARY CACHE MANAGER
+// ---------------------------------------------------------------------------
+async function loadCacheInfo() {
+  try {
+    const resp = await fetch("/api/cache_info");
+    const data = await resp.json();
+    const countEl = document.getElementById("cache-count");
+    const sizeEl = document.getElementById("cache-size");
+    const hitsEl = document.getElementById("cache-hits");
+    const tbody = document.getElementById("cache-table-body");
+    const table = document.getElementById("cache-table");
+    const empty = document.getElementById("cache-table-empty");
+
+    if (countEl) countEl.innerText = `${data.total_binaries || 0} files`;
+    if (sizeEl) sizeEl.innerText = `${data.total_size_mb || 0} MB`;
+    if (hitsEl) hitsEl.innerText = `${data.total_hits || 0} hits`;
+
+    if (!tbody || !table || !empty) return;
+
+    if (!data.entries || data.entries.length === 0) {
+      table.style.display = "none";
+      empty.style.display = "block";
+      empty.innerText = "Binary cache is currently empty. Execute code to populate JIT binaries.";
+      return;
+    }
+
+    empty.style.display = "none";
+    table.style.display = "table";
+
+    tbody.innerHTML = data.entries.map(e => {
+      const d = e.created_at ? new Date(e.created_at * 1000).toLocaleTimeString() : "--";
+      return `<tr>
+        <td style="font-weight: 600; color: #0284c7;">${e.filename}</td>
+        <td title="${e.config_hash}">${e.short_hash}...</td>
+        <td>${e.size_kb} KB</td>
+        <td style="font-weight: 700; color: #16a34a;">${e.hits}</td>
+        <td style="color: #64748b;">${d}</td>
+      </tr>`;
+    }).join("");
+  } catch (err) {
+    console.error("Failed to load cache info:", err);
+  }
+}
+
+async function clearBinaryCache() {
+  if (!confirm("Are you sure you want to clear the JIT compiled binary cache? This will purge all cached .so shared objects from disk.")) {
+    return;
+  }
+  try {
+    const resp = await fetch("/api/cache_clear", { method: "POST" });
+    const data = await resp.json();
+    logTerminal(`\n[\ud83e\uddf9 Cache Manager] Binary cache purged: freed ${data.freed_kb || 0} KB from disk.`, "info");
+    await loadCacheInfo();
+  } catch (err) {
+    logTerminal(`Failed to clear cache: ${err.message}`, "err");
+  }
+}
+
+// ---------------------------------------------------------------------------
+// SCALING SWEEP & THESIS GRAPH
+// ---------------------------------------------------------------------------
+let lastScalingData = null;
+
+async function runScalingSweep() {
+  const workload = document.getElementById("bench-workload").value;
+  const sweepBtn = document.getElementById("sweep-run-btn");
+  const chartSection = document.getElementById("scaling-sweep-section");
+  const exportBtn = document.getElementById("sweep-export-btn");
+
+  sweepBtn.disabled = true;
+  sweepBtn.innerHTML = "<span>Sweeping...</span>";
+  logTerminal(`\n[\ud83d\udcc8 Scaling Sweep] Running multi-dimension sweep for ${workload} across [256, 512, 1024, 2048]...`, "info");
+
+  try {
+    const resp = await fetch("/api/run_scaling_sweep", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ workload: workload, sizes: [256, 512, 1024, 2048] })
+    });
+    const data = await resp.json();
+
+    if (data.error) {
+      logTerminal(`Scaling sweep failed: ${data.error}`, "err");
+      return;
+    }
+
+    lastScalingData = data;
+    chartSection.style.display = "flex";
+    if (exportBtn) exportBtn.style.display = "inline-flex";
+
+    renderScalingSvgChart(data.results);
+    renderScalingTable(data.results);
+
+    logTerminal(`Scaling sweep complete! Maximum RL Speedup: ${data.max_speedup}x`, "success");
+  } catch (err) {
+    logTerminal(`Scaling sweep error: ${err.message}`, "err");
+  } finally {
+    sweepBtn.disabled = false;
+    sweepBtn.innerHTML = "<span>\ud83d\udcc8 Scaling Sweep</span>";
+  }
+}
+
+function renderScalingTable(results) {
+  const tbody = document.getElementById("chart-data-tbody");
+  if (!tbody) return;
+  tbody.innerHTML = (results || []).map(r => `
+    <tr>
+      <td style="font-weight: 700;">${r.label}</td>
+      <td style="color: #16a34a; font-weight: 700;">${r.gpuhive_ms} ms</td>
+      <td style="color: #0284c7;">${r.single_gpu_ms} ms</td>
+      <td style="color: #d97706;">${r.equal_split_ms} ms</td>
+      <td style="font-weight: 700; color: ${r.speedup_vs_single >= 1.0 ? '#16a34a' : '#dc2626'};">${r.speedup_vs_single}x</td>
+      <td style="font-weight: 700; color: ${r.speedup_vs_equal >= 1.0 ? '#16a34a' : '#dc2626'};">${r.speedup_vs_equal}x</td>
+    </tr>
+  `).join("");
+}
+
+function renderScalingSvgChart(results) {
+  const container = document.getElementById("chart-svg-container");
+  if (!container || !results || results.length === 0) return;
+
+  const width = container.clientWidth || 550;
+  const height = 200;
+  const padL = 55;
+  const padR = 25;
+  const padT = 20;
+  const padB = 35;
+
+  const maxVal = Math.max(...results.flatMap(r => [r.gpuhive_ms, r.single_gpu_ms, r.equal_split_ms])) * 1.15 || 10;
+  const chartW = width - padL - padR;
+  const chartH = height - padT - padB;
+
+  const getX = (i) => padL + (i / (results.length - 1 || 1)) * chartW;
+  const getY = (val) => padT + chartH - (val / maxVal) * chartH;
+
+  const makePath = (key) => results.map((r, i) => `${i === 0 ? "M" : "L"} ${getX(i)} ${getY(r[key])}`).join(" ");
+
+  const pathGph = makePath("gpuhive_ms");
+  const pathSingle = makePath("single_gpu_ms");
+  const pathEqual = makePath("equal_split_ms");
+
+  const gridLines = [0, 0.25, 0.5, 0.75, 1.0].map(frac => {
+    const y = padT + chartH * (1 - frac);
+    const val = (maxVal * frac).toFixed(1);
+    return `
+      <line x1="${padL}" y1="${y}" x2="${width - padR}" y2="${y}" stroke="#e2e8f0" stroke-width="1" stroke-dasharray="3,3" />
+      <text x="${padL - 8}" y="${y + 3}" fill="#64748b" font-size="9" text-anchor="end" font-family="monospace">${val}ms</text>
+    `;
+  }).join("");
+
+  const xLabels = results.map((r, i) => {
+    const x = getX(i);
+    return `
+      <line x1="${x}" y1="${padT + chartH}" x2="${x}" y2="${padT + chartH + 4}" stroke="#94a3b8" />
+      <text x="${x}" y="${padT + chartH + 16}" fill="#475569" font-size="10" text-anchor="middle" font-family="monospace" font-weight="600">${r.label}</text>
+    `;
+  }).join("");
+
+  const dotsGph = results.map((r, i) => `<circle cx="${getX(i)}" cy="${getY(r.gpuhive_ms)}" r="4.5" fill="#16a34a" stroke="#ffffff" stroke-width="1.5"><title>GPUHive RL: ${r.gpuhive_ms} ms (${r.label})</title></circle>`).join("");
+  const dotsSingle = results.map((r, i) => `<circle cx="${getX(i)}" cy="${getY(r.single_gpu_ms)}" r="4.5" fill="#0284c7" stroke="#ffffff" stroke-width="1.5"><title>Single-GPU: ${r.single_gpu_ms} ms (${r.label})</title></circle>`).join("");
+  const dotsEqual = results.map((r, i) => {
+    const cx = getX(i);
+    const cy = getY(r.equal_split_ms);
+    return `<polygon points="${cx},${cy - 5.5} ${cx + 5.5},${cy} ${cx},${cy + 5.5} ${cx - 5.5},${cy}" fill="#d97706" stroke="#ffffff" stroke-width="1.5"><title>Equal-Split: ${r.equal_split_ms} ms (${r.label})</title></polygon>`;
+  }).join("");
+
+  container.innerHTML = `
+    <svg viewBox="0 0 ${width} ${height}" style="width:100%; height:100%;">
+      ${gridLines}
+      <line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + chartH}" stroke="#94a3b8" stroke-width="1.5" />
+      <line x1="${padL}" y1="${padT + chartH}" x2="${width - padR}" y2="${padT + chartH}" stroke="#94a3b8" stroke-width="1.5" />
+      ${xLabels}
+      <path d="${pathSingle}" fill="none" stroke="#0284c7" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+      <path d="${pathGph}" fill="none" stroke="#16a34a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+      <path d="${pathEqual}" fill="none" stroke="#d97706" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6,4" />
+      ${dotsSingle}
+      ${dotsGph}
+      ${dotsEqual}
+    </svg>
+  `;
+}
+
+function exportScalingCsv() {
+  if (!lastScalingData || !lastScalingData.results) {
+    alert("No scaling sweep data available to export. Run a sweep first.");
+    return;
+  }
+  const headers = ["Dimension", "GPUHive_ms", "Single_GPU_ms", "Equal_Split_ms", "Speedup_vs_Single", "Speedup_vs_Equal"];
+  const rows = lastScalingData.results.map(r => [
+    r.label,
+    r.gpuhive_ms,
+    r.single_gpu_ms,
+    r.equal_split_ms,
+    r.speedup_vs_single,
+    r.speedup_vs_equal
+  ]);
+  const csvContent = [headers.join(","), ...rows.map(row => row.join(","))].join("\n");
+  const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  const filename = `gpuhive_scaling_sweep_${lastScalingData.workload}_${Date.now()}.csv`;
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  logTerminal(`[\u2b07 Export] Scaling sweep CSV saved as ${filename}`, "success");
+}
+
+// ---------------------------------------------------------------------------
 // TERMINAL RESIZE (freely drag-resize, no fixed/strict height)
 // ---------------------------------------------------------------------------
 function initTerminalResize() {
@@ -896,6 +1108,8 @@ window.addEventListener("DOMContentLoaded", () => {
   selectPreset("01_gemm");
   fetchStatus();
   renderStreamTimeline();
+  loadCacheInfo();
   initTerminalResize();
   setInterval(fetchStatus, 3000);
 });
+

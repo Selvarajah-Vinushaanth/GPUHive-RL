@@ -93,9 +93,55 @@ class BinaryCache:
         self._memory_cache[config_hash] = target_path
         self._save_index()
 
-    def clear(self):
-        """Clears in-memory and on-disk cached binaries."""
+    def clear(self) -> int:
+        """Clears in-memory and on-disk cached binaries, returning freed bytes."""
+        freed_bytes = 0
         self._memory_cache.clear()
         self._index.clear()
         if self.meta_file.exists():
-            self.meta_file.unlink()
+            try:
+                freed_bytes += self.meta_file.stat().st_size
+                self.meta_file.unlink()
+            except Exception:
+                pass
+        for so_file in self.cache_dir.glob("*.so"):
+            try:
+                freed_bytes += so_file.stat().st_size
+                so_file.unlink()
+            except Exception:
+                pass
+        return freed_bytes
+
+    def get_stats(self) -> Dict[str, Any]:
+        """Returns statistics about the current state of the binary cache."""
+        entries = []
+        total_size = 0
+        total_hits = 0
+        for config_hash, meta in list(self._index.items()):
+            p = Path(meta.get("path", ""))
+            size = p.stat().st_size if p.exists() else 0
+            total_size += size
+            hits = meta.get("hits", 0)
+            total_hits += hits
+            entries.append({
+                "config_hash": config_hash,
+                "short_hash": config_hash[:16],
+                "filename": p.name if p.name else f"bin_{config_hash[:16]}.so",
+                "size_bytes": size,
+                "size_kb": round(size / 1024.0, 1),
+                "hits": hits,
+                "created_at": meta.get("created_at", 0),
+                "sha256": meta.get("sha256", "")[:16] + "..." if meta.get("sha256") else "unknown"
+            })
+        entries.sort(key=lambda x: x["created_at"], reverse=True)
+        return {
+            "cache_dir": str(self.cache_dir),
+            "total_binaries": len(entries),
+            "total_size_bytes": total_size,
+            "total_bytes": total_size,
+            "total_size_kb": round(total_size / 1024.0, 1),
+            "total_size_mb": round(total_size / (1024.0 * 1024.0), 2),
+            "total_hits": total_hits,
+            "entries": entries,
+            "catalog": entries
+        }

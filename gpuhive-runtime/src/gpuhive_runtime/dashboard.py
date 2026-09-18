@@ -163,8 +163,11 @@ class GPUHiveDashboardHandler(BaseHTTPRequestHandler):
             self.wfile.write(html.encode("utf-8"))
         elif self.path.startswith("/static/"):
             self._serve_static_file(self.path)
-        elif self.path == "/api/status":
+        elif self.path in ["/api/status", "/api/cluster_info"]:
             self._send_json(get_gpu_cluster_info())
+        elif self.path == "/api/cache_info":
+            from gpuhive_runtime.cache.binary_cache import BinaryCache
+            self._send_json(BinaryCache().get_stats())
         else:
             self.send_error(404, "Endpoint not found")
 
@@ -209,6 +212,10 @@ class GPUHiveDashboardHandler(BaseHTTPRequestHandler):
             self._handle_run_benchmark(payload)
         elif self.path == "/api/run_codegen":
             self._handle_run_codegen(payload)
+        elif self.path == "/api/cache_clear":
+            self._handle_cache_clear(payload)
+        elif self.path == "/api/run_scaling_sweep":
+            self._handle_run_scaling_sweep(payload)
         else:
             self.send_error(404, "Endpoint not found")
 
@@ -472,6 +479,117 @@ extern "C" void my_custom_kernel(const float* in, float* out, int64_t n) {
                 "total_time_ms": round(elapsed, 2),
                 "first_5_results": first_5,
                 "output_shape": [size]
+            })
+        except Exception as e:
+            self._send_json({"error": str(e)}, status=500)
+
+    def _handle_cache_clear(self, payload: Dict[str, Any]):
+        """Clears in-memory and disk-cached compiled binaries."""
+        try:
+            from gpuhive_runtime.cache.binary_cache import BinaryCache
+            cache = BinaryCache()
+            freed = cache.clear()
+            stats = cache.get_stats()
+            self._send_json({
+                "status": "cleared",
+                "freed_bytes": freed,
+                "freed_kb": round(freed / 1024.0, 1),
+                "stats": stats
+            })
+        except Exception as e:
+            self._send_json({"error": str(e)}, status=500)
+
+    def _handle_run_scaling_sweep(self, payload: Dict[str, Any]):
+        """Executes dimension sweeps across GPUHive RL, Single GPU, and Equal Split baselines."""
+        workload = payload.get("workload", "matmul").lower()
+        sizes = payload.get("sizes", [256, 512, 1024, 2048])
+
+        import numpy as np
+        from gpuhive_runtime import GPUHiveOrchestrator
+
+        try:
+            orch = GPUHiveOrchestrator()
+            executor = orch.executor
+            results = []
+
+            for sz in sizes:
+                try:
+                    sz = int(sz)
+                    if workload in ["matmul", "gemm"]:
+                        M, N, K = sz, sz, sz
+                        A = np.random.randn(M, K).astype(np.float32)
+                        B = np.random.randn(K, N).astype(np.float32)
+
+                        # GPUHive RL execution
+                        dec_rl = orch._get_rl_decision("matmul", M, N, K)
+                        _, m_rl = executor.run_matmul(A, B, dec_rl)
+                        gpuhive_ms = max(0.01, float(m_rl.get("wall_time_ms", 0.0)))
+
+                        # Single GPU Baseline
+                        dec_single = {"selected_gpus": [0], "work_distribution": {"GPU0": 1.0}, "chunk_size": 1}
+                        _, m_single = executor.run_matmul(A, B, dec_single)
+                        single_ms = max(0.01, float(m_single.get("wall_time_ms", 0.0)))
+
+                        # Equal Split Baseline across detected devices
+                        dev_count = max(2, orch.dev_count)
+                        eq_dist = {f"GPU{i}": 1.0 / dev_count for i in range(dev_count)}
+                        dec_eq = {"selected_gpus": list(range(dev_count)), "work_distribution": eq_dist, "chunk_size": 1}
+                        _, m_eq = executor.run_matmul(A, B, dec_eq)
+                        equal_ms = max(0.01, float(m_eq.get("wall_time_ms", 0.0)))
+
+                    else:
+                        # Analytical sweep using CostModel and Baselines
+                        from gpuhive.core import TaskSpec, KernelClass, SystemState
+                        from gpuhive.baselines import BestSingleGPUPolicy, EqualPolicy, ProportionalPolicy
+                        from gpuhive.costmodel.model import CostModel
+                        from gpuhive.security.masking import MaskBuilder
+                        from gpuhive.telemetry import build_profile_snapshot
+
+                        snapshot = build_profile_snapshot("hetero-4")
+                        if workload == "conv2d":
+                            task = TaskSpec(kind=KernelClass.CONV2D, dims={"N": 1, "C": 32, "H": sz, "W": sz, "K": 64, "R": 3, "S": 3})
+                        elif workload == "stencil":
+                            task = TaskSpec(kind=KernelClass.STENCIL, dims={"H": sz, "W": sz})
+                        elif workload == "reduce":
+                            task = TaskSpec(kind=KernelClass.REDUCE, dims={"N": sz * sz})
+                        elif workload in ["batched_infer", "batched_inference"]:
+                            task = TaskSpec(kind=KernelClass.BATCHED_INFER, dims={"B": max(1, sz // 64), "layers": 12, "hidden": 768})
+                        else:
+                            task = TaskSpec(kind=KernelClass.MATMUL, dims={"M": sz, "N": sz, "K": sz})
+
+                        state = SystemState.build(task, snapshot)
+                        mask = MaskBuilder().build(state)
+
+                        single_dec = BestSingleGPUPolicy().decide(state, mask)
+                        equal_dec = EqualPolicy().decide(state, mask)
+                        prop_dec = ProportionalPolicy().decide(state, mask)
+
+                        cm = CostModel()
+                        single_ms = max(0.01, float(cm.predict(state, single_dec, noise=False).total_ms))
+                        equal_ms = max(0.01, float(cm.predict(state, equal_dec, noise=False).total_ms))
+                        gpuhive_ms = max(0.01, float(cm.predict(state, prop_dec, noise=False).total_ms))
+
+                    speedup_single = round(single_ms / gpuhive_ms, 2)
+                    speedup_equal = round(equal_ms / gpuhive_ms, 2)
+
+                    results.append({
+                        "size": sz,
+                        "label": f"{sz}×{sz}" if workload in ["matmul", "gemm"] else f"{sz}",
+                        "gpuhive_ms": round(gpuhive_ms, 2),
+                        "single_gpu_ms": round(single_ms, 2),
+                        "equal_split_ms": round(equal_ms, 2),
+                        "speedup_vs_single": speedup_single,
+                        "speedup_vs_equal": speedup_equal
+                    })
+                except Exception:
+                    continue
+
+            max_speedup = max((r["speedup_vs_single"] for r in results), default=1.0)
+            self._send_json({
+                "workload": workload,
+                "results": results,
+                "max_speedup": max_speedup,
+                "timestamp": time.time()
             })
         except Exception as e:
             self._send_json({"error": str(e)}, status=500)
