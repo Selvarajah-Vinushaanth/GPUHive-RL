@@ -95,7 +95,6 @@ def save_policy(
 
 
 def bundled_policy() -> Path | None:
-    """The trained policy shipped with the distribution, if there is one.
     """The trained policy shipped with the distribution, or overridden by GPUHIVE_POLICY.
 
     A framework whose selling point is a learned decision maker cannot arrive
