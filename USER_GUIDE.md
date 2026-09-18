@@ -132,6 +132,23 @@ print(f"Selected GPUs     : {metrics['decision']['selected_gpus']}")
 print(f"Work distribution : {metrics['decision']['work_distribution']}")
 ```
 
+#### Dual PyTorch Tensor Support (Zero-Copy):
+
+GPUHive transparently accepts both NumPy arrays and native PyTorch tensors (`torch.Tensor`). When passing a PyTorch tensor, GPUHive automatically detects the tensor, avoids CPU conversions, and returns a matching `torch.Tensor` on the original device:
+
+```python
+import torch
+import gpuhive_runtime as gph
+
+# PyTorch tensors (on CPU or CUDA)
+A = torch.randn(1024, 1024)
+B = torch.randn(1024, 1024)
+
+# Returns a torch.Tensor automatically!
+C, metrics = gph.submit("matmul", {"A": A, "B": B})
+print(type(C))  # <class 'torch.Tensor'>
+```
+
 ---
 
 ### Mode 2: Custom C++/CUDA Kernels
