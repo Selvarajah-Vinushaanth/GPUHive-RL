@@ -383,18 +383,20 @@ class GPUHiveDashboardHandler(BaseHTTPRequestHandler):
                 B = np.random.randn(size, size).astype(np.float32)
                 out, metrics = gph.submit("matmul", {"A": A, "B": B})
             elif workload in ["conv2d", "convolution"]:
-                in_feat = np.random.randn(1, 16, size // 4, size // 4).astype(np.float32)
-                weights = np.random.randn(32, 16, 3, 3).astype(np.float32)
-                out, metrics = gph.submit("conv2d", {"input": in_feat, "weights": weights})
+                in_h = max(16, min(128, size // 8))
+                in_w = max(16, min(128, size // 8))
+                in_feat = np.random.randn(1, in_h, in_w, 8).astype(np.float32)
+                filter_t = np.random.randn(3, 3, 8, 16).astype(np.float32)
+                out, metrics = gph.submit("conv2d", {"input": in_feat, "filter": filter_t})
             elif workload in ["stencil", "stencil2d"]:
-                grid = np.random.randn(size, size).astype(np.float32)
-                out, metrics = gph.submit("stencil", {"grid": grid, "steps": 5})
+                grid = np.random.randn(min(1024, size), min(1024, size)).astype(np.float32)
+                out, metrics = gph.submit("stencil", {"grid": grid, "iterations": 5})
             elif workload in ["reduce", "reduction"]:
-                arr = np.random.randn(size * size).astype(np.float32)
-                out, metrics = gph.submit("reduce", {"array": arr, "op": "sum"})
+                arr = np.random.randn(min(500000, size * size)).astype(np.float32)
+                out, metrics = gph.submit("reduce", {"input": arr, "op": "sum"})
             else:
-                x = np.random.randn(size // 8, 512).astype(np.float32)
-                w = np.random.randn(512, 128).astype(np.float32)
+                x = np.random.randn(max(1, size // 16), 128).astype(np.float32)
+                w = np.random.randn(128, 64).astype(np.float32)
                 out, metrics = gph.submit("batched_infer", {"input": x, "weights": w})
 
             elapsed = (time.time() - t0) * 1000.0
@@ -546,16 +548,21 @@ extern "C" void my_custom_kernel(const float* in, float* out, int64_t n) {
                         from gpuhive.telemetry import build_profile_snapshot
 
                         snapshot = build_profile_snapshot("hetero-4")
-                        if workload == "conv2d":
-                            task = TaskSpec(kind=KernelClass.CONV2D, dims={"N": 1, "C": 32, "H": sz, "W": sz, "K": 64, "R": 3, "S": 3})
-                        elif workload == "stencil":
-                            task = TaskSpec(kind=KernelClass.STENCIL, dims={"H": sz, "W": sz})
-                        elif workload == "reduce":
-                            task = TaskSpec(kind=KernelClass.REDUCE, dims={"N": sz * sz})
+                        if workload in ["conv2d", "convolution"]:
+                            task = TaskSpec(kind=KernelClass.CONV2D, dims={"N": max(2, sz // 64), "C": 16, "H": 64, "W": 64, "K": 32, "R": 3, "S": 3})
+                            label = f"B={max(2, sz // 64)}"
+                        elif workload in ["stencil", "stencil2d"]:
+                            task = TaskSpec(kind=KernelClass.STENCIL, dims={"H": sz, "W": sz}, iterations=5)
+                            label = f"{sz}×{sz}"
+                        elif workload in ["reduce", "reduction"]:
+                            task = TaskSpec(kind=KernelClass.REDUCE, dims={"N": sz * 1024})
+                            label = f"{sz}K"
                         elif workload in ["batched_infer", "batched_inference"]:
-                            task = TaskSpec(kind=KernelClass.BATCHED_INFER, dims={"B": max(1, sz // 64), "layers": 12, "hidden": 768})
+                            task = TaskSpec(kind=KernelClass.BATCHED_INFER, dims={"B": max(4, sz // 32), "layers": 12, "hidden": 768})
+                            label = f"B={max(4, sz // 32)}"
                         else:
                             task = TaskSpec(kind=KernelClass.MATMUL, dims={"M": sz, "N": sz, "K": sz})
+                            label = f"{sz}×{sz}"
 
                         state = SystemState.build(task, snapshot)
                         mask = MaskBuilder().build(state)
@@ -574,14 +581,16 @@ extern "C" void my_custom_kernel(const float* in, float* out, int64_t n) {
 
                     results.append({
                         "size": sz,
-                        "label": f"{sz}×{sz}" if workload in ["matmul", "gemm"] else f"{sz}",
+                        "label": f"{sz}×{sz}" if workload in ["matmul", "gemm"] else label,
                         "gpuhive_ms": round(gpuhive_ms, 2),
                         "single_gpu_ms": round(single_ms, 2),
                         "equal_split_ms": round(equal_ms, 2),
                         "speedup_vs_single": speedup_single,
                         "speedup_vs_equal": speedup_equal
                     })
-                except Exception:
+                except Exception as ex:
+                    import traceback
+                    traceback.print_exc()
                     continue
 
             max_speedup = max((r["speedup_vs_single"] for r in results), default=1.0)

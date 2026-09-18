@@ -295,7 +295,7 @@ extern "C" int gpuhive_safe_entry_{safe_hash}(const float* in, float* out, int64
         decision_override: Optional[Dict[str, Any]] = None
     ) -> Tuple[np.ndarray, Dict[str, Any]]:
         in_tensor = inputs.get("input", inputs.get("in"))
-        filter_tensor = inputs.get("filter", inputs.get("kernel"))
+        filter_tensor = inputs.get("filter", inputs.get("kernel", inputs.get("weights")))
         batch, in_h, in_w, in_c = in_tensor.shape
 
         decision = decision_override or self._get_rl_decision("conv2d", batch, in_h, in_w)
@@ -311,7 +311,7 @@ extern "C" int gpuhive_safe_entry_{safe_hash}(const float* in, float* out, int64
         decision_override: Optional[Dict[str, Any]] = None
     ) -> Tuple[np.ndarray, Dict[str, Any]]:
         grid = inputs.get("input", inputs.get("grid"))
-        iterations = inputs.get("iterations", 1)
+        iterations = inputs.get("iterations", inputs.get("steps", 1))
         dim_y, dim_x = grid.shape
 
         decision = decision_override or self._get_rl_decision("stencil", dim_y, dim_x, 1)
@@ -367,8 +367,8 @@ extern "C" int gpuhive_safe_entry_{safe_hash}(const float* in, float* out, int64
                 "matmul": KernelClass.MATMUL,
                 "conv2d": KernelClass.CONV2D,
                 "stencil": KernelClass.STENCIL,
-                "reduce": KernelClass.REDUCTION,
-                "batched_infer": KernelClass.BATCHED_INFERENCE,
+                "reduce": KernelClass.REDUCE,
+                "batched_infer": KernelClass.BATCHED_INFER,
             }
             kc = kclass_map.get(kernel_name, KernelClass.MATMUL)
 
