@@ -168,8 +168,42 @@ html, body {
   display: flex;
   flex-direction: column;
   background-color: var(--bg-editor);
-  border-right: 1px solid var(--border-color);
-  min-width: 420px;
+  min-width: 320px;
+  max-width: calc(100vw - 360px);
+  flex-shrink: 0;
+}
+
+/* VERTICAL SPLITTER (DRAG LEFT / RIGHT) */
+.workspace-splitter {
+  width: 6px;
+  height: 100%;
+  background-color: var(--border-color);
+  cursor: col-resize;
+  flex-shrink: 0;
+  position: relative;
+  z-index: 20;
+  transition: background-color 0.15s ease;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.workspace-splitter:hover,
+.workspace-splitter.dragging {
+  background-color: #3b82f6;
+}
+
+.workspace-splitter .splitter-grip {
+  width: 2px;
+  height: 28px;
+  background-color: #64748b;
+  border-radius: 1px;
+  transition: background-color 0.15s ease;
+}
+
+.workspace-splitter:hover .splitter-grip,
+.workspace-splitter.dragging .splitter-grip {
+  background-color: #ffffff;
 }
 
 /* TABS BAR */
@@ -322,12 +356,13 @@ html, body {
 
 /* RIGHT PANE: PIPELINE VISUALIZER & OUTPUT */
 .visualizer-pane {
-  width: 50%;
+  flex: 1;
   height: 100%;
   display: flex;
   flex-direction: column;
   background-color: var(--bg-panel);
-  min-width: 420px;
+  min-width: 360px;
+  overflow: hidden;
 }
 
 /* PIPELINE + RESULTS CONTAINER (SCROLLABLE) */

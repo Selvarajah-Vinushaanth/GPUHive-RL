@@ -1143,6 +1143,51 @@ function initTerminalResize() {
 }
 
 // ---------------------------------------------------------------------------
+// WORKSPACE RESIZE (drag vertical splitter left and right between panes)
+// ---------------------------------------------------------------------------
+function initWorkspaceResize() {
+  const handle = document.getElementById("workspace-resize-handle");
+  const editorPane = document.querySelector(".editor-pane");
+  if (!handle || !editorPane) return;
+
+  const MIN_WIDTH = 320;
+  const MAX_WIDTH = () => window.innerWidth - 360;
+
+  let dragging = false;
+  let startX = 0;
+  let startWidth = 0;
+
+  handle.addEventListener("mousedown", (e) => {
+    dragging = true;
+    startX = e.clientX;
+    startWidth = editorPane.getBoundingClientRect().width;
+    handle.classList.add("dragging");
+    document.body.style.cursor = "col-resize";
+    document.body.style.userSelect = "none";
+    e.preventDefault();
+  });
+
+  window.addEventListener("mousemove", (e) => {
+    if (!dragging) return;
+    const delta = e.clientX - startX;
+    const next = Math.min(MAX_WIDTH(), Math.max(MIN_WIDTH, startWidth + delta));
+    editorPane.style.width = `${next}px`;
+  });
+
+  window.addEventListener("mouseup", () => {
+    if (!dragging) return;
+    dragging = false;
+    handle.classList.remove("dragging");
+    document.body.style.cursor = "";
+    document.body.style.userSelect = "";
+  });
+
+  handle.addEventListener("dblclick", () => {
+    editorPane.style.width = "50%";
+  });
+}
+
+// ---------------------------------------------------------------------------
 // INITIALIZE
 // ---------------------------------------------------------------------------
 window.addEventListener("DOMContentLoaded", () => {
@@ -1151,6 +1196,7 @@ window.addEventListener("DOMContentLoaded", () => {
   renderStreamTimeline();
   loadCacheInfo();
   initTerminalResize();
+  initWorkspaceResize();
   setInterval(fetchStatus, 3000);
 });
 
