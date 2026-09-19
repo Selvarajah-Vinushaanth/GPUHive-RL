@@ -295,7 +295,7 @@ extern "C" int gpuhive_safe_entry_{safe_hash}(const float* in, float* out, int64
         decision_override: Optional[Dict[str, Any]] = None
     ) -> Tuple[np.ndarray, Dict[str, Any]]:
         in_tensor = inputs.get("input", inputs.get("in"))
-        filter_tensor = inputs.get("filter", inputs.get("kernel", inputs.get("weights")))
+        filter_tensor = inputs.get("filter", inputs.get("kernel", inputs.get("weights", inputs.get("weight"))))
         batch, in_h, in_w, in_c = in_tensor.shape
 
         decision = decision_override or self._get_rl_decision("conv2d", batch, in_h, in_w)
@@ -326,7 +326,7 @@ extern "C" int gpuhive_safe_entry_{safe_hash}(const float* in, float* out, int64
         inputs: Dict[str, Any],
         decision_override: Optional[Dict[str, Any]] = None
     ) -> Tuple[float, Dict[str, Any]]:
-        arr = inputs.get("input", inputs.get("array"))
+        arr = inputs.get("input", inputs.get("array", inputs.get("data")))
         op = inputs.get("op", "sum")
         total_elements = arr.size
 
@@ -343,7 +343,7 @@ extern "C" int gpuhive_safe_entry_{safe_hash}(const float* in, float* out, int64
         decision_override: Optional[Dict[str, Any]] = None
     ) -> Tuple[np.ndarray, Dict[str, Any]]:
         in_batch = inputs.get("input", inputs.get("x"))
-        weights = inputs.get("weights", inputs.get("w"))
+        weights = inputs.get("weights", inputs.get("weight", inputs.get("w")))
         bias = inputs.get("bias", inputs.get("b", None))
         batch_size, in_dim = in_batch.shape
 
