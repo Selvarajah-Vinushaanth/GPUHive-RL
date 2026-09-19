@@ -487,8 +487,8 @@ async function executeCurrentCode() {
     const previewText = document.getElementById("res-preview-text");
     const m = data.metrics || {};
 
-    document.getElementById("res-total-lat").innerText = m.total_latency_ms ? `${m.total_latency_ms} ms` : `${elapsed} ms`;
-    document.getElementById("res-kernel-lat").innerText = m.kernel_compute_ms || (data.duration_ms ? `${Math.round(data.duration_ms * 0.85)} ms` : "--");
+    document.getElementById("res-total-lat").innerText = m.total_latency_ms ? (String(m.total_latency_ms).includes("ms") ? m.total_latency_ms : `${m.total_latency_ms} ms`) : `${elapsed} ms`;
+    document.getElementById("res-kernel-lat").innerText = m.kernel_compute_ms ? (String(m.kernel_compute_ms).includes("ms") ? m.kernel_compute_ms : `${m.kernel_compute_ms} ms`) : "--";
     document.getElementById("res-gate2").innerText = m.gate2_ast || (data.exit_code === 0 ? "PASSED" : "FAILED");
     document.getElementById("res-cache").innerText = m.binary_cache || "sha256_hit_active";
 
@@ -600,28 +600,67 @@ function renderStreamTimeline(metrics) {
   const container = document.getElementById("timeline-streams-container");
   if (!container) return;
 
-  const devices = (currentClusterDevices && currentClusterDevices.length > 0)
-    ? currentClusterDevices
-    : [{ id: 0, name: "RTX 4070 Ti SUPER" }, { id: 1, name: "RTX 3080" }];
-
-  const computeMs = parseFloat(metrics && metrics.kernel_compute_ms) || 50.0;
-  const commMs = parseFloat(metrics && metrics.comm_latency_ms) || 5.0;
-  const total = computeMs + commMs * 2;
-
-  const h2dPct = Math.max(12, Math.min(25, Math.round((commMs / total) * 100)));
-  const syncPct = Math.max(10, Math.min(22, Math.round((commMs / total) * 100)));
-  const compPct = 100 - h2dPct - syncPct;
-
-  container.innerHTML = devices.map((d, i) => `
-    <div class="stream-row">
-      <div class="stream-label">GPU ${d.id} [Stream ${i}]</div>
-      <div class="stream-track">
-        <div class="stream-seg seg-h2d" style="width: ${h2dPct}%;">H2D (${h2dPct}%)</div>
-        <div class="stream-seg seg-compute" style="width: ${compPct}%;">Kernel Compute (${compPct}%)</div>
-        <div class="stream-seg seg-sync" style="width: ${syncPct}%;">Sync (${syncPct}%)</div>
+  if (!metrics || (!metrics.kernel_compute_ms && !metrics.t_exec_ms && !metrics.compute_ms && !metrics.total_latency_ms && !metrics.t_total_ms)) {
+    container.innerHTML = `
+      <div style="color: #64748b; font-size: 12px; padding: 10px 14px; font-style: italic;">
+        No active workload execution yet. Click \u25b6 Run on GPU or \u25b6 Run Benchmark to capture live CUDA streams and chunk pipelining telemetry.
       </div>
-    </div>
-  `).join("");
+    `;
+    return;
+  }
+
+  // Parse actual millisecond measurements from runtime telemetry
+  const computeMs = Math.max(0.0, parseFloat(metrics.kernel_compute_ms || metrics.t_exec_ms || metrics.compute_ms || 0));
+  const commMs = Math.max(0.0, parseFloat(metrics.comm_latency_ms || metrics.t_comm_ms || metrics.comm_ms || 0));
+  const idleMs = Math.max(0.0, parseFloat(metrics.idle_ms || metrics.t_idle_ms || 0));
+  const totalMs = Math.max(0.001, parseFloat(metrics.total_latency_ms || metrics.t_total_ms || metrics.wall_time_ms || (computeMs + commMs + idleMs)));
+
+  // Calculate genuine telemetry percentages
+  const rawCompPct = (computeMs / totalMs) * 100;
+  const rawCommPct = (commMs / totalMs) * 100;
+  const rawSyncPct = (idleMs / totalMs) * 100;
+
+  // Visual widths: guarantee non-zero durations get at least 4% width so they are visually observable
+  let commPct = commMs > 0 ? Math.max(4, Math.round(rawCommPct)) : 0;
+  let syncPct = idleMs > 0 ? Math.max(4, Math.round(rawSyncPct)) : 0;
+  let compPct = Math.max(10, 100 - commPct - syncPct);
+
+  // Extract selected devices from decision or cluster info
+  let selectedGpus = [0];
+  let workDist = {};
+  if (metrics.decision && Array.isArray(metrics.decision.selected_gpus)) {
+    selectedGpus = metrics.decision.selected_gpus;
+    workDist = metrics.decision.work_distribution || {};
+  } else if (metrics.selected_gpus) {
+    try {
+      const parsed = typeof metrics.selected_gpus === 'string' ? JSON.parse(metrics.selected_gpus) : metrics.selected_gpus;
+      if (Array.isArray(parsed)) selectedGpus = parsed;
+    } catch(e) {}
+  } else if (currentClusterDevices && currentClusterDevices.length > 0) {
+    selectedGpus = currentClusterDevices.map(d => d.id);
+  }
+
+  container.innerHTML = selectedGpus.map((gpuId, i) => {
+    const dev = (currentClusterDevices || []).find(d => d.id === gpuId);
+    const devName = dev ? dev.name : `GPU ${gpuId}`;
+    const shareKey = `GPU${gpuId}`;
+    const shareText = workDist[shareKey] !== undefined ? ` \u2022 ${Math.round(workDist[shareKey] * 100)}% load` : '';
+
+    const h2dLabel = rawCommPct >= 1.0 ? `H2D (${rawCommPct.toFixed(1)}%)` : (commPct >= 4 ? `H2D` : '');
+    const compLabel = rawCompPct >= 5.0 ? `Kernel Compute (${rawCompPct.toFixed(1)}%)` : `Compute`;
+    const syncLabel = rawSyncPct >= 1.0 ? `Sync (${rawSyncPct.toFixed(1)}%)` : (syncPct >= 4 ? `Sync` : '');
+
+    return `
+      <div class="stream-row">
+        <div class="stream-label" title="${devName}">GPU ${gpuId} [Stream ${i}]${shareText}</div>
+        <div class="stream-track">
+          ${commPct > 0 ? `<div class="stream-seg seg-h2d" style="width: ${commPct}%;" title="Host-to-Device (H2D): ${commMs.toFixed(3)} ms (${rawCommPct.toFixed(2)}%)">${h2dLabel}</div>` : ''}
+          ${compPct > 0 ? `<div class="stream-seg seg-compute" style="width: ${compPct}%;" title="Kernel Compute: ${computeMs.toFixed(3)} ms (${rawCompPct.toFixed(2)}%)">${compLabel}</div>` : ''}
+          ${syncPct > 0 ? `<div class="stream-seg seg-sync" style="width: ${syncPct}%;" title="P2P / D2H Sync: ${idleMs.toFixed(3)} ms (${rawSyncPct.toFixed(2)}%)">${syncLabel}</div>` : ''}
+        </div>
+      </div>
+    `;
+  }).join("");
 }
 
 // ---------------------------------------------------------------------------
@@ -676,7 +715,9 @@ async function compareCurrentBaselines() {
     renderStreamTimeline({
       kernel_compute_ms: data.compute_ms,
       comm_latency_ms: data.comm_ms,
-      total_latency_ms: data.total_latency_ms
+      idle_ms: data.idle_ms,
+      total_latency_ms: data.total_latency_ms,
+      decision: data.decision
     });
 
     const resultsBox = document.getElementById("benchmark-results");

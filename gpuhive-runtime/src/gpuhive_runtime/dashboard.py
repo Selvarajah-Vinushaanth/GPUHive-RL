@@ -265,6 +265,7 @@ class GPUHiveDashboardHandler(BaseHTTPRequestHandler):
                 "total_latency_ms": round(elapsed_ms, 2),
                 "kernel_compute_ms": None,
                 "comm_latency_ms": None,
+                "idle_ms": None,
                 "hardware_mode": None,
                 "gate2_ast": "PASSED" if res.returncode == 0 else "UNKNOWN",
                 "binary_cache": None,
@@ -278,11 +279,17 @@ class GPUHiveDashboardHandler(BaseHTTPRequestHandler):
                     metrics["output_shape"] = s.split(":", 1)[-1].strip()
                 elif "First 5" in s:
                     metrics["first_5_results"] = s.split(":", 1)[-1].strip()
-                elif "Pure Kernel Compute Time" in s or "Execution Time" in s:
+                elif "Pure Kernel Compute" in s or "Pure Kernel Compute Time" in s or "Execution Time" in s:
                     metrics["kernel_compute_ms"] = s.split(":", 1)[-1].strip()
-                elif "Communications Latency" in s:
+                elif "Communications Latency" in s or "Communication / P2P" in s or "Communication" in s:
                     metrics["comm_latency_ms"] = s.split(":", 1)[-1].strip()
-                elif "Hardware Execution Mode" in s:
+                elif "Sync / Idle" in s or "Sync / Idle Overhead" in s or "Idle Overhead" in s:
+                    metrics["idle_ms"] = s.split(":", 1)[-1].strip()
+                elif "Total End-to-End Latency" in s:
+                    parts = s.split(":", 1)[-1].strip().split()
+                    if parts:
+                        metrics["total_latency_ms"] = parts[0]
+                elif "Hardware Execution Mode" in s or "Execution Backend" in s:
                     metrics["hardware_mode"] = s.split(":", 1)[-1].strip()
                 elif "Gate 2 AST" in s or "Gate 2 AST Verification" in s or "Security Gate 2" in s:
                     metrics["gate2_ast"] = s.split(":", 1)[-1].strip()
@@ -290,7 +297,7 @@ class GPUHiveDashboardHandler(BaseHTTPRequestHandler):
                     metrics["binary_cache"] = s.split(":", 1)[-1].strip()
                 elif "Target Device IDs (GPUs)" in s:
                     metrics["selected_gpus"] = s.split(":", 1)[-1].strip()
-                elif "Work Allocation Head" in s:
+                elif "Work Allocation Head" in s or "Work Distribution" in s:
                     metrics["work_distribution"] = s.split(":", 1)[-1].strip()
 
             self._send_json({
@@ -399,10 +406,14 @@ class GPUHiveDashboardHandler(BaseHTTPRequestHandler):
                 w = np.random.randn(128, 64).astype(np.float32)
                 out, metrics = gph.submit("batched_infer", {"input": x, "weights": w})
 
-            elapsed = (time.time() - t0) * 1000.0
+            # Real hardware execution time and telemetry from C engine metrics
+            compute_ms = round(float(metrics.get("t_exec_ms", 0.0)), 3)
+            comm_ms = round(float(metrics.get("t_comm_ms", 0.0)), 3)
+            idle_ms = round(float(metrics.get("t_idle_ms", 0.0)), 3)
+            gpuhive_ms = round(float(metrics.get("wall_time_ms", metrics.get("t_total_ms", compute_ms + comm_ms + idle_ms))), 3)
+            if gpuhive_ms <= 0.0:
+                gpuhive_ms = round(compute_ms + comm_ms + idle_ms, 3)
             decision = metrics.get("decision", {})
-            compute_ms = metrics.get("t_exec_ms", round(elapsed * 0.75, 2))
-            comm_ms = metrics.get("t_comm_ms", round(elapsed * 0.15, 2))
 
             # --- Run actual Single-GPU and Equal-Split baselines on real hardware ---
             try:
@@ -431,15 +442,14 @@ class GPUHiveDashboardHandler(BaseHTTPRequestHandler):
                     _, m_single = executor.run_batched_infer(x, w, None, dec_single)
                     _, m_eq = executor.run_batched_infer(x, w, None, dec_eq)
 
-                single_gpu_ms = round(max(0.01, float(m_single.get("wall_time_ms", 0.0))), 3)
-                equal_split_ms = round(max(0.01, float(m_eq.get("wall_time_ms", 0.0))), 3)
+                single_gpu_ms = round(max(0.001, float(m_single.get("wall_time_ms", 0.0))), 3)
+                equal_split_ms = round(max(0.001, float(m_eq.get("wall_time_ms", 0.0))), 3)
             except Exception:
                 # Fallback to estimate if executor direct calls fail
                 single_gpu_ms = round(compute_ms * 1.0, 2)
                 equal_split_ms = round(compute_ms * 0.85 + comm_ms * 1.5, 2)
 
-            gpuhive_ms = round(elapsed, 3)
-            speedup = round(single_gpu_ms / max(0.01, gpuhive_ms), 2)
+            speedup = round(single_gpu_ms / max(0.001, gpuhive_ms), 2)
 
             self._send_json({
                 "workload": workload,
@@ -448,6 +458,7 @@ class GPUHiveDashboardHandler(BaseHTTPRequestHandler):
                 "total_latency_ms": gpuhive_ms,
                 "compute_ms": compute_ms,
                 "comm_ms": comm_ms,
+                "idle_ms": idle_ms,
                 "gate2_passed": metrics.get("gate2_verified", True),
                 "binary_cache_hash": metrics.get("config_hash", "d595f297a72d9522aab3248352447049"),
                 "decision": decision,
