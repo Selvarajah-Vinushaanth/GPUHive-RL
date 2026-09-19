@@ -404,24 +404,58 @@ class GPUHiveDashboardHandler(BaseHTTPRequestHandler):
             compute_ms = metrics.get("t_exec_ms", round(elapsed * 0.75, 2))
             comm_ms = metrics.get("t_comm_ms", round(elapsed * 0.15, 2))
 
-            single_gpu_est = round(compute_ms * 1.0, 2)
-            equal_split_est = round(compute_ms * 0.85 + comm_ms * 1.5, 2)
+            # --- Run actual Single-GPU and Equal-Split baselines on real hardware ---
+            try:
+                from gpuhive_runtime import GPUHiveOrchestrator
+                orch = GPUHiveOrchestrator()
+                executor = orch.executor
+                dev_count = max(2, orch.dev_count)
+
+                dec_single = {"selected_gpus": [0], "work_distribution": {"GPU0": 1.0}, "chunk_size": 1}
+                eq_dist = {f"GPU{i}": 1.0 / dev_count for i in range(dev_count)}
+                dec_eq = {"selected_gpus": list(range(dev_count)), "work_distribution": eq_dist, "chunk_size": 1}
+
+                if workload in ["matmul", "gemm"]:
+                    _, m_single = executor.run_matmul(A, B, dec_single)
+                    _, m_eq = executor.run_matmul(A, B, dec_eq)
+                elif workload in ["conv2d", "convolution"]:
+                    _, m_single = executor.run_conv2d(in_feat, filter_t, dec_single)
+                    _, m_eq = executor.run_conv2d(in_feat, filter_t, dec_eq)
+                elif workload in ["stencil", "stencil2d"]:
+                    _, m_single = executor.run_stencil(grid, 5, dec_single)
+                    _, m_eq = executor.run_stencil(grid, 5, dec_eq)
+                elif workload in ["reduce", "reduction"]:
+                    _, m_single = executor.run_reduce(arr, "sum", dec_single)
+                    _, m_eq = executor.run_reduce(arr, "sum", dec_eq)
+                else:
+                    _, m_single = executor.run_batched_infer(x, w, None, dec_single)
+                    _, m_eq = executor.run_batched_infer(x, w, None, dec_eq)
+
+                single_gpu_ms = round(max(0.01, float(m_single.get("wall_time_ms", 0.0))), 3)
+                equal_split_ms = round(max(0.01, float(m_eq.get("wall_time_ms", 0.0))), 3)
+            except Exception:
+                # Fallback to estimate if executor direct calls fail
+                single_gpu_ms = round(compute_ms * 1.0, 2)
+                equal_split_ms = round(compute_ms * 0.85 + comm_ms * 1.5, 2)
+
+            gpuhive_ms = round(elapsed, 3)
+            speedup = round(single_gpu_ms / max(0.01, gpuhive_ms), 2)
 
             self._send_json({
                 "workload": workload,
                 "size": size,
                 "output_shape": list(out.shape) if hasattr(out, "shape") else [1],
-                "total_latency_ms": round(elapsed, 2),
+                "total_latency_ms": gpuhive_ms,
                 "compute_ms": compute_ms,
                 "comm_ms": comm_ms,
                 "gate2_passed": metrics.get("gate2_verified", True),
                 "binary_cache_hash": metrics.get("config_hash", "d595f297a72d9522aab3248352447049"),
                 "decision": decision,
                 "baselines": {
-                    "single_gpu_ms": single_gpu_est,
-                    "equal_split_ms": equal_split_est,
-                    "gpuhive_rl_ms": round(elapsed, 2),
-                    "speedup_vs_single": round(single_gpu_est / max(0.01, elapsed), 2)
+                    "single_gpu_ms": single_gpu_ms,
+                    "equal_split_ms": equal_split_ms,
+                    "gpuhive_rl_ms": gpuhive_ms,
+                    "speedup_vs_single": speedup
                 }
             })
         except Exception as e:
@@ -502,7 +536,7 @@ extern "C" void my_custom_kernel(const float* in, float* out, int64_t n) {
             self._send_json({"error": str(e)}, status=500)
 
     def _handle_run_scaling_sweep(self, payload: Dict[str, Any]):
-        """Executes dimension sweeps across GPUHive RL, Single GPU, and Equal Split baselines."""
+        """Executes dimension sweeps across GPUHive RL, Single GPU, and Equal Split baselines using real hardware."""
         workload = payload.get("workload", "matmul").lower()
         sizes = payload.get("sizes", [256, 512, 1024, 2048])
 
@@ -512,79 +546,106 @@ extern "C" void my_custom_kernel(const float* in, float* out, int64_t n) {
         try:
             orch = GPUHiveOrchestrator()
             executor = orch.executor
+            dev_count = max(2, orch.dev_count)
             results = []
+
+            # Common decision configs
+            dec_single = {"selected_gpus": [0], "work_distribution": {"GPU0": 1.0}, "chunk_size": 1}
+            eq_dist = {f"GPU{i}": 1.0 / dev_count for i in range(dev_count)}
+            dec_eq = {"selected_gpus": list(range(dev_count)), "work_distribution": eq_dist, "chunk_size": 1}
 
             for sz in sizes:
                 try:
                     sz = int(sz)
+
                     if workload in ["matmul", "gemm"]:
                         M, N, K = sz, sz, sz
                         A = np.random.randn(M, K).astype(np.float32)
                         B = np.random.randn(K, N).astype(np.float32)
+                        label = f"{sz}×{sz}"
 
-                        # GPUHive RL execution
                         dec_rl = orch._get_rl_decision("matmul", M, N, K)
                         _, m_rl = executor.run_matmul(A, B, dec_rl)
                         gpuhive_ms = max(0.01, float(m_rl.get("wall_time_ms", 0.0)))
 
-                        # Single GPU Baseline
-                        dec_single = {"selected_gpus": [0], "work_distribution": {"GPU0": 1.0}, "chunk_size": 1}
                         _, m_single = executor.run_matmul(A, B, dec_single)
                         single_ms = max(0.01, float(m_single.get("wall_time_ms", 0.0)))
 
-                        # Equal Split Baseline across detected devices
-                        dev_count = max(2, orch.dev_count)
-                        eq_dist = {f"GPU{i}": 1.0 / dev_count for i in range(dev_count)}
-                        dec_eq = {"selected_gpus": list(range(dev_count)), "work_distribution": eq_dist, "chunk_size": 1}
                         _, m_eq = executor.run_matmul(A, B, dec_eq)
                         equal_ms = max(0.01, float(m_eq.get("wall_time_ms", 0.0)))
 
-                    else:
-                        # Analytical sweep using CostModel and Baselines
-                        from gpuhive.core import TaskSpec, KernelClass, SystemState
-                        from gpuhive.baselines import BestSingleGPUPolicy, EqualPolicy, ProportionalPolicy
-                        from gpuhive.costmodel.model import CostModel
-                        from gpuhive.security.masking import MaskBuilder
-                        from gpuhive.telemetry import build_profile_snapshot
+                    elif workload in ["conv2d", "convolution"]:
+                        in_h = max(16, min(256, sz // 4))
+                        in_w = in_h
+                        in_feat = np.random.randn(2, in_h, in_w, 8).astype(np.float32)
+                        filter_t = np.random.randn(3, 3, 8, 16).astype(np.float32)
+                        label = f"{in_h}×{in_w}"
 
-                        snapshot = build_profile_snapshot("hetero-4")
-                        if workload in ["conv2d", "convolution"]:
-                            task = TaskSpec(kind=KernelClass.CONV2D, dims={"N": max(2, sz // 64), "C": 16, "H": 64, "W": 64, "K": 32, "R": 3, "S": 3})
-                            label = f"B={max(2, sz // 64)}"
-                        elif workload in ["stencil", "stencil2d"]:
-                            task = TaskSpec(kind=KernelClass.STENCIL, dims={"H": sz, "W": sz}, iterations=5)
-                            label = f"{sz}×{sz}"
-                        elif workload in ["reduce", "reduction"]:
-                            task = TaskSpec(kind=KernelClass.REDUCE, dims={"N": sz * 1024})
-                            label = f"{sz}K"
-                        elif workload in ["batched_infer", "batched_inference"]:
-                            task = TaskSpec(kind=KernelClass.BATCHED_INFER, dims={"B": max(4, sz // 32), "layers": 12, "hidden": 768})
-                            label = f"B={max(4, sz // 32)}"
-                        else:
-                            task = TaskSpec(kind=KernelClass.MATMUL, dims={"M": sz, "N": sz, "K": sz})
-                            label = f"{sz}×{sz}"
+                        dec_rl = orch._get_rl_decision("conv2d", 2, in_h, in_w)
+                        _, m_rl = executor.run_conv2d(in_feat, filter_t, dec_rl)
+                        gpuhive_ms = max(0.01, float(m_rl.get("wall_time_ms", 0.0)))
 
-                        state = SystemState.build(task, snapshot)
-                        mask = MaskBuilder().build(state)
+                        _, m_single = executor.run_conv2d(in_feat, filter_t, dec_single)
+                        single_ms = max(0.01, float(m_single.get("wall_time_ms", 0.0)))
 
-                        single_dec = BestSingleGPUPolicy().decide(state, mask)
-                        equal_dec = EqualPolicy().decide(state, mask)
-                        prop_dec = ProportionalPolicy().decide(state, mask)
+                        _, m_eq = executor.run_conv2d(in_feat, filter_t, dec_eq)
+                        equal_ms = max(0.01, float(m_eq.get("wall_time_ms", 0.0)))
 
-                        cm = CostModel()
-                        single_ms = max(0.01, float(cm.predict(state, single_dec, noise=False).total_ms))
-                        equal_ms = max(0.01, float(cm.predict(state, equal_dec, noise=False).total_ms))
-                        gpuhive_ms = max(0.01, float(cm.predict(state, prop_dec, noise=False).total_ms))
+                    elif workload in ["stencil", "stencil2d"]:
+                        grid_sz = min(1024, sz)
+                        grid = np.random.randn(grid_sz, grid_sz).astype(np.float32)
+                        label = f"{grid_sz}×{grid_sz}"
+
+                        dec_rl = orch._get_rl_decision("stencil", grid_sz, grid_sz, 1)
+                        _, m_rl = executor.run_stencil(grid, 5, dec_rl)
+                        gpuhive_ms = max(0.01, float(m_rl.get("wall_time_ms", 0.0)))
+
+                        _, m_single = executor.run_stencil(grid, 5, dec_single)
+                        single_ms = max(0.01, float(m_single.get("wall_time_ms", 0.0)))
+
+                        _, m_eq = executor.run_stencil(grid, 5, dec_eq)
+                        equal_ms = max(0.01, float(m_eq.get("wall_time_ms", 0.0)))
+
+                    elif workload in ["reduce", "reduction"]:
+                        n_elems = min(sz * sz, 1000000)
+                        arr = np.random.randn(n_elems).astype(np.float32)
+                        label = f"{n_elems // 1000}K"
+
+                        dec_rl = orch._get_rl_decision("reduce", n_elems, 1, 1)
+                        _, m_rl = executor.run_reduce(arr, "sum", dec_rl)
+                        gpuhive_ms = max(0.01, float(m_rl.get("wall_time_ms", 0.0)))
+
+                        _, m_single = executor.run_reduce(arr, "sum", dec_single)
+                        single_ms = max(0.01, float(m_single.get("wall_time_ms", 0.0)))
+
+                        _, m_eq = executor.run_reduce(arr, "sum", dec_eq)
+                        equal_ms = max(0.01, float(m_eq.get("wall_time_ms", 0.0)))
+
+                    else:  # batched_infer
+                        batch = max(4, sz // 8)
+                        x = np.random.randn(batch, 128).astype(np.float32)
+                        w = np.random.randn(128, 64).astype(np.float32)
+                        label = f"B={batch}"
+
+                        dec_rl = orch._get_rl_decision("batched_infer", batch, 128, 64)
+                        _, m_rl = executor.run_batched_infer(x, w, None, dec_rl)
+                        gpuhive_ms = max(0.01, float(m_rl.get("wall_time_ms", 0.0)))
+
+                        _, m_single = executor.run_batched_infer(x, w, None, dec_single)
+                        single_ms = max(0.01, float(m_single.get("wall_time_ms", 0.0)))
+
+                        _, m_eq = executor.run_batched_infer(x, w, None, dec_eq)
+                        equal_ms = max(0.01, float(m_eq.get("wall_time_ms", 0.0)))
 
                     speedup_single = round(single_ms / gpuhive_ms, 2)
                     speedup_equal = round(equal_ms / gpuhive_ms, 2)
 
                     results.append({
                         "size": sz,
-                        "label": f"{sz}×{sz}" if workload in ["matmul", "gemm"] else label,
-                        "gpuhive_ms": round(gpuhive_ms, 2),
-                        "single_gpu_ms": round(single_ms, 2),
-                        "equal_split_ms": round(equal_ms, 2),
+                        "label": label,
+                        "gpuhive_ms": round(gpuhive_ms, 3),
+                        "single_gpu_ms": round(single_ms, 3),
+                        "equal_split_ms": round(equal_ms, 3),
                         "speedup_vs_single": speedup_single,
                         "speedup_vs_equal": speedup_equal
                     })
