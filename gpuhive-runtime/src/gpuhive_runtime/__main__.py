@@ -89,13 +89,16 @@ def cmd_run(args):
 
 def cmd_cache(args):
     cache = BinaryCache()
-    if args.clear:
+    if getattr(args, "clear", False):
         cache.clear()
         print("[+] Binary cache cleared.")
         return
 
     index = cache._index
     print(f"GPUHive Binary Cache ({len(index)} items at {cache.cache_dir}):")
+    if not index:
+        print("  (cache is empty)")
+        return
     for h, meta in index.items():
         print(f"  - Hash: {h[:16]}... | Hits: {meta.get('hits', 0)} | Path: {meta.get('path')}")
 
@@ -115,6 +118,7 @@ def main():
     # cache
     cache_p = subparsers.add_parser("cache", help="Manage synthesized binary cache")
     cache_p.add_argument("--clear", action="store_true", help="Clear binary cache")
+    cache_p.add_argument("--list", action="store_true", help="List cached binaries")
 
     args = parser.parse_args()
     if args.command == "status":

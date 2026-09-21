@@ -59,7 +59,7 @@ def _load_nvml():
         if _nvml_checked:
             return _nvml
         _nvml_checked = True
-        for module_name in ("pynvml", "nvidia_ml_py", "py3nvml.py3nvml"):
+        for module_name in ("nvidia_ml_py", "pynvml", "py3nvml.py3nvml"):
             try:
                 module = __import__(module_name, fromlist=["*"])
                 module.nvmlInit()
