@@ -73,15 +73,7 @@
           <button class="btn btn-secondary" onclick="clearTerminal()">
             <span>Clear Output</span>
           </button>
-          <div class="toolbar-provider-box">
-            <label for="llm-provider-select" style="font-size: 11px; font-weight: 700; color: #475569;">LLM:</label>
-            <select id="llm-provider-select" class="form-select" style="padding: 3px 8px; font-size: 11.5px; height: 28px;" onchange="onLLMProviderChange()">
-              <option value="template">Offline Template (Fast)</option>
-              <option value="gemini">Google Gemini</option>
-              <option value="ollama">Local Ollama</option>
-              <option value="openai">OpenAI (GPT-4o)</option>
-            </select>
-          </div>
+
         </div>
         <div class="toolbar-status">
           <div class="status-running-spinner" id="run-spinner"></div>
