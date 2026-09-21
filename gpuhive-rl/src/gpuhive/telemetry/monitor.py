@@ -59,9 +59,12 @@ def _load_nvml():
         if _nvml_checked:
             return _nvml
         _nvml_checked = True
-        for module_name in ("nvidia_ml_py", "pynvml", "py3nvml.py3nvml"):
+        import warnings
+        for module_name in ("pynvml", "py3nvml.py3nvml"):
             try:
-                module = __import__(module_name, fromlist=["*"])
+                with warnings.catch_warnings():
+                    warnings.filterwarnings("ignore", category=FutureWarning, message=".*pynvml.*")
+                    module = __import__(module_name, fromlist=["*"])
                 module.nvmlInit()
                 _nvml = module
                 log.debug("NVML initialised via %s", module_name)
