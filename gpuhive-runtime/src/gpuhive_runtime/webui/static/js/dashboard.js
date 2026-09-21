@@ -588,9 +588,7 @@ async function fetchStatus() {
       document.getElementById("gpu-info-text").innerText =
         `${d.name.replace(/NVIDIA (GeForce )?/i, "")} (${Math.round(d.vram_total_mb / 1024)}GB)`;
     }
-    if (data.cached_binaries !== undefined) {
-      document.getElementById("jit-cache-text").innerText = `JIT Binaries: ${data.cached_binaries} Cached`;
-    }
+
   } catch (e) {
     console.warn("Could not query GPU status:", e);
   }
@@ -902,9 +900,13 @@ async function loadCacheInfo() {
     const table = document.getElementById("cache-table");
     const empty = document.getElementById("cache-table-empty");
 
-    if (countEl) countEl.innerText = `${data.total_binaries || 0} files`;
+    const totalBinaries = data.total_binaries || 0;
+    if (countEl) countEl.innerText = `${totalBinaries} files`;
     if (sizeEl) sizeEl.innerText = `${data.total_size_mb || 0} MB`;
     if (hitsEl) hitsEl.innerText = `${data.total_hits || 0} hits`;
+
+    const jitBadge = document.getElementById("jit-cache-text");
+    if (jitBadge) jitBadge.innerText = `JIT Binaries: ${totalBinaries} Cached`;
 
     if (!tbody || !table || !empty) return;
 

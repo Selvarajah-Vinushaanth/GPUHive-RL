@@ -52,15 +52,12 @@ def get_gpu_cluster_info() -> Dict[str, Any]:
         "repo_path": str(REPO_ROOT),
     }
 
-    # Count cached binaries
-    cache_dir = Path.home() / ".cache" / "gpuhive" / "binaries"
-    jit_dir = Path.home() / ".cache" / "gpuhive" / "jit_builds"
-    count = 0
-    if cache_dir.exists():
-        count += len(list(cache_dir.glob("*.so")))
-    if jit_dir.exists():
-        count += len(list(jit_dir.glob("*.so")))
-    info["cached_binaries"] = count
+    # Count cached binaries using official BinaryCache stats
+    try:
+        from gpuhive_runtime.cache.binary_cache import BinaryCache
+        info["cached_binaries"] = BinaryCache().get_stats().get("total_binaries", 0)
+    except Exception:
+        info["cached_binaries"] = 0
 
     # Try querying nvidia-smi for real hardware telemetry
     if shutil.which("nvidia-smi"):
