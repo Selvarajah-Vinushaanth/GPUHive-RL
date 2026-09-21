@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GPUHive RL Training Studio - Interactive Multi-GPU Agent Training &amp; Curriculum Visualizer</title>
+  <link rel="stylesheet" href="/static/css/training_dashboard.css">
+</head>
+<body>
+
+<div class="app-root">
+  <!-- TOP APPLICATION BAR -->
+  <header class="header">
+    <div class="header-left">
+      <div class="logo-badge">
+        <div class="logo-icon">H</div>
+        <span>GPUHive RL Studio</span>
+      </div>
+      <span class="app-subtitle">Autonomous Scheduling Agent Training Plane &amp; Real-Time Convergence Telemetry</span>
+    </div>
+    <div class="header-right">
+      <div class="status-pill" id="header-cluster-pill">
+        <span class="status-dot"></span>
+        <span id="gpu-info-text">NVIDIA RTX 4070 Ti SUPER (16GB)</span>
+      </div>
+      <div class="status-pill">
+        <span class="status-dot" id="status-dot-indicator"></span>
+        <span id="pipeline-status-text">STATUS: IDLE</span>
+      </div>
+      <a id="link-inference-studio" href="http://localhost:8080" target="_blank" class="btn btn-secondary link-nav" title="Switch to Runtime &amp; Inference Studio">
+        <span>⚡ Inference Studio (:8080)</span>
+      </a>
+      <a id="btn-download-policy" href="/api/download_policy" class="btn btn-secondary link-nav" download title="Download Sealed Policy Artefact (.npz)">
+        <span>💾 Export Policy (.npz)</span>
+      </a>
+    </div>
+  </header>
+
+  <!-- MAIN 2-PANE WORKSPACE -->
+  <main class="workspace">
+    <!-- LEFT PANE: CURRICULUM CONTROLS, STEPPER & INFERENCE TEST -->
+    <section class="controls-pane">
+      <div class="pane-scroll-area">
+
+        <!-- 1. CURRICULUM CONFIGURATION CARD -->
+        <div class="card-section">
+          <div class="section-header">
+            <div class="section-title-group">
+              <span class="section-icon">⚙️</span>
+              <span class="section-title">Curriculum &amp; Training Pipeline Configuration</span>
+            </div>
+            <span class="badge-accent">PPO + Warmstart</span>
+          </div>
+          <div class="section-subtitle">
+            Configure target hardware cluster, simulation timesteps, parallel environments, and behavioural cloning warmstart.
+          </div>
+
+          <form id="train-config-form" class="config-grid">
+            <div class="form-group full-width">
+              <label for="cfg-machine">Target Cluster Architecture Preset</label>
+              <select id="cfg-machine" class="form-control">
+                <option value="hetero-4" selected>hetero-4 (4-GPU Heterogeneous Cluster: 1x RTX 4090 24GB, 2x 4070 Ti 16GB, 1x RTX 3060 12GB)</option>
+                <option value="uni-server-2gpu">uni-server-2gpu (2x Identical RTX 4070 Ti SUPER 16GB)</option>
+                <option value="uni-server-1gpu">uni-server-1gpu (Single GPU Baseline)</option>
+                <option value="extreme-8">extreme-8 (8-GPU Scaled Heterogeneous Rig)</option>
+                <option value="auto">auto (Detect Local Host GPUs)</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label for="cfg-pretrain-steps">PPO Simulation Pretrain Steps</label>
+              <input type="number" id="cfg-pretrain-steps" class="form-control" value="4000" min="500" max="100000" step="500">
+            </div>
+
+            <div class="form-group">
+              <label for="cfg-envs">Parallel Simulation Envs</label>
+              <select id="cfg-envs" class="form-control">
+                <option value="1">1 Env (Single-threaded)</option>
+                <option value="2">2 Parallel Envs</option>
+                <option value="4" selected>4 Parallel Envs (Recommended)</option>
+                <option value="8">8 Parallel Envs (High-throughput)</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label for="cfg-lr">PPO Learning Rate (lr)</label>
+              <select id="cfg-lr" class="form-control">
+                <option value="0.0001">1e-4 (Conservative)</option>
+                <option value="0.0003" selected>3e-4 (Standard PPO)</option>
+                <option value="0.001">1e-3 (Aggressive)</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label for="cfg-finetune-steps">Hardware Fine-Tuning Steps</label>
+              <input type="number" id="cfg-finetune-steps" class="form-control" value="0" min="0" max="5000" step="100" title="0 for purely simulated pretraining; >0 for live calibration on connected device">
+            </div>
+
+            <div class="form-group full-width checkbox-row">
+              <label class="checkbox-container">
+                <input type="checkbox" id="cfg-clone" checked>
+                <span class="checkbox-custom"></span>
+                <span class="checkbox-label"><strong>Enable Stage 1 Behavioural Cloning Warmstart</strong> (bootstraps policy from proportional teacher heuristic)</span>
+              </label>
+            </div>
+
+            <div class="form-group" id="group-clone-samples">
+              <label for="cfg-clone-samples">Cloning Teacher Samples</label>
+              <input type="number" id="cfg-clone-samples" class="form-control" value="2048" min="256" max="10000" step="256">
+            </div>
+
+            <div class="form-group" id="group-clone-epochs">
+              <label for="cfg-clone-epochs">Cloning Supervised Epochs</label>
+              <input type="number" id="cfg-clone-epochs" class="form-control" value="10" min="1" max="50" step="1">
+            </div>
+          </form>
+
+          <!-- ACTION BUTTONS -->
+          <div class="action-bar">
+            <button id="btn-train-start" class="btn btn-run" onclick="startTraining()">
+              <span>▶ Start Training Pipeline</span>
+            </button>
+            <button id="btn-train-stop" class="btn btn-stop" onclick="stopTraining()" disabled>
+              <span>⏹ Halt Gracefully</span>
+            </button>
+            <button id="btn-reset" class="btn btn-secondary" onclick="resetTraining()">
+              <span>↺ Reset Session</span>
+            </button>
+            <div class="action-status">
+              <div class="status-running-spinner" id="train-spinner" style="display: none;"></div>
+              <span id="train-action-msg">Ready to train</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 2. INTERACTIVE 4-STAGE PIPELINE STEPPER -->
+        <div class="card-section">
+          <div class="section-header">
+            <div class="section-title-group">
+              <span class="section-icon">🔄</span>
+              <span class="section-title">4-Stage Pipeline Execution Stepper</span>
+            </div>
+            <span class="telemetry-poll-badge" id="stepper-time-badge">Elapsed: 0.0s</span>
+          </div>
+          <div class="section-subtitle">
+            Autonomous multi-stage curriculum lifecycle: Teacher Warmstart &rarr; Cost-Model Pretraining &rarr; Calibration &rarr; Feasibility Sealing.
+          </div>
+
+          <div class="stepper-list">
+            <!-- STAGE 1 -->
+            <div class="stepper-card" id="stage-card-1">
+              <div class="stepper-badge" id="stage-badge-1">01</div>
+              <div class="stepper-body">
+                <div class="stepper-top">
+                  <div class="stepper-title">Stage 1: Behavioural Cloning Warmstart</div>
+                  <span class="status-tag tag-pending" id="stage-tag-1">PENDING</span>
+                </div>
+                <div class="stepper-desc">Collects expert rollouts from proportional heuristic teacher to prime the Dirichlet actor and critic heads.</div>
+                <div class="progress-bar-container">
+                  <div class="progress-bar-fill" id="stage-prog-1" style="width: 0%;"></div>
+                </div>
+                <div class="stepper-details">
+                  <span class="detail-pill">Samples: <strong id="stage-val-samples">2,048</strong></span>
+                  <span class="detail-pill">Epochs: <strong id="stage-val-epochs">0 / 10</strong></span>
+                  <span class="detail-pill">Loss: <strong id="stage-val-loss">0.0000</strong></span>
+                  <span class="detail-pill">Time: <strong id="stage-val-time-1">0.0s</strong></span>
+                </div>
+              </div>
+            </div>
+
+            <!-- STAGE 2 -->
+            <div class="stepper-card" id="stage-card-2">
+              <div class="stepper-badge" id="stage-badge-2">02</div>
+              <div class="stepper-body">
+                <div class="stepper-top">
+                  <div class="stepper-title">Stage 2: Cost-Model Simulation Pretraining</div>
+                  <span class="status-tag tag-pending" id="stage-tag-2">PENDING</span>
+                </div>
+                <div class="stepper-desc">Simulates heterogeneous cluster execution via architectural roofline cost model with domain randomization.</div>
+                <div class="progress-bar-container">
+                  <div class="progress-bar-fill" id="stage-prog-2" style="width: 0%;"></div>
+                </div>
+                <div class="stepper-details">
+                  <span class="detail-pill">Steps: <strong id="stage-val-steps">0 / 4,000</strong></span>
+                  <span class="detail-pill">Reward: <strong id="stage-val-reward">+0.00</strong></span>
+                  <span class="detail-pill">Speedup: <strong id="stage-val-speedup">1.00x</strong></span>
+                  <span class="detail-pill">Time: <strong id="stage-val-time-2">0.0s</strong></span>
+                </div>
+              </div>
+            </div>
+
+            <!-- STAGE 3 -->
+            <div class="stepper-card" id="stage-card-3">
+              <div class="stepper-badge" id="stage-badge-3">03</div>
+              <div class="stepper-body">
+                <div class="stepper-top">
+                  <div class="stepper-title">Stage 3: Live Hardware Fine-Tuning</div>
+                  <span class="status-tag tag-pending" id="stage-tag-3">PENDING</span>
+                </div>
+                <div class="stepper-desc">Calibrates policy latency against live CUDA execution engines and NVLink/PCIe interconnect topologies.</div>
+                <div class="progress-bar-container">
+                  <div class="progress-bar-fill" id="stage-prog-3" style="width: 0%;"></div>
+                </div>
+                <div class="stepper-details">
+                  <span class="detail-pill">Mode: <strong id="stage-val-mode">Simulated Skip</strong></span>
+                  <span class="detail-pill">Fine-tune Steps: <strong id="stage-val-ftsteps">0</strong></span>
+                  <span class="detail-pill">Time: <strong id="stage-val-time-3">0.0s</strong></span>
+                </div>
+              </div>
+            </div>
+
+            <!-- STAGE 4 -->
+            <div class="stepper-card" id="stage-card-4">
+              <div class="stepper-badge" id="stage-badge-4">04</div>
+              <div class="stepper-body">
+                <div class="stepper-top">
+                  <div class="stepper-title">Stage 4: Gate 1 Feasibility Masking &amp; Policy Sealing</div>
+                  <span class="status-tag tag-pending" id="stage-tag-4">PENDING</span>
+                </div>
+                <div class="stepper-desc">Enforces SM occupancy constraints, validates 0 OOM fallbacks, and writes sealed SHA-256 weight artifact.</div>
+                <div class="progress-bar-container">
+                  <div class="progress-bar-fill" id="stage-prog-4" style="width: 0%;"></div>
+                </div>
+                <div class="stepper-details">
+                  <span class="detail-pill">Artefact: <strong id="stage-val-artefact">policy_studio_latest.npz</strong></span>
+                  <span class="detail-pill">SHA-256: <strong id="stage-val-sha">Pending</strong></span>
+                  <span class="detail-pill">Final Speedup: <strong id="stage-val-final-speedup">1.00x</strong></span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 3. 1-CLICK POLICY VERIFICATION PLAYGROUND -->
+        <div class="card-section">
+          <div class="section-header">
+            <div class="section-title-group">
+              <span class="section-icon">🧪</span>
+              <span class="section-title">1-Click Trained Policy Inference Playground</span>
+            </div>
+            <span class="badge-accent">Live Eval</span>
+          </div>
+          <div class="section-subtitle">
+            Deploy the active or newly trained policy on sample workloads to inspect real-time GPU partitioning decisions.
+          </div>
+
+          <div class="eval-form-row">
+            <div class="form-group" style="flex: 2;">
+              <label for="eval-task">Sample Workload</label>
+              <select id="eval-task" class="form-control">
+                <option value="matmul" selected>Matrix Multiplication (GEMM)</option>
+                <option value="conv2d">2D Convolution (Conv2D)</option>
+                <option value="reduce">Tensor Reduction (ReduceSum)</option>
+                <option value="stencil">2D Stencil Heat Diffusion</option>
+              </select>
+            </div>
+            <div class="form-group" style="flex: 1;">
+              <label for="eval-size">Dimension / Size</label>
+              <input type="number" id="eval-size" class="form-control" value="2048" min="256" max="16384" step="256">
+            </div>
+            <div class="form-group" style="flex: 1; align-self: flex-end;">
+              <button id="btn-eval" class="btn btn-secondary" style="width: 100%; height: 32px;" onclick="testPolicyInference()">
+                <span>⚡ Test Policy</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- EVALUATION DECISION RESULT CARD -->
+          <div class="eval-result-box" id="eval-result-box" style="display: none;">
+            <div class="eval-result-header">
+              <span class="eval-result-title">🎯 RL Policy Scheduling Decision</span>
+              <span class="badge-gate-pass" id="eval-gate1-badge">Gate 1: Approved</span>
+            </div>
+            <div class="eval-stat-row">
+              <div class="eval-stat-item">
+                <span class="eval-stat-label">Predicted Speedup</span>
+                <span class="eval-stat-value accent-green" id="eval-speedup">2.05x</span>
+              </div>
+              <div class="eval-stat-item">
+                <span class="eval-stat-label">Selected Devices</span>
+                <span class="eval-stat-value accent-blue" id="eval-devices">GPU 0, GPU 1, GPU 2</span>
+              </div>
+              <div class="eval-stat-item">
+                <span class="eval-stat-label">Chunk Size</span>
+                <span class="eval-stat-value" id="eval-chunk">512</span>
+              </div>
+              <div class="eval-stat-item">
+                <span class="eval-stat-label">Comm Path</span>
+                <span class="eval-stat-value" id="eval-comm">P2P_NVLINK</span>
+              </div>
+            </div>
+
+            <div style="margin-top: 10px;">
+              <div class="eval-stat-label" style="margin-bottom: 4px;">Dynamic Workload Partitioning Shares:</div>
+              <div class="distribution-bar" id="eval-dist-bar"></div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- RIGHT PANE: LIVE KPI TELEMETRY, CONVERGENCE CHARTS & STREAMING CONSOLE -->
+    <section class="telemetry-pane">
+      <div class="pane-scroll-area">
+
+        <!-- 1. KPI STATS CARDS GRID -->
+        <div class="stats-grid">
+          <div class="stat-card">
+            <span class="stat-label">Episodic Mean Reward</span>
+            <span class="stat-value accent-green" id="stat-reward">+0.00</span>
+            <span class="stat-sub">Objective convergence</span>
+          </div>
+
+          <div class="stat-card">
+            <span class="stat-label">Multi-GPU Speedup</span>
+            <span class="stat-value accent-blue" id="stat-speedup">1.00x</span>
+            <span class="stat-sub">vs Single GPU baseline</span>
+          </div>
+
+          <div class="stat-card">
+            <span class="stat-label">Actor Policy Loss</span>
+            <span class="stat-value accent-purple" id="stat-loss-policy">0.000</span>
+            <span class="stat-sub">PPO clipped surrogate</span>
+          </div>
+
+          <div class="stat-card">
+            <span class="stat-label">Critic Value Loss</span>
+            <span class="stat-value accent-orange" id="stat-loss-value">0.000</span>
+            <span class="stat-sub">MSE value regression</span>
+          </div>
+
+          <div class="stat-card">
+            <span class="stat-label">Policy Entropy</span>
+            <span class="stat-value" id="stat-entropy">0.000</span>
+            <span class="stat-sub">Exploration coefficient</span>
+          </div>
+
+          <div class="stat-card">
+            <span class="stat-label">Mean Active GPUs</span>
+            <span class="stat-value" id="stat-devices">0.0 / 4</span>
+            <span class="stat-sub">Co-allocation degree</span>
+          </div>
+
+          <div class="stat-card">
+            <span class="stat-label">Gate 1 Pass Rate</span>
+            <span class="stat-value accent-cyan" id="stat-gate-pass">100.0%</span>
+            <span class="stat-sub">Feasible hardware mask</span>
+          </div>
+
+          <div class="stat-card">
+            <span class="stat-label">Elapsed Wall Time</span>
+            <span class="stat-value" id="stat-elapsed">0.0s</span>
+            <span class="stat-sub" id="stat-status-sub">Status: Idle</span>
+          </div>
+        </div>
+
+        <!-- 2. REAL-TIME CANVAS CONVERGENCE CHARTS (Zero CDN Dependencies) -->
+        <div class="card-section">
+          <div class="section-header">
+            <div class="section-title-group">
+              <span class="section-icon">📈</span>
+              <span class="section-title">Real-Time Convergence Learning Curves</span>
+            </div>
+            <div class="chart-legend">
+              <span class="legend-item"><span class="legend-dot dot-green"></span> Reward</span>
+              <span class="legend-item"><span class="legend-dot dot-blue"></span> Speedup</span>
+              <span class="legend-item"><span class="legend-dot dot-purple"></span> Policy Loss</span>
+              <span class="legend-item"><span class="legend-dot dot-orange"></span> Value Loss</span>
+            </div>
+          </div>
+
+          <div class="charts-container">
+            <div class="chart-wrapper">
+              <div class="chart-title">Episodic Reward &amp; Multi-GPU Speedup Progression</div>
+              <canvas id="chart-reward-speedup" class="canvas-chart" width="600" height="170"></canvas>
+            </div>
+
+            <div class="chart-wrapper">
+              <div class="chart-title">Actor-Critic Optimization Losses (Policy Loss &amp; Value Loss)</div>
+              <canvas id="chart-losses" class="canvas-chart" width="600" height="170"></canvas>
+            </div>
+
+            <div class="chart-wrapper">
+              <div class="chart-title">Policy Exploration Entropy &amp; Fallback Single-GPU Rate</div>
+              <canvas id="chart-entropy" class="canvas-chart" width="600" height="170"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <!-- 3. LIVE STREAMING CONSOLE & LOGS -->
+        <div class="card-section console-section">
+          <div class="section-header">
+            <div class="section-title-group">
+              <span class="section-icon">💻</span>
+              <span class="section-title">Live Training Console &amp; Step Logs</span>
+            </div>
+            <div class="console-actions">
+              <button class="btn btn-secondary" onclick="clearLogs()" style="padding: 2px 8px; font-size: 11px;">Clear</button>
+              <button class="btn btn-secondary" onclick="copyLogs()" style="padding: 2px 8px; font-size: 11px;">Copy</button>
+              <label class="auto-scroll-toggle">
+                <input type="checkbox" id="chk-autoscroll" checked>
+                <span>Auto-scroll</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="console-body" id="console-terminal">
+            <div class="log-line log-system">[GPUHive RL Studio] System initialized. Ready to train.</div>
+          </div>
+        </div>
+
+      </div>
+    </section>
+  </main>
+</div>
+
+<script src="/static/js/training_dashboard.js"></script>
+</body>
+</html>
+

@@ -171,8 +171,18 @@ def cmd_calibrate(args) -> int:
 
 # ---------------------------------------------------------------- train
 
+def cmd_studio(args) -> int:
+    """Launch the interactive RL training studio."""
+    from gpuhive.webui.training_dashboard import run_training_dashboard_server
+    run_training_dashboard_server(host=getattr(args, "host", "0.0.0.0"), port=getattr(args, "port", 8081))
+    return 0
+
+
 def cmd_train(args) -> int:
     """M5-M7: behaviour cloning, cost-model pretraining, hardware fine-tuning."""
+    if getattr(args, "studio", False):
+        return cmd_studio(args)
+
     from gpuhive.agent import PipelineConfig, PPOConfig, TrainingPipeline
     from gpuhive.env import RewardConfig
 
@@ -698,6 +708,10 @@ def build_parser() -> argparse.ArgumentParser:
                    choices=["occupancy", "interconnect", "history", "topology"])
     p.add_argument("--drop-reward", default="",
                    choices=["", "speed", "comm", "idle", "regression", "failure"])
+    p.add_argument("--studio", action="store_true",
+                   help="launch the interactive web training studio on port 8081")
+    p.add_argument("--port", type=int, default=8081,
+                   help="port for the web training studio (default: 8081)")
     p.set_defaults(func=cmd_train)
 
     def task_args(p):
@@ -830,6 +844,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("artefact")
     p.add_argument("--verify", action="store_true", help="load it and check compatibility")
     p.set_defaults(func=cmd_policy)
+
+    # studio
+    p = sub.add_parser("studio", help="launch the interactive RL training studio")
+    p.add_argument("--host", default="0.0.0.0", help="host interface to bind (default: 0.0.0.0)")
+    p.add_argument("--port", type=int, default=8081, help="port to serve studio (default: 8081)")
+    p.set_defaults(func=cmd_studio)
 
     return parser
 

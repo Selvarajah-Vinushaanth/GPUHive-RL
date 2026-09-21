@@ -128,6 +128,10 @@ class ThreadedHTTPServer(ThreadingMixIn, HTTPServer):
 class GPUHiveDashboardHandler(BaseHTTPRequestHandler):
     """HTTP request handler for GPUHive visual studio & pipeline visualizer."""
 
+    def address_string(self):
+        # Prevent slow reverse DNS resolution on remote network IPs
+        return self.client_address[0]
+
     def log_message(self, format, *args):
         # Suppress noisy standard request logging
         return
@@ -158,13 +162,50 @@ class GPUHiveDashboardHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(html.encode("utf-8"))))
             self.end_headers()
             self.wfile.write(html.encode("utf-8"))
+        elif self.path in ["/training", "/training/", "/train"]:
+            from gpuhive.webui.training_dashboard import get_training_dashboard_html
+            html = get_training_dashboard_html()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(html.encode("utf-8"))))
+            self.end_headers()
+            self.wfile.write(html.encode("utf-8"))
         elif self.path.startswith("/static/"):
             self._serve_static_file(self.path)
         elif self.path in ["/api/status", "/api/cluster_info"]:
             self._send_json(get_gpu_cluster_info())
+        elif self.path == "/api/training_status":
+            from gpuhive.webui.training_dashboard import TRAINING_MANAGER, get_system_hardware_info
+            self._send_json({
+                "training": TRAINING_MANAGER.get_state(),
+                "hardware": get_system_hardware_info(),
+                "presets": ["hetero-4", "uni-server-2gpu", "uni-server-1gpu", "extreme-8", "auto"]
+            })
+        elif self.path.startswith("/api/train_progress"):
+            from gpuhive.webui.training_dashboard import TRAINING_MANAGER
+            from urllib.parse import parse_qs, urlparse
+            qs = parse_qs(urlparse(self.path).query)
+            from_idx = int(qs.get("from_log", [0])[0])
+            self._send_json(TRAINING_MANAGER.get_progress(from_idx))
+        elif self.path == "/api/download_policy":
+            from gpuhive.webui.training_dashboard import TRAINING_MANAGER, ARTIFACTS_DIR
+            path = TRAINING_MANAGER.latest_artefact_path or (ARTIFACTS_DIR / "policy_studio_latest.npz")
+            if not path or not path.exists():
+                self.send_error(404, "No trained policy artifact found")
+                return
+            body = path.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Disposition", f'attachment; filename="{path.name}"')
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
         elif self.path == "/api/cache_info":
             from gpuhive_runtime.cache.binary_cache import BinaryCache
             self._send_json(BinaryCache().get_stats())
+        elif self.path == "/favicon.ico":
+            self.send_response(204)
+            self.end_headers()
         else:
             self.send_error(404, "Endpoint not found")
 
@@ -172,14 +213,29 @@ class GPUHiveDashboardHandler(BaseHTTPRequestHandler):
         """Serves files under webui/static/, guarding against path traversal."""
         rel_path = url_path[len("/static/"):].split("?", 1)[0]
         target = (STATIC_ROOT / rel_path).resolve()
+        is_safe = False
         try:
             target.relative_to(STATIC_ROOT.resolve())
+            is_safe = True
         except ValueError:
             self.send_error(403, "Forbidden")
             return
         if not target.is_file():
             self.send_error(404, "Not found")
             return
+            pass
+
+        if not is_safe or not target.is_file():
+            from gpuhive.webui.training_dashboard import STATIC_DIR as RL_STATIC_DIR
+            target = (RL_STATIC_DIR / rel_path).resolve()
+            try:
+                target.relative_to(RL_STATIC_DIR.resolve())
+            except ValueError:
+                self.send_error(403, "Forbidden")
+                return
+            if not target.is_file():
+                self.send_error(404, "Not found")
+                return
 
         content_type, _ = mimetypes.guess_type(str(target))
         if target.suffix == ".js":
@@ -213,6 +269,22 @@ class GPUHiveDashboardHandler(BaseHTTPRequestHandler):
             self._handle_cache_clear(payload)
         elif self.path == "/api/run_scaling_sweep":
             self._handle_run_scaling_sweep(payload)
+        elif self.path == "/api/train_start":
+            from gpuhive.webui.training_dashboard import TRAINING_MANAGER
+            success = TRAINING_MANAGER.start_training(payload)
+            self._send_json({"success": success, "message": "Training started" if success else "Already running"})
+        elif self.path == "/api/train_stop":
+            from gpuhive.webui.training_dashboard import TRAINING_MANAGER
+            TRAINING_MANAGER.stop_training()
+            self._send_json({"success": True, "message": "Stop signaled"})
+        elif self.path == "/api/reset":
+            from gpuhive.webui.training_dashboard import TRAINING_MANAGER
+            TRAINING_MANAGER.reset()
+            self._send_json({"success": True})
+        elif self.path == "/api/test_policy":
+            from gpuhive.webui.training_dashboard import TRAINING_MANAGER
+            res = TRAINING_MANAGER.test_policy_inference(payload.get("task", "matmul"), int(payload.get("size", 2048)))
+            self._send_json({"success": True, "result": res})
         else:
             self.send_error(404, "Endpoint not found")
 
