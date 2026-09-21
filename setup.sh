@@ -38,8 +38,8 @@ if command -v uv >/dev/null 2>&1; then
     fi
     VENV_PY="${VENV_PATH}/bin/python"
     VENV_PIP="${VENV_PATH}/bin/pip"
-    echo -e "${BLUE}[*] Installing dependencies & pytest via uv...${NC}"
-    uv pip install pytest "numpy>=1.24.0" "gymnasium>=0.29.0" "jinja2>=3.1.0" "requests>=2.28.0" 2>/dev/null || true
+    echo -e "${BLUE}[*] Installing dependencies, torch & pytest via uv...${NC}"
+    uv pip install pytest "numpy>=1.24.0" "gymnasium>=0.29.0" "jinja2>=3.1.0" "requests>=2.28.0" "nvidia-ml-py>=12.0" torch 2>/dev/null || true
     uv pip install -e "${REPO_ROOT}/gpuhive-rl" -e "${REPO_ROOT}/gpuhive-runtime" 2>/dev/null || true
 else
     echo -e "${YELLOW}[!] uv not available. Using standard Python venv.${NC}"
@@ -54,9 +54,12 @@ else
     fi
     VENV_PY="${VENV_PATH}/bin/python"
     VENV_PIP="${VENV_PATH}/bin/pip"
-    echo -e "${BLUE}[*] Installing dependencies & pytest via pip...${NC}"
-    ${VENV_PIP} install pytest "numpy>=1.24.0" "gymnasium>=0.29.0" "jinja2>=3.1.0" "requests>=2.28.0" 2>/dev/null || true
-    ${VENV_PIP} install --no-build-isolation -e "${REPO_ROOT}/gpuhive-rl" -e "${REPO_ROOT}/gpuhive-runtime" 2>/dev/null || true
+    ${VENV_PY} -m ensurepip --upgrade 2>/dev/null || true
+    echo -e "${BLUE}[*] Installing dependencies, torch & pytest via pip...${NC}"
+    ${VENV_PY} -m pip install --break-system-packages pytest "numpy>=1.24.0" "gymnasium>=0.29.0" "jinja2>=3.1.0" "requests>=2.28.0" "nvidia-ml-py>=12.0" torch 2>/dev/null || \
+    ${VENV_PY} -m pip install pytest "numpy>=1.24.0" "gymnasium>=0.29.0" "jinja2>=3.1.0" "requests>=2.28.0" "nvidia-ml-py>=12.0" torch 2>/dev/null || true
+    ${VENV_PY} -m pip install --break-system-packages --no-build-isolation -e "${REPO_ROOT}/gpuhive-rl" -e "${REPO_ROOT}/gpuhive-runtime" 2>/dev/null || \
+    ${VENV_PY} -m pip install --no-build-isolation -e "${REPO_ROOT}/gpuhive-rl" -e "${REPO_ROOT}/gpuhive-runtime" 2>/dev/null || true
 fi
 
 # Ensure pytest executable wrapper is guaranteed in .venv/bin/pytest
@@ -103,6 +106,12 @@ print(f'✓ Available Hardware Devices: {count}')
 x = np.ones((256, 256), dtype=np.float32)
 res, metrics = gph.submit('matmul', {'A': x, 'B': x})
 print(f'✓ Quick Verification GEMM Succeeded: shape={res.shape}, latency={metrics[\"t_total_ms\"]:.2f} ms')
+
+try:
+    import torch
+    print(f'✓ PyTorch {torch.__version__} Interop: Enabled & Ready')
+except ImportError:
+    print('ℹ PyTorch Interop: Not installed (NumPy fallback active)')
 "
 
 echo -e "${GREEN}==================================================================${NC}"
@@ -120,4 +129,6 @@ echo -e "   python3 examples/01_standard_workload_gemm.py"
 echo -e "   python3 examples/02_custom_kernel.py"
 echo -e "   python3 examples/03_inspect_rl_decision.py"
 echo -e "   python3 examples/04_llm_code_generation.py"
+echo -e "   python3 examples/05_interactive_dashboard.py"
+echo -e "   python3 examples/06_pytorch_interop.py"
 echo -e "${GREEN}==================================================================${NC}"

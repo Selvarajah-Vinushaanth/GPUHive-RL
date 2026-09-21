@@ -7,6 +7,7 @@ from gpuhive_runtime.orchestrator import GPUHiveOrchestrator
 from gpuhive_runtime.security.codegate import CodeGateValidator, CodeGateSecurityError
 from gpuhive_runtime.cache.binary_cache import BinaryCache
 from gpuhive_runtime.bridge.executor import NativeExecutor
+from gpuhive_runtime.bridge.tensor_adapter import TensorAdapter, is_torch_tensor
 
 __version__ = "0.1.0"
 __all__ = [
@@ -18,4 +19,6 @@ __all__ = [
     "CodeGateSecurityError",
     "BinaryCache",
     "NativeExecutor",
+    "TensorAdapter",
+    "is_torch_tensor",
 ]

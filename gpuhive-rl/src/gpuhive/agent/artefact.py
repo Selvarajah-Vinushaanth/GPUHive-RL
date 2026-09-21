@@ -26,6 +26,7 @@ GPU runtime driven by a heuristic policy").
 
 from __future__ import annotations
 
+import os
 import json
 import platform
 import time
@@ -94,7 +95,7 @@ def save_policy(
 
 
 def bundled_policy() -> Path | None:
-    """The trained policy shipped with the distribution, if there is one.
+    """The trained policy shipped with the distribution, or overridden by GPUHIVE_POLICY.
 
     A framework whose selling point is a learned decision maker cannot arrive
     without one. Requiring `gpuhive train` before the RL policy can be used at
@@ -106,6 +107,9 @@ def bundled_policy() -> Path | None:
     bundled artefact and must still work: the fallback chain of Sec. 3.4.2 ends
     at the heuristic, and this only inserts a step ahead of it.
     """
+    env_p = os.environ.get("GPUHIVE_POLICY")
+    if env_p and Path(env_p).is_file():
+        return Path(env_p)
     candidate = Path(__file__).with_name("pretrained") / "default.npz"
     return candidate if candidate.is_file() else None
 

@@ -37,3 +37,24 @@ def test_binary_cache_persistence():
         cache2 = BinaryCache(cache_dir=cache_dir)
         retrieved = cache2.get(cfg_hash)
         assert retrieved is not None
+
+
+def test_binary_cache_get_stats_and_clear():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        cache = BinaryCache(cache_dir=Path(tmpdir))
+        dummy = Path(tmpdir) / "dummy.so"
+        dummy.write_bytes(b"\x7fELF_DATA_TEST")
+        sha = CodeGateValidator.verify_binary_integrity(dummy)
+        cache.put("stat_test_hash", dummy, sha)
+
+        stats = cache.get_stats()
+        assert stats["total_binaries"] == 1
+        assert stats["total_size_bytes"] > 0
+        assert len(stats["entries"]) == 1
+
+        freed = cache.clear()
+        assert freed > 0
+        post_stats = cache.get_stats()
+        assert post_stats["total_binaries"] == 0
+        assert post_stats["total_size_bytes"] == 0
+

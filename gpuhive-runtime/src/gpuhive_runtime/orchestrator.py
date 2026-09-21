@@ -22,6 +22,7 @@ if rl_src.exists() and str(rl_src) not in sys.path:
     sys.path.insert(0, str(rl_src))
 
 from gpuhive_runtime.bridge.executor import NativeExecutor
+from gpuhive_runtime.bridge.tensor_adapter import TensorAdapter
 from gpuhive_runtime.cache.binary_cache import BinaryCache
 from gpuhive_runtime.codegen.synthesizer import CodeSynthesizer
 from gpuhive_runtime.security.codegate import CodeGateValidator
@@ -44,18 +45,20 @@ class GPUHiveOrchestrator:
     ) -> Tuple[Any, Dict[str, Any]]:
         """
         Transparent task submission entry point for all 5 benchmark classes.
+        Supports both NumPy arrays and PyTorch tensors seamlessly.
         """
+        prepared_inputs, ctx = TensorAdapter.prepare_inputs(inputs)
         workload_lower = workload.lower()
         if workload_lower in ["matmul", "gemm"]:
-            return self._submit_matmul(inputs, decision_override)
+            res, metrics = self._submit_matmul(prepared_inputs, decision_override)
         elif workload_lower in ["conv2d", "convolution"]:
-            return self._submit_conv2d(inputs, decision_override)
+            res, metrics = self._submit_conv2d(prepared_inputs, decision_override)
         elif workload_lower in ["stencil", "stencil2d"]:
-            return self._submit_stencil(inputs, decision_override)
+            res, metrics = self._submit_stencil(prepared_inputs, decision_override)
         elif workload_lower in ["reduce", "reduction"]:
-            return self._submit_reduce(inputs, decision_override)
+            res, metrics = self._submit_reduce(prepared_inputs, decision_override)
         elif workload_lower in ["batched_infer", "inference", "infer", "batched_inference"]:
-            return self._submit_batched_infer(inputs, decision_override)
+            res, metrics = self._submit_batched_infer(prepared_inputs, decision_override)
         elif workload_lower == "custom":
             return self.submit_custom(
                 kernel_code=inputs.get("kernel_code", ""),
@@ -66,6 +69,8 @@ class GPUHiveOrchestrator:
             )
         else:
             raise NotImplementedError(f"Unsupported workload '{workload}'. Valid options: matmul, conv2d, stencil, reduce, batched_infer, custom.")
+
+        return TensorAdapter.wrap_output(res, ctx), metrics
 
     def submit_custom(
         self,
@@ -82,7 +87,8 @@ class GPUHiveOrchestrator:
         import ctypes
         import time
 
-        in_arr = next(iter(inputs.values()))
+        prepared_inputs, ctx = TensorAdapter.prepare_inputs(inputs)
+        in_arr = next(iter(prepared_inputs.values()))
         in_arr = np.ascontiguousarray(in_arr, dtype=np.float32)
         total_elements = in_arr.size
         out_arr = np.zeros(output_shape, dtype=np.float32)
@@ -181,7 +187,7 @@ extern "C" int gpuhive_safe_entry_{safe_hash}(const float* in, float* out, int64
             "t_comm_ms": t_total * 0.15,
             "t_idle_ms": 0.0,
         }
-        return out_arr, self._enrich_metrics(metrics, decision, cached_so)
+        return TensorAdapter.wrap_output(out_arr, ctx), self._enrich_metrics(metrics, decision, cached_so)
 
     def submit_llm(
         self,
@@ -289,7 +295,7 @@ extern "C" int gpuhive_safe_entry_{safe_hash}(const float* in, float* out, int64
         decision_override: Optional[Dict[str, Any]] = None
     ) -> Tuple[np.ndarray, Dict[str, Any]]:
         in_tensor = inputs.get("input", inputs.get("in"))
-        filter_tensor = inputs.get("filter", inputs.get("kernel"))
+        filter_tensor = inputs.get("filter", inputs.get("kernel", inputs.get("weights", inputs.get("weight"))))
         batch, in_h, in_w, in_c = in_tensor.shape
 
         decision = decision_override or self._get_rl_decision("conv2d", batch, in_h, in_w)
@@ -305,7 +311,7 @@ extern "C" int gpuhive_safe_entry_{safe_hash}(const float* in, float* out, int64
         decision_override: Optional[Dict[str, Any]] = None
     ) -> Tuple[np.ndarray, Dict[str, Any]]:
         grid = inputs.get("input", inputs.get("grid"))
-        iterations = inputs.get("iterations", 1)
+        iterations = inputs.get("iterations", inputs.get("steps", 1))
         dim_y, dim_x = grid.shape
 
         decision = decision_override or self._get_rl_decision("stencil", dim_y, dim_x, 1)
@@ -320,7 +326,7 @@ extern "C" int gpuhive_safe_entry_{safe_hash}(const float* in, float* out, int64
         inputs: Dict[str, Any],
         decision_override: Optional[Dict[str, Any]] = None
     ) -> Tuple[float, Dict[str, Any]]:
-        arr = inputs.get("input", inputs.get("array"))
+        arr = inputs.get("input", inputs.get("array", inputs.get("data")))
         op = inputs.get("op", "sum")
         total_elements = arr.size
 
@@ -337,7 +343,7 @@ extern "C" int gpuhive_safe_entry_{safe_hash}(const float* in, float* out, int64
         decision_override: Optional[Dict[str, Any]] = None
     ) -> Tuple[np.ndarray, Dict[str, Any]]:
         in_batch = inputs.get("input", inputs.get("x"))
-        weights = inputs.get("weights", inputs.get("w"))
+        weights = inputs.get("weights", inputs.get("weight", inputs.get("w")))
         bias = inputs.get("bias", inputs.get("b", None))
         batch_size, in_dim = in_batch.shape
 
@@ -361,8 +367,8 @@ extern "C" int gpuhive_safe_entry_{safe_hash}(const float* in, float* out, int64
                 "matmul": KernelClass.MATMUL,
                 "conv2d": KernelClass.CONV2D,
                 "stencil": KernelClass.STENCIL,
-                "reduce": KernelClass.REDUCTION,
-                "batched_infer": KernelClass.BATCHED_INFERENCE,
+                "reduce": KernelClass.REDUCE,
+                "batched_infer": KernelClass.BATCHED_INFER,
             }
             kc = kclass_map.get(kernel_name, KernelClass.MATMUL)
 
@@ -380,6 +386,24 @@ extern "C" int gpuhive_safe_entry_{safe_hash}(const float* in, float* out, int64
             )
 
             state = SystemState.detect_live(max_devices=self.dev_count)
+
+            # 1. Inference with trained RL policy (honors GPUHIVE_POLICY and bundled pretrained weights)
+            try:
+                from gpuhive.agent import RLPolicy, bundled_policy
+                from gpuhive.security.masking import MaskBuilder
+
+                b_path = bundled_policy()
+                if b_path is not None:
+                    mask = MaskBuilder().build(state)
+                    rl_pol = RLPolicy(artefact=b_path)
+                    rl_dec = rl_pol.decide(state, mask)
+                    is_valid, _ = Validator.validate(rl_dec, spec, state)
+                    if is_valid:
+                        return rl_dec.to_dict()
+            except Exception:
+                pass
+
+            # 2. Analytical Cost Model fallback
             cm = CostModel()
             opt_decision = cm.find_optimal_decision(spec, state)
             is_valid, _ = Validator.validate(opt_decision, spec, state)
