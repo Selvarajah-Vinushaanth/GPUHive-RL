@@ -5,7 +5,9 @@
 [![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12-blue)](https://www.python.org/)
 [![C++](https://img.shields.io/badge/C%2B%2B-20-blue.svg)](https://en.cppreference.com/w/cpp/20)
 [![CUDA](https://img.shields.io/badge/CUDA-12.0%2B-green.svg)](https://developer.nvidia.com/cuda-toolkit)
-[![Tests](https://img.shields.io/badge/tests-passing%20(38%2F38)-brightgreen.svg)]()
+[![CI](https://github.com/Selvarajah-Vinushaanth/GPUHive-RL/actions/workflows/ci.yml/badge.svg)](https://github.com/Selvarajah-Vinushaanth/GPUHive-RL/actions/workflows/ci.yml)
+[![Tests](https://img.shields.io/badge/tests-passing%20(52%2F52)-brightgreen.svg)]()
+[![Docker](https://img.shields.io/badge/docker-ready-blue.svg?logo=docker)](DOCKER.md)
 
 **Final Year Research Project**  
 Department of Computer Science & Engineering, University of Moratuwa  
@@ -104,8 +106,16 @@ fyp-ag/
 ├── examples/                   # Clean runnable examples for quick onboarding
 │   ├── 01_standard_workload_gemm.py
 │   ├── 02_custom_kernel.py
-│   └── 03_inspect_rl_decision.py
+│   ├── 03_inspect_rl_decision.py
+│   ├── 04_llm_code_generation.py
+│   ├── 05_interactive_dashboard.py
+│   └── 06_pytorch_interop.py
 │
+├── docker/                     # Container entrypoint & configuration
+│   └── entrypoint.sh
+├── Dockerfile                  # CUDA 12.4 container with full runtime & JIT
+├── docker-compose.yml          # 1-command startup with GPU pass-through
+├── DOCKER.md                   # Complete container user guide
 ├── setup.sh                    # One-command automated setup script
 ├── CITATION.cff                # Academic citation metadata
 ├── LICENSE                     # Apache 2.0 Open-Source License
@@ -116,7 +126,14 @@ fyp-ag/
 
 ## ⚡ Quick Start
 
-### 1-Command Automated Setup (Recommended)
+### 🐳 1-Command Docker Quickstart (Zero Installation)
+If you have Docker and NVIDIA GPUs installed:
+```bash
+docker compose up -d
+```
+Open **[http://localhost:8080](http://localhost:8080)** for the Operations Dashboard and **[http://localhost:8081](http://localhost:8081)** for the RL Training Studio. *(See [DOCKER.md](DOCKER.md) for complete details).*
+
+### 🛠️ 1-Command Automated Local Setup
 Clone the repository and run the setup script (automatically detects and leverages `uv` if present):
 ```bash
 git clone https://github.com/Selvarajah-Vinushaanth/gpuhive.git

@@ -1,0 +1,27 @@
+# Git
+.git
+.gitignore
+
+# Python virtual environments & bytecode
+.venv
+venv
+ENV/
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Testing & Cache
+.pytest_cache/
+.cache/
+artifacts/code-cache/
+gpuhive-rl/artifacts/code-cache/
+
+# Local libraries & builds (compiled cleanly in Docker)
+gpuhive-runtime/lib/*.so
+gpuhive-runtime/csrc/*.o
+gpuhive-runtime/csrc/build/
+
+# Logs & temp
+*.log
+scratch/
