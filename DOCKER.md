@@ -117,3 +117,4 @@ docker run -it --rm --gpus all gpuhive:latest bash
 When GPUHive JIT-compiles custom kernels into `.so` shared libraries, it caches them in `/root/.cache/gpuhive`. 
 
 By mounting a named Docker volume (`-v gpuhive-cache:/root/.cache/gpuhive`), your compiled binaries are preserved across container restarts, giving you instant sub-millisecond warm cache hits.
+
