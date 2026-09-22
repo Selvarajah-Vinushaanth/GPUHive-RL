@@ -1199,6 +1199,10 @@ window.addEventListener("DOMContentLoaded", () => {
   loadCacheInfo();
   initTerminalResize();
   initWorkspaceResize();
+  const trainingLink = document.getElementById("link-training-studio");
+  if (trainingLink && window.location.hostname) {
+    trainingLink.href = `http://${window.location.hostname}:8081`;
+  }
   setInterval(fetchStatus, 3000);
 });
 

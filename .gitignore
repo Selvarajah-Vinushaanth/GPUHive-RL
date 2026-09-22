@@ -50,3 +50,9 @@ htmlcov/
 .DS_Store
 *.swp
 *~
+
+# GPUHive Dynamic Run Artifacts & Cache
+artifacts/policies/run_*/
+gpuhive-rl/artifacts/policies/run_*/
+*.npz.tmp
+.gpuhive_cache/
