@@ -1,0 +1,53 @@
+name: CI / Automated Testing
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Unit Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      # Automatically checks out PR merged onto main
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install System Build Dependencies (C++20 & Make)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y build-essential
+
+      # Compiles libgpuhive_exec.so
+      - name: Build Native C++ Execution Engine
+        run: |
+          bash gpuhive-runtime/scripts/build_runtime.sh
+          test -f gpuhive-runtime/lib/libgpuhive_exec.so
+
+      - name: Install Python Dependencies & Monorepo Packages
+        run: |
+          python -m pip install --upgrade pip setuptools wheel
+          python -m pip install pytest "numpy>=1.24.0" "gymnasium>=0.29.0" "jinja2>=3.1.0" "requests>=2.28.0" "nvidia-ml-py>=12.0" matplotlib
+          python -m pip install --no-build-isolation -e ./gpuhive-rl -e ./gpuhive-runtime
+
+      - name: Set Python Path
+        run: |
+          echo "PYTHONPATH=${GITHUB_WORKSPACE}/gpuhive-rl/src:${GITHUB_WORKSPACE}/gpuhive-runtime/src:${PYTHONPATH}" >> $GITHUB_ENV
+
+      # Runs all 52 unit tests across both planes
+      - name: Run All Test Suites
+        run: |
+          pytest gpuhive-rl/tests/ gpuhive-runtime/tests/ -v
