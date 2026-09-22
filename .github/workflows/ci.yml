@@ -1,0 +1,59 @@
+name: CI / Automated Testing
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Test (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.11", "3.12"]
+
+    steps:
+      - name: Checkout Code (PR Merge Commit)
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: "pip"
+
+      - name: Install System Build Dependencies (C++20 & Make)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y build-essential
+
+      - name: Build Native C++ Execution Engine (libgpuhive_exec.so)
+        run: |
+          bash gpuhive-runtime/scripts/build_runtime.sh
+          test -f gpuhive-runtime/lib/libgpuhive_exec.so
+
+      - name: Install Python Dependencies & Monorepo Packages
+        run: |
+          python -m pip install --upgrade pip setuptools wheel
+          python -m pip install pytest "numpy>=1.24.0" "gymnasium>=0.29.0" "jinja2>=3.1.0" "requests>=2.28.0" "nvidia-ml-py>=12.0" matplotlib
+          python -m pip install --no-build-isolation -e ./gpuhive-rl -e ./gpuhive-runtime
+
+      - name: Set Python Path
+        run: |
+          echo "PYTHONPATH=${GITHUB_WORKSPACE}/gpuhive-rl/src:${GITHUB_WORKSPACE}/gpuhive-runtime/src:${PYTHONPATH}" >> $GITHUB_ENV
+
+      - name: Run Decision Plane Tests (gpuhive-rl)
+        run: |
+          pytest gpuhive-rl/tests/ -v
+
+      - name: Run Runtime & Execution Plane Tests (gpuhive-runtime)
+        run: |
+          pytest gpuhive-runtime/tests/ -v
+
