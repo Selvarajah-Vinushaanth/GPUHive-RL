@@ -42,20 +42,32 @@ class JITCompiler:
         src_path.write_text(source_code)
 
         # Step 2: Determine compiler (nvcc if available and CUDA code present, else g++)
-        has_nvcc = shutil.which("nvcc") is not None
-        # Check if source requires nvcc
-        requires_nvcc = "<cuda_runtime.h>" in source_code or "<<<" in source_code
+        nvcc_bin = shutil.which("nvcc")
+        if not nvcc_bin:
+            for candidate in ["/usr/local/cuda/bin/nvcc", "/opt/cuda/bin/nvcc"]:
+                if Path(candidate).exists():
+                    nvcc_bin = candidate
+                    break
+        has_nvcc = nvcc_bin is not None
+
+        # Check if source truly requires nvcc (raw kernel launch or CUDA device functions)
+        requires_nvcc = (
+            ("<<<" in source_code)
+            or ("__global__" in source_code)
+            or ("__device__" in source_code and "#define __device__" not in source_code)
+            or ("cudaMalloc" in source_code and "__has_include" not in source_code)
+        )
 
         cmd = []
         if has_nvcc and requires_nvcc:
             cmd = [
-                "nvcc", "-O3", "--shared", "-Xcompiler", "-fPIC",
-                "-std=c++20", "-x", "cu", str(src_path), "-o", str(so_path)
+                str(nvcc_bin), "-O3", "--shared", "-Xcompiler", "-fPIC",
+                "-std=c++17", "-x", "cu", str(src_path), "-o", str(so_path)
             ]
         else:
             cmd = [
                 "g++", "-O3", "-shared", "-fPIC",
-                "-std=c++20", "-pthread", str(src_path), "-o", str(so_path)
+                "-std=c++17", "-pthread", str(src_path), "-o", str(so_path)
             ]
 
         try:
@@ -63,7 +75,7 @@ class JITCompiler:
         except subprocess.CalledProcessError as e:
             # If nvcc failed or is missing CUDA headers on CPU machine, fallback to stub g++
             fallback_cmd = [
-                "g++", "-O3", "-shared", "-fPIC", "-std=c++20",
+                "g++", "-O3", "-shared", "-fPIC", "-std=c++17",
                 "-D__host__=", "-D__device__=",
                 str(src_path), "-o", str(so_path)
             ]

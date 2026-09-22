@@ -361,6 +361,17 @@ MACHINE_PRESETS: dict[str, dict] = {
                        "are fast; cross-node pairs go over a 25 GbE fabric, so "
                        "the topology term dominates the subset choice.",
     },
+    "cluster-fleet-3node": {
+        "devices": [("rtx4070tisuper", 1.0, 0), ("rtx4070tisuper", 1.0, 1),
+                    ("rtx4070tisuper", 1.0, 2)],
+        "link_gbps": {},
+        "cross_node_gbps": 1.25,
+        "host_gbps": 12.0,
+        "host_mem_gb": 192,
+        "description": "Three physical networked GPU machines, one RTX 4070 GPU each "
+                       "(gpuhive1, gpuhive2, gpuhive3). Cross-node communication goes "
+                       "over Gigabit LAN fabric with zero-copy RPC.",
+    },
     "laptop-none": {
         "devices": [("t4", 0.35, 0)],
         "link_gbps": {},

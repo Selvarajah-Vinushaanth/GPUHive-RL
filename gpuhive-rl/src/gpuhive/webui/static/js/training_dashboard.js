@@ -81,8 +81,54 @@ async function fetchInitialStatus() {
 
 function renderHardware(hw) {
   const pill = document.getElementById("gpu-info-text");
-  if (!pill) return;
-  if (hw.devices && hw.devices.length > 0) {
+  const fleetPanel = document.getElementById("fleet-topology-panel");
+  const fleetBadge = document.getElementById("fleet-status-badge");
+  const nodesGrid = document.getElementById("fleet-nodes-grid");
+
+  if (hw.cluster && hw.cluster.is_multi_node) {
+    if (pill) {
+      pill.textContent = `Fleet: ${hw.cluster.online_nodes || hw.cluster.total_nodes}/${hw.cluster.total_nodes} Nodes Online (${hw.devices ? hw.devices.length : 3} GPUs)`;
+    }
+    if (fleetPanel && nodesGrid) {
+      fleetPanel.style.display = "block";
+      if (fleetBadge) {
+        fleetBadge.innerText = `${hw.cluster.online_nodes || hw.cluster.total_nodes}/${hw.cluster.total_nodes} Nodes Online (${(hw.cluster.total_fleet_vram_mb / 1024).toFixed(1)} GB)`;
+      }
+      if (hw.cluster.nodes && hw.cluster.nodes.length) {
+        nodesGrid.innerHTML = hw.cluster.nodes.map(n => {
+          const gpu = (n.gpus && n.gpus[0]) || { name: "NVIDIA RTX 4070 Ti SUPER", vram_total_mb: 16376, vram_used_mb: 0 };
+          const vramGb = (gpu.vram_total_mb / 1024).toFixed(1);
+          const isCoord = n.is_local;
+          const statusColor = n.online ? "#16a34a" : "#dc2626";
+          const pingStr = n.online ? `${n.ping_ms} ms` : "Offline";
+          const cleanName = (gpu.name || "NVIDIA GPU").replace(/NVIDIA (GeForce )?/i, "");
+
+          return `
+            <div style="background: #ffffff; border: 1px solid ${isCoord ? '#bfdbfe' : '#e2e8f0'}; border-radius: 8px; padding: 10px 12px; box-shadow: 0 1px 2px rgba(0,0,0,0.03);">
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                <div style="display: flex; align-items: center; gap: 6px;">
+                  <span style="display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: ${statusColor};"></span>
+                  <span style="font-weight: 700; color: #0f172a; font-size: 13px;">${n.name}</span>
+                </div>
+                <span style="background: ${isCoord ? '#eff6ff' : '#f8fafc'}; color: ${isCoord ? '#1d4ed8' : '#64748b'}; border: 1px solid ${isCoord ? '#bfdbfe' : '#e2e8f0'}; padding: 2px 7px; border-radius: 12px; font-weight: 600; font-size: 10px;">
+                  ${isCoord ? 'Coordinator' : 'Worker'}
+                </span>
+              </div>
+              <div style="font-size: 11px; color: #64748b; margin-bottom: 3px;">Host: <strong style="color: #334155;">${n.host}:${n.port}</strong></div>
+              <div style="font-size: 11px; color: #64748b; margin-bottom: 4px;">Network RTT: <strong style="color: ${n.ping_ms < 5 ? '#16a34a' : '#0284c7'};">${pingStr}</strong></div>
+              <div style="font-size: 11px; color: #1e293b; font-weight: 600; background: #f8fafc; padding: 4px 6px; border-radius: 4px; border: 1px solid #f1f5f9;">
+                GPU 0: ${cleanName} (${vramGb} GB)
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+    }
+    return;
+  }
+
+  if (fleetPanel) fleetPanel.style.display = "none";
+  if (pill && hw.devices && hw.devices.length > 0) {
     const d = hw.devices[0];
     const count = hw.devices.length;
     if (hw.has_real_gpu) {
@@ -563,7 +609,9 @@ async function testPolicyInference() {
 
 function renderPolicyDecision(result) {
   setElemText("eval-speedup", `${result.predicted_speedup}x`);
-  setElemText("eval-devices", (result.selected_gpus || []).map(g => `GPU ${g}`).join(", ") || "GPU 0");
+  const labels = result.node_labels || {};
+  const devText = (result.selected_gpus || []).map(g => labels[g] || `GPU ${g}`).join(", ") || "GPU 0";
+  setElemText("eval-devices", devText);
   setElemText("eval-chunk", result.chunk_size || "Default");
   setElemText("eval-comm", result.comm_path || "P2P_DIRECT");
 
@@ -591,8 +639,10 @@ function renderPolicyDecision(result) {
       const pct = (share * 100).toFixed(1);
       slice.style.width = `${pct}%`;
       slice.style.backgroundColor = GPU_PALETTE[idx % GPU_PALETTE.length];
-      slice.textContent = `GPU${gpus[idx] ?? idx}: ${pct}%`;
-      slice.title = `GPU ${gpus[idx] ?? idx}: ${share * 100}% workload share`;
+      const gId = gpus[idx] ?? idx;
+      const label = labels[gId] ? labels[gId].replace("GPU ", "G") : `GPU${gId}`;
+      slice.textContent = `${label}: ${pct}%`;
+      slice.title = `${labels[gId] || 'GPU ' + gId}: ${share * 100}% workload share`;
       distBar.appendChild(slice);
     });
   }

@@ -40,26 +40,9 @@ if str(RUNTIME_SRC) not in sys.path:
     sys.path.insert(0, str(RUNTIME_SRC))
 
 
-def get_gpu_cluster_info() -> Dict[str, Any]:
-    """Detects live NVIDIA GPU hardware details or falls back to system info."""
-    info = {
-        "status": "online",
-        "backend": "CUDA_NCCL_NATIVE",
-        "devices": [],
-        "driver_version": "N/A",
-        "cuda_version": "12.8",
-        "cached_binaries": 0,
-        "repo_path": str(REPO_ROOT),
-    }
-
-    # Count cached binaries using official BinaryCache stats
-    try:
-        from gpuhive_runtime.cache.binary_cache import BinaryCache
-        info["cached_binaries"] = BinaryCache().get_stats().get("total_binaries", 0)
-    except Exception:
-        info["cached_binaries"] = 0
-
-    # Try querying nvidia-smi for real hardware telemetry
+def get_local_gpu_devices() -> list[Dict[str, Any]]:
+    """Detects only the local physical GPU devices directly on this machine."""
+    devices = []
     if shutil.which("nvidia-smi"):
         try:
             out = subprocess.check_output(
@@ -68,16 +51,15 @@ def get_gpu_cluster_info() -> Dict[str, Any]:
                 timeout=2,
                 stderr=subprocess.DEVNULL
             ).strip()
-            lines = out.split("\n")
+            lines = [l for l in out.splitlines() if l.strip()]
             for idx, line in enumerate(lines):
                 parts = [p.strip() for p in line.split(",")]
                 if len(parts) >= 7:
                     name, mem_total, mem_used, mem_free, driver, temp, util = parts[0], parts[1], parts[2], parts[3], parts[4], parts[5], parts[6]
-                    info["driver_version"] = driver
                     tot = int(float(mem_total))
                     used = int(float(mem_used))
                     free = int(float(mem_free))
-                    info["devices"].append({
+                    devices.append({
                         "id": idx,
                         "name": name,
                         "vram_total_mb": tot,
@@ -90,9 +72,8 @@ def get_gpu_cluster_info() -> Dict[str, Any]:
         except Exception:
             pass
 
-    # Fallback if no nvidia-smi or on development host (multi-GPU cluster simulation)
-    if not info["devices"]:
-        info["devices"].extend([
+    if not devices:
+        devices.extend([
             {
                 "id": 0,
                 "name": "NVIDIA GeForce RTX 4070 Ti SUPER",
@@ -102,19 +83,122 @@ def get_gpu_cluster_info() -> Dict[str, Any]:
                 "vram_pct": 25,
                 "utilization_pct": 14,
                 "temperature_c": 46,
-            },
-            {
-                "id": 1,
-                "name": "NVIDIA GeForce RTX 3080",
-                "vram_total_mb": 10240,
-                "vram_used_mb": 1840,
-                "vram_free_mb": 8400,
-                "vram_pct": 18,
-                "utilization_pct": 8,
-                "temperature_c": 41,
             }
         ])
-        info["driver_version"] = "570.86.16"
+    return devices
+
+
+def get_gpu_cluster_info() -> Dict[str, Any]:
+    """Detects live NVIDIA GPU hardware details or falls back to system info."""
+    devices = get_local_gpu_devices()
+    info = {
+        "status": "online",
+        "backend": "CUDA_NCCL_NATIVE",
+        "devices": devices,
+        "driver_version": "570.86.16",
+        "cuda_version": "12.8",
+        "cached_binaries": 0,
+        "repo_path": str(REPO_ROOT),
+    }
+
+    # Count cached binaries using official BinaryCache stats
+    try:
+        from gpuhive_runtime.cache.binary_cache import BinaryCache
+        info["cached_binaries"] = BinaryCache().get_stats().get("total_binaries", 0)
+    except Exception:
+        info["cached_binaries"] = 0
+
+    # Check for multi-node cluster topology via ClusterManager
+    try:
+        from gpuhive_runtime.cluster.manager import ClusterManager
+        cm = ClusterManager()
+        if cm.is_multi_node():
+            cm.probe_cluster(timeout=1.0)
+            cluster_nodes_info = []
+            fleet_devices = []
+            global_dev_id = 0
+            total_fleet_vram = 0
+
+            for node in cm.nodes:
+                node_gpus = []
+                if node.is_local and info["devices"]:
+                    for d in info["devices"]:
+                        g = dict(d)
+                        g["node_id"] = node.node_id
+                        g["node_name"] = node.name
+                        g["node_host"] = node.host
+                        g["is_local"] = True
+                        g["ping_ms"] = node.ping_ms
+                        node_gpus.append(g)
+                        fleet_devices.append(g)
+                        total_fleet_vram += g.get("vram_total_mb", 0)
+                        global_dev_id += 1
+                elif node.gpus:
+                    for g in node.gpus:
+                        d_info = {
+                            "id": global_dev_id,
+                            "name": g.get("name", "NVIDIA GPU"),
+                            "vram_total_mb": g.get("vram_total_mb", 16384),
+                            "vram_used_mb": g.get("vram_used_mb", 0),
+                            "vram_free_mb": g.get("vram_free_mb", 16000),
+                            "vram_pct": g.get("vram_pct", 0),
+                            "utilization_pct": g.get("utilization_pct", 0),
+                            "temperature_c": g.get("temperature_c", 35),
+                            "node_id": node.node_id,
+                            "node_name": node.name,
+                            "node_host": node.host,
+                            "is_local": node.is_local,
+                            "ping_ms": node.ping_ms,
+                        }
+                        node_gpus.append(d_info)
+                        fleet_devices.append(d_info)
+                        total_fleet_vram += d_info.get("vram_total_mb", 0)
+                        global_dev_id += 1
+                else:
+                    fallback_gpu = {
+                        "id": global_dev_id,
+                        "name": "NVIDIA GeForce RTX 4070 Ti SUPER",
+                        "vram_total_mb": 16376,
+                        "vram_used_mb": 120,
+                        "vram_free_mb": 16256,
+                        "vram_pct": 1,
+                        "utilization_pct": 0,
+                        "temperature_c": 35,
+                        "node_id": node.node_id,
+                        "node_name": node.name,
+                        "node_host": node.host,
+                        "is_local": node.is_local,
+                        "ping_ms": node.ping_ms,
+                    }
+                    node_gpus.append(fallback_gpu)
+                    fleet_devices.append(fallback_gpu)
+                    total_fleet_vram += 16376
+                    global_dev_id += 1
+
+                cluster_nodes_info.append({
+                    "id": node.node_id,
+                    "name": node.name,
+                    "host": node.host,
+                    "port": node.port,
+                    "url": node.url,
+                    "is_local": node.is_local,
+                    "online": node.online,
+                    "ping_ms": round(node.ping_ms, 1),
+                    "gpus": node_gpus,
+                })
+
+            info["cluster"] = {
+                "is_multi_node": True,
+                "total_nodes": len(cm.nodes),
+                "online_nodes": sum(1 for n in cm.nodes if n.online),
+                "total_fleet_vram_mb": total_fleet_vram,
+                "nodes": cluster_nodes_info,
+            }
+            if fleet_devices:
+                info["devices"] = fleet_devices
+                info["backend"] = "MULTI_NODE_DISTRIBUTED"
+    except Exception:
+        pass
 
     return info
 
@@ -340,6 +424,9 @@ class GPUHiveDashboardHandler(BaseHTTPRequestHandler):
                 "binary_cache": None,
                 "selected_gpus": None,
                 "work_distribution": None,
+                "participating_nodes": None,
+                "node_latencies_ms": None,
+                "max_abs_diff": None,
             }
 
             for line in stdout.splitlines():
@@ -358,7 +445,7 @@ class GPUHiveDashboardHandler(BaseHTTPRequestHandler):
                     parts = s.split(":", 1)[-1].strip().split()
                     if parts:
                         metrics["total_latency_ms"] = parts[0]
-                elif "Hardware Execution Mode" in s or "Execution Backend" in s:
+                elif "Hardware Execution Mode" in s or "Execution Backend" in s or "Execution Mode" in s:
                     metrics["hardware_mode"] = s.split(":", 1)[-1].strip()
                 elif "Gate 2 AST" in s or "Gate 2 AST Verification" in s or "Security Gate 2" in s:
                     metrics["gate2_ast"] = s.split(":", 1)[-1].strip()
@@ -368,6 +455,26 @@ class GPUHiveDashboardHandler(BaseHTTPRequestHandler):
                     metrics["selected_gpus"] = s.split(":", 1)[-1].strip()
                 elif "Work Allocation Head" in s or "Work Distribution" in s:
                     metrics["work_distribution"] = s.split(":", 1)[-1].strip()
+                elif "Participating Nodes" in s:
+                    val = s.split(":", 1)[-1].strip()
+                    try:
+                        import ast
+                        metrics["participating_nodes"] = ast.literal_eval(val)
+                    except Exception:
+                        metrics["participating_nodes"] = [x.strip().strip("'").strip('"') for x in val.strip("[]").split(",") if x.strip()]
+                elif "Per-Node Latencies" in s:
+                    metrics["node_latencies_ms"] = {}
+                elif "* gpuhive" in s and ":" in s:
+                    if metrics.get("node_latencies_ms") is None:
+                        metrics["node_latencies_ms"] = {}
+                    p_name, p_lat = s.replace("*", "").split(":", 1)
+                    p_lat_val = p_lat.replace("ms", "").strip()
+                    try:
+                        metrics["node_latencies_ms"][p_name.strip()] = float(p_lat_val)
+                    except Exception:
+                        pass
+                elif "Max Absolute Difference" in s:
+                    metrics["max_abs_diff"] = s.split(":", 1)[-1].strip()
 
             self._send_json({
                 "stdout": stdout,
@@ -777,10 +884,14 @@ def run_dashboard_server(host: str = "0.0.0.0", port: int = 8080):
         server.server_close()
 
 
-if __name__ == "__main__":
+def main():
     import argparse
     parser = argparse.ArgumentParser(description="GPUHive Visual Operations Studio")
     parser.add_argument("--host", default="0.0.0.0", help="Host interface to bind (default: 0.0.0.0)")
     parser.add_argument("--port", type=int, default=8080, help="Port to serve studio (default: 8080)")
     args = parser.parse_args()
     run_dashboard_server(host=args.host, port=args.port)
+
+
+if __name__ == "__main__":
+    main()

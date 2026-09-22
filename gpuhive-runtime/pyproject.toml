@@ -21,5 +21,8 @@ dev = [
     "pytest>=7.0.0",
 ]
 
+[project.scripts]
+gpuhive-studio = "gpuhive_runtime.dashboard:main"
+
 [tool.setuptools.packages.find]
 where = ["src"]

@@ -9,9 +9,12 @@ Ties together:
 5. C++ / CUDA Native Execution Engine (libgpuhive_exec.so)
 """
 
+import os
 import sys
 import re
+import time
 import hashlib
+import traceback
 from pathlib import Path
 from typing import Dict, Any, Tuple, Optional
 import numpy as np
@@ -26,16 +29,22 @@ from gpuhive_runtime.bridge.tensor_adapter import TensorAdapter
 from gpuhive_runtime.cache.binary_cache import BinaryCache
 from gpuhive_runtime.codegen.synthesizer import CodeSynthesizer
 from gpuhive_runtime.security.codegate import CodeGateValidator
+from gpuhive_runtime.cluster.manager import ClusterManager
+from gpuhive_runtime.cluster.dispatcher import DistributedDispatcher
 
 
 class GPUHiveOrchestrator:
     """Coordinates scheduling intelligence with execution mechanisms across all 5 workloads."""
+    """Coordinates scheduling intelligence with execution mechanisms across single-machine and multi-node clusters."""
 
-    def __init__(self, lib_path: Optional[Path] = None):
+    def __init__(self, lib_path: Optional[Path] = None, cluster_config: Optional[str | Path] = None):
         self.executor = NativeExecutor(lib_path=lib_path)
         self.cache = BinaryCache()
         self.synthesizer = CodeSynthesizer(cache=self.cache)
         self.dev_count, self.backend_name = self.executor.init_devices()
+        self.cluster = ClusterManager(config_path=cluster_config)
+        self.dispatcher = DistributedDispatcher(self.cluster)
+        self._in_cluster_dispatch = False
 
     def submit(
         self,
@@ -46,8 +55,26 @@ class GPUHiveOrchestrator:
         """
         Transparent task submission entry point for all 5 benchmark classes.
         Supports both NumPy arrays and PyTorch tensors seamlessly.
+        Supports single-machine multi-GPU and distributed multi-node clusters seamlessly.
         """
         prepared_inputs, ctx = TensorAdapter.prepare_inputs(inputs)
+
+        # 0. Check if multi-node distributed execution applies
+        is_worker_slice = bool(decision_override and decision_override.get("execution_mode") == "single_device")
+        if self.cluster.is_multi_node() and not self._in_cluster_dispatch and not is_worker_slice:
+            self.cluster.probe_cluster()
+            online_remote = [n for n in self.cluster.nodes if not n.is_local and n.online]
+            if online_remote:
+                self._in_cluster_dispatch = True
+                try:
+                    # Determine workload decision across cluster
+                    w_lower = workload.lower()
+                    d0 = next(iter(prepared_inputs.values())).shape[0]
+                    dec = decision_override or self._get_rl_decision(w_lower, d0, d0, d0)
+                    res, metrics = self.dispatcher.dispatch_workload(workload, prepared_inputs, dec)
+                    return TensorAdapter.wrap_output(res, ctx), metrics
+                finally:
+                    self._in_cluster_dispatch = False
         workload_lower = workload.lower()
         if workload_lower in ["matmul", "gemm"]:
             res, metrics = self._submit_matmul(prepared_inputs, decision_override)
@@ -60,10 +87,26 @@ class GPUHiveOrchestrator:
         elif workload_lower in ["batched_infer", "inference", "infer", "batched_inference"]:
             res, metrics = self._submit_batched_infer(prepared_inputs, decision_override)
         elif workload_lower == "custom":
+            actual_inputs = dict(prepared_inputs)
+            if "__kernel_code__" in actual_inputs:
+                k_code = bytes(actual_inputs.pop("__kernel_code__")).decode("utf-8")
+            elif "kernel_code" in actual_inputs:
+                k_code = str(actual_inputs.pop("kernel_code"))
+            else:
+                k_code = str(inputs.get("kernel_code", ""))
+
+            user_sub_inputs = actual_inputs.get("inputs")
+            if isinstance(user_sub_inputs, dict):
+                actual_inputs = user_sub_inputs
+
+            first_arr = next(iter(actual_inputs.values())) if actual_inputs else None
+            default_out = (first_arr.shape[0],) if first_arr is not None else (1024,)
+            out_shape = tuple(inputs.get("output_shape", default_out))
+
             return self.submit_custom(
-                kernel_code=inputs.get("kernel_code", ""),
-                inputs=inputs.get("inputs", {}),
-                output_shape=inputs.get("output_shape", (1024,)),
+                kernel_code=k_code,
+                inputs=actual_inputs,
+                output_shape=out_shape,
                 merge=inputs.get("merge", "CONCAT_DIM0"),
                 decision_override=decision_override
             )
@@ -92,6 +135,26 @@ class GPUHiveOrchestrator:
         in_arr = np.ascontiguousarray(in_arr, dtype=np.float32)
         total_elements = in_arr.size
         out_arr = np.zeros(output_shape, dtype=np.float32)
+
+        # 0. Check if multi-node distributed execution applies
+        is_worker_slice = bool(decision_override and decision_override.get("execution_mode") == "single_device")
+        if self.cluster.is_multi_node() and not self._in_cluster_dispatch and not is_worker_slice:
+            self.cluster.probe_cluster()
+            online_remote = [n for n in self.cluster.nodes if not n.is_local and n.online]
+            if online_remote:
+                self._in_cluster_dispatch = True
+                try:
+                    dec = decision_override or self._get_rl_decision("custom", total_elements, 1, 1)
+                    res, metrics = self.dispatcher.dispatch_custom_kernel(
+                        kernel_code=kernel_code,
+                        inputs=prepared_inputs,
+                        output_shape=output_shape,
+                        merge=merge,
+                        decision=dec,
+                    )
+                    return TensorAdapter.wrap_output(res, ctx), metrics
+                finally:
+                    self._in_cluster_dispatch = False
 
         # 1. Decision Plane
         decision = decision_override or self._get_rl_decision("custom", total_elements, 1, 1)
@@ -266,6 +329,7 @@ extern "C" int gpuhive_safe_entry_{safe_hash}(const float* in, float* out, int64
         metrics["binary_cache_hit"] = decision.get("config_hash", "000000")
         metrics["security_gate2_passed"] = True
         metrics["decision"] = decision
+        metrics["t_decision_ms"] = float(decision.get("decision_latency_ms", 0.0))
         if "wall_time_ms" in metrics and "t_total_ms" not in metrics:
             metrics["t_total_ms"] = metrics["wall_time_ms"]
         elif "t_total_ms" in metrics and "wall_time_ms" not in metrics:
@@ -360,8 +424,10 @@ extern "C" int gpuhive_safe_entry_{safe_hash}(const float* in, float* out, int64
         """
         try:
             from gpuhive.core import TaskSpec, KernelClass, SystemState
+            from gpuhive.security import SecurityValidator, MaskBuilder
+            from gpuhive.agent import RLPolicy, bundled_policy
+            from gpuhive.baselines import HeuristicPolicy
             from gpuhive.costmodel import CostModel
-            from gpuhive.security import Validator
 
             kclass_map = {
                 "matmul": KernelClass.MATMUL,
@@ -372,49 +438,95 @@ extern "C" int gpuhive_safe_entry_{safe_hash}(const float* in, float* out, int64
             }
             kc = kclass_map.get(kernel_name, KernelClass.MATMUL)
 
+            if kc == KernelClass.MATMUL:
+                task_dims = {"M": dim0, "N": dim1, "K": dim2}
+            elif kc == KernelClass.CONV2D:
+                task_dims = {"N": dim0, "C": 64, "H": dim1, "W": dim2, "K": 64, "R": 3, "S": 3}
+            elif kc == KernelClass.STENCIL:
+                task_dims = {"H": dim0, "W": dim1}
+            elif kc == KernelClass.REDUCE:
+                task_dims = {"N": dim0}
+            elif kc == KernelClass.BATCHED_INFER:
+                task_dims = {"B": dim0, "layers": 12, "hidden": dim1}
+            else:
+                task_dims = {"N": dim0}
+
             spec = TaskSpec(
-                task_id=f"{kernel_name}_{dim0}x{dim1}x{dim2}",
-                kernel_class=kc,
-                data_volume_mb=(dim0 * dim1 * 4) / (1024 * 1024),
-                workload_units=float(dim0),
-                working_set_mb=(dim0 * dim1 * 4) / (1024 * 1024),
-                transfer_in_mb=(dim0 * dim1 * 4) / (1024 * 1024),
-                transfer_out_mb=(dim0 * dim2 * 4) / (1024 * 1024),
-                flop_estimate=2.0 * dim0 * dim1 * dim2,
-                is_divisible=True,
-                arithmetic_intensity=float(2.0 * dim0 * dim1 * dim2) / (((dim0 * dim1 + dim1 * dim2) * 4) or 1.0)
+                kind=kc,
+                dims=task_dims,
+                dtype="fp32",
+                divisible_dim=0,
+                merge="concat",
             )
 
-            state = SystemState.detect_live(max_devices=self.dev_count)
+            if self.cluster.is_multi_node():
+                snap = self.cluster.build_system_snapshot()
+            else:
+                from gpuhive.telemetry import open_monitor
+                snap = open_monitor("auto").snapshot(force=True)
 
-            # 1. Inference with trained RL policy (honors GPUHIVE_POLICY and bundled pretrained weights)
-            try:
-                from gpuhive.agent import RLPolicy, bundled_policy
-                from gpuhive.security.masking import MaskBuilder
+            state = SystemState.build(spec, snap)
+            mask = MaskBuilder().build(state)
+            validator = SecurityValidator()
 
-                b_path = bundled_policy()
-                if b_path is not None:
-                    mask = MaskBuilder().build(state)
+            # 1. Inference with trained RL policy (honors GPUHIVE_POLICY, studio runs, or bundled)
+            b_path = bundled_policy()
+            if b_path is None:
+                for cand in [
+                    Path.cwd() / "artifacts" / "policies" / "policy_studio_latest.npz",
+                    Path.cwd() / "gpuhive-rl" / "artifacts" / "policies" / "policy_studio_latest.npz",
+                    Path.home() / ".cache" / "gpuhive" / "policy_latest.npz",
+                ]:
+                    if cand.is_file():
+                        b_path = cand
+                        break
+
+            if b_path is not None and Path(b_path).is_file():
+                try:
                     rl_pol = RLPolicy(artefact=b_path)
-                    rl_dec = rl_pol.decide(state, mask)
-                    is_valid, _ = Validator.validate(rl_dec, spec, state)
-                    if is_valid:
-                        return rl_dec.to_dict()
-            except Exception:
-                pass
+                    t0 = time.perf_counter()
+                    rl_dec = rl_pol(state, mask)
+                    lat_ms = (time.perf_counter() - t0) * 1000.0
 
-            # 2. Analytical Cost Model fallback
-            cm = CostModel()
-            opt_decision = cm.find_optimal_decision(spec, state)
-            is_valid, _ = Validator.validate(opt_decision, spec, state)
-            if is_valid:
-                return opt_decision.to_dict()
+                    val_res = validator.validate(rl_dec, state)
+                    d = val_res.params.to_dict()
+                    d["decision_latency_ms"] = lat_ms
+                    d["communication_pattern"] = d.get("comm_path")
+                    return d
+                except Exception:
+                    if os.environ.get("GPUHIVE_DEBUG"):
+                        traceback.print_exc()
+
+            # 2. Heuristic baseline fallback
+            try:
+                heur = HeuristicPolicy(cost_model=CostModel())
+                t0 = time.perf_counter()
+                opt_dec = heur(state, mask)
+                lat_ms = (time.perf_counter() - t0) * 1000.0
+
+                val_res = validator.validate(opt_dec, state)
+                d = val_res.params.to_dict()
+                d["decision_latency_ms"] = lat_ms
+                d["communication_pattern"] = d.get("comm_path")
+                return d
+            except Exception:
+                if os.environ.get("GPUHIVE_DEBUG"):
+                    traceback.print_exc()
 
         except Exception:
-            pass
+            if os.environ.get("GPUHIVE_DEBUG"):
+                traceback.print_exc()
 
         # Robust Fallback decision
         num_devs = max(1, self.dev_count)
+        if self.cluster.is_multi_node():
+            online_count = sum(1 for n in self.cluster.nodes if n.online)
+            num_devs = max(1, online_count)
+            comm_mode = "nccl_collective" if num_devs > 1 else "none"
+        else:
+            num_devs = max(1, self.dev_count)
+            comm_mode = "nvlink_p2p" if num_devs > 1 else "none"
+
         share = 1.0 / num_devs
         work_dist = {f"GPU{i}": share for i in range(num_devs)}
         h = hashlib.sha256(f"{kernel_name}_{work_dist}_{num_devs}".encode("utf-8")).hexdigest()
@@ -423,8 +535,11 @@ extern "C" int gpuhive_safe_entry_{safe_hash}(const float* in, float* out, int64
             "work_distribution": work_dist,
             "chunk_size": 256 if num_devs > 1 else 1,
             "execution_mode": "hybrid_chunked" if num_devs > 1 else "single_gpu",
-            "comm_path": "nvlink_p2p" if num_devs > 1 else "none",
+            "comm_path": comm_mode,
+            "communication_pattern": comm_mode,
             "policy_version": "v1.0",
-            "fallback_used": False,
-            "config_hash": h
+            "fallback_used": True,
+            "source": "fallback",
+            "config_hash": h,
+            "decision_latency_ms": 0.05
         }

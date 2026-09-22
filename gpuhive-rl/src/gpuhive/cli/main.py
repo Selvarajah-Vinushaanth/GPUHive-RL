@@ -172,9 +172,45 @@ def cmd_calibrate(args) -> int:
 # ---------------------------------------------------------------- train
 
 def cmd_studio(args) -> int:
-    """Launch the interactive RL training studio."""
+    """Launch the interactive RL training studio or runtime studio."""
+    host = getattr(args, "host", "0.0.0.0")
+    if getattr(args, "runtime", False) or getattr(args, "inference", False):
+        from gpuhive_runtime.dashboard import run_dashboard_server
+        port = getattr(args, "port", None) or 8080
+        run_dashboard_server(host=host, port=port)
+        return 0
     from gpuhive.webui.training_dashboard import run_training_dashboard_server
-    run_training_dashboard_server(host=getattr(args, "host", "0.0.0.0"), port=getattr(args, "port", 8081))
+    port = getattr(args, "port", None) or 8081
+    run_training_dashboard_server(host=host, port=port)
+    return 0
+
+
+def cmd_worker(args) -> int:
+    """Launch the GPUHive distributed worker daemon."""
+    from gpuhive_runtime.cluster.worker import run_worker_daemon
+    run_worker_daemon(host=getattr(args, "host", "0.0.0.0"), port=getattr(args, "port", 8765))
+    return 0
+
+
+def cmd_cluster(args) -> int:
+    """Query and display multi-node GPU cluster status."""
+    from gpuhive_runtime.cluster.manager import ClusterManager
+    cm = ClusterManager(config_path=getattr(args, "config", None))
+    nodes = cm.probe_cluster()
+    _echo("==================================================================")
+    _echo("                GPUHive Multi-Node Fleet Status                   ")
+    _echo("==================================================================")
+    _echo(f"{'Node':<10} {'Host Address':<22} {'Status':<10} {'Ping':<10} {'GPUs'}")
+    _echo("-" * 66)
+    total_gpus = 0
+    for n in nodes:
+        status_str = "ONLINE" if n.online else "OFFLINE"
+        ping_str = f"{n.ping_ms:.1f} ms" if n.online else "N/A"
+        gpu_summary = ", ".join(f"{g.get('name', 'GPU')} ({g.get('vram_total_mb', 0)}MB)" for g in n.gpus) if n.gpus else ("Local Host" if n.is_local else "None detected")
+        _echo(f"{n.name:<10} {n.host + ':' + str(n.port):<22} {status_str:<10} {ping_str:<10} {gpu_summary}")
+        total_gpus += len(n.gpus)
+    _echo("=" * 66)
+    _echo(f"[+] Total Active Cluster Nodes: {sum(1 for n in nodes if n.online)}/{len(nodes)} | Total Fleet GPUs: {total_gpus}")
     return 0
 
 
@@ -846,10 +882,23 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_policy)
 
     # studio
-    p = sub.add_parser("studio", help="launch the interactive RL training studio")
+    p = sub.add_parser("studio", help="launch interactive visual studios (RL training :8081 or runtime :8080)")
+    p.add_argument("--runtime", "--inference", dest="runtime", action="store_true", help="launch runtime & inference visual studio (:8080)")
     p.add_argument("--host", default="0.0.0.0", help="host interface to bind (default: 0.0.0.0)")
-    p.add_argument("--port", type=int, default=8081, help="port to serve studio (default: 8081)")
+    p.add_argument("--port", type=int, default=None, help="port to serve studio (default: 8081 for training, 8080 for runtime)")
     p.set_defaults(func=cmd_studio)
+
+    # worker
+    p = sub.add_parser("worker", help="launch the GPUHive distributed worker daemon")
+    p.add_argument("--host", default="0.0.0.0", help="host interface to bind (default: 0.0.0.0)")
+    p.add_argument("--port", type=int, default=8765, help="port to serve worker (default: 8765)")
+    p.set_defaults(func=cmd_worker)
+
+    # cluster
+    p = sub.add_parser("cluster", help="inspect multi-node cluster topology and node health")
+    p.add_argument("subcommand", nargs="?", default="status", choices=["status"], help="cluster command (default: status)")
+    p.add_argument("--config", default=None, help="path to cluster.yaml configuration file")
+    p.set_defaults(func=cmd_cluster)
 
     return parser
 

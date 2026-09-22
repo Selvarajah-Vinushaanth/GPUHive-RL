@@ -42,9 +42,14 @@ def main():
     print(f"    - First 5 Elements Computed: {result[:5]}")
     print(f"    - Pure Kernel Compute Time: {metrics['t_exec_ms']:.2f} ms")
     print(f"    - Total End-to-End Time   : {metrics['t_total_ms']:.2f} ms")
-    print(f"    - Hardware Execution Mode : {metrics['hardware_mode']}")
-    print(f"    - Gate 2 AST Security     : {'PASSED' if metrics['security_gate2_passed'] else 'FAILED'}")
-    print(f"    - JIT Cached Binary       : {metrics['cached_binary']}")
+    print(f"    - Hardware Execution Mode : {metrics.get('hardware_mode')}")
+    if "participating_nodes" in metrics:
+        print(f"    - Participating Nodes     : {metrics.get('participating_nodes')}")
+        print(f"    - Node Compute Latencies  : {metrics.get('node_latencies_ms')}")
+    if "decision" in metrics:
+        print(f"    - RL Work Distribution    : {metrics['decision'].get('work_distribution')}")
+    print(f"    - Gate 2 AST Security     : {'PASSED' if metrics.get('security_gate2_passed') else 'FAILED'}")
+    print(f"    - JIT Cached Binary       : {metrics.get('cached_binary')}")
 
 if __name__ == "__main__":
     main()
