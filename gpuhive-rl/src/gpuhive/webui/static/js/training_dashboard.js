@@ -86,13 +86,16 @@ function renderHardware(hw) {
   const nodesGrid = document.getElementById("fleet-nodes-grid");
 
   if (hw.cluster && hw.cluster.is_multi_node) {
+    const onlineCount = hw.cluster.online_nodes !== undefined ? hw.cluster.online_nodes : hw.cluster.total_nodes;
+    const numGpus = hw.devices ? hw.devices.length : 0;
     if (pill) {
-      pill.textContent = `Fleet: ${hw.cluster.online_nodes || hw.cluster.total_nodes}/${hw.cluster.total_nodes} Nodes Online (${hw.devices ? hw.devices.length : 3} GPUs)`;
+      pill.textContent = `Fleet: ${onlineCount}/${hw.cluster.total_nodes} Nodes Online (${numGpus} GPU${numGpus === 1 ? '' : 's'})`;
     }
     if (fleetPanel && nodesGrid) {
       fleetPanel.style.display = "block";
       if (fleetBadge) {
-        fleetBadge.innerText = `${hw.cluster.online_nodes || hw.cluster.total_nodes}/${hw.cluster.total_nodes} Nodes Online (${(hw.cluster.total_fleet_vram_mb / 1024).toFixed(1)} GB)`;
+        const vramGb = hw.cluster.total_fleet_vram_mb ? (hw.cluster.total_fleet_vram_mb / 1024).toFixed(1) : "0.0";
+        fleetBadge.innerText = `${onlineCount}/${hw.cluster.total_nodes} Nodes Online (${vramGb} GB)`;
       }
       if (hw.cluster.nodes && hw.cluster.nodes.length) {
         nodesGrid.innerHTML = hw.cluster.nodes.map(n => {

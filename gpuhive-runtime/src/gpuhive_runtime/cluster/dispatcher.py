@@ -26,11 +26,12 @@ class DistributedDispatcher:
         self,
         workload: str,
         inputs: Dict[str, np.ndarray],
-        decision: Dict[str, Any]
+        decision: Optional[Dict[str, Any]] = None
     ) -> Tuple[np.ndarray, Dict[str, Any]]:
         """
         Main entry point for multi-node task partitioning, streaming, and output merging.
         """
+        decision = dict(decision) if decision else {}
         online_nodes = [n for n in self.cluster.nodes if n.online]
         if not online_nodes:
             # Fallback to local
@@ -46,19 +47,47 @@ class DistributedDispatcher:
             split_axis = 0
             merge_op = "concat"
         elif workload_lower in ["conv2d", "convolution"]:
-            primary_key = "input" if "input" in inputs else "in"
+            for k in ["input", "in", "X", "x", "features"]:
+                if k in inputs:
+                    primary_key = k
+                    break
+            else:
+                primary_key = next(iter(inputs.keys()))
             split_axis = 0
             merge_op = "concat"
         elif workload_lower in ["stencil", "stencil2d"]:
-            primary_key = "input" if "input" in inputs else "in"
+            for k in ["input", "grid", "in"]:
+                if k in inputs:
+                    primary_key = k
+                    break
+            else:
+                primary_key = next(iter(inputs.keys()))
             split_axis = 0
             merge_op = "concat"
         elif workload_lower in ["reduce", "reduction"]:
-            primary_key = "input" if "input" in inputs else "in"
+            for k in ["input", "in", "array", "data", "x"]:
+                if k in inputs:
+                    primary_key = k
+                    break
+            else:
+                primary_key = next(iter(inputs.keys()))
             split_axis = 0
-            merge_op = "sum"
+            op_val = inputs.get("op", "sum")
+            op_str = str(op_val.item()) if hasattr(op_val, "item") else str(op_val)
+            op_clean = op_str.lower()
+            if op_clean in ["max"]:
+                merge_op = "max"
+            elif op_clean in ["min"]:
+                merge_op = "min"
+            else:
+                merge_op = "sum"
         elif workload_lower in ["batched_infer", "inference", "infer", "batched_inference"]:
-            primary_key = "input" if "input" in inputs else "x"
+            for k in ["input", "in", "x", "batch"]:
+                if k in inputs:
+                    primary_key = k
+                    break
+            else:
+                primary_key = next(iter(inputs.keys()))
             split_axis = 0
             merge_op = "concat"
         else:
@@ -110,17 +139,21 @@ class DistributedDispatcher:
                 empty_shape[split_axis] = 0
                 return idx, np.zeros(empty_shape, dtype=primary_arr.dtype), {}
 
-            # Build node-specific input slice
-            node_inputs: Dict[str, np.ndarray] = {}
+            # Build node-specific input slice, keeping parameters separate from tensors
+            node_tensors: Dict[str, np.ndarray] = {}
+            node_params: Dict[str, Any] = {}
             for k, v in inputs.items():
                 if k == primary_key:
                     # Slice along split_axis
                     idx_tuple = [slice(None)] * v.ndim
                     idx_tuple[split_axis] = slice(start_row, end_row)
-                    node_inputs[k] = v[tuple(idx_tuple)]
+                    node_tensors[k] = v[tuple(idx_tuple)]
+                elif isinstance(v, np.ndarray):
+                    node_tensors[k] = v
+                elif hasattr(v, "detach") and hasattr(v, "numpy"):
+                    node_tensors[k] = v.detach().cpu().numpy()
                 else:
-                    # Replicate invariant inputs (e.g. weights B)
-                    node_inputs[k] = v
+                    node_params[k] = v
 
             node_t0 = time.perf_counter()
             # For each physical node, its assigned slice should be computed entirely on its local GPU(s)
@@ -134,14 +167,18 @@ class DistributedDispatcher:
             if node.is_local:
                 # Direct local execution via orchestrator
                 from gpuhive_runtime.api.submit import get_default_orchestrator
-                res, metrics = get_default_orchestrator().submit(workload, node_inputs, decision_override=node_decision)
+                local_inputs = dict(node_tensors)
+                local_inputs.update(node_params)
+                res, metrics = get_default_orchestrator().submit(workload, local_inputs, decision_override=node_decision)
                 node_latencies[node.name] = (time.perf_counter() - node_t0) * 1000.0
                 return idx, res, metrics
             else:
-                # Remote network RPC execution
+                # Remote network RPC execution: pass parameters in metadata, tensors in binary
+                rpc_meta = {"workload": workload, "decision": node_decision}
+                rpc_meta.update(node_params)
                 payload = TensorProtocol.serialize_tensors(
-                    node_inputs,
-                    {"workload": workload, "decision": node_decision}
+                    node_tensors,
+                    rpc_meta
                 )
                 req = urllib.request.Request(
                     f"{node.url}/api/execute",
@@ -182,14 +219,22 @@ class DistributedDispatcher:
 
         # 5. Merge results
         if merge_op == "concat":
-            valid_results = [r for r in results if r is not None and r.size > 0]
+            valid_results = [r for r in results if r is not None and getattr(r, "size", 1) > 0]
             final_output = np.concatenate(valid_results, axis=split_axis)
-        elif merge_op == "sum":
-            final_output = sum(results)
+        elif merge_op in ["sum", "add"]:
+            scalars = [float(r.item()) if hasattr(r, "item") and getattr(r, "size", 1) == 1 else float(r) for r in results if r is not None]
+            final_output = float(sum(scalars))
+        elif merge_op == "max":
+            scalars = [float(r.item()) if hasattr(r, "item") and getattr(r, "size", 1) == 1 else float(r) for r in results if r is not None]
+            final_output = float(max(scalars))
+        elif merge_op == "min":
+            scalars = [float(r.item()) if hasattr(r, "item") and getattr(r, "size", 1) == 1 else float(r) for r in results if r is not None]
+            final_output = float(min(scalars))
         else:
             final_output = results[0]
 
-        print(f"[+] Multi-Node Dispatcher: Gathered and merged results into {final_output.shape} array via {merge_op.upper()}.\n")
+        shape_desc = str(final_output.shape) if hasattr(final_output, "shape") else f"scalar={final_output:.4f}"
+        print(f"[+] Multi-Node Dispatcher: Gathered and merged results ({shape_desc}) via {merge_op.upper()}.\n")
 
         t_total_ms = (time.perf_counter() - t_dispatch_start) * 1000.0
         avg_exec = float(np.mean(list(node_latencies.values()))) if node_latencies else t_total_ms

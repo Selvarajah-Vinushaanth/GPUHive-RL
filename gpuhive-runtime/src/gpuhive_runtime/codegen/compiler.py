@@ -36,8 +36,11 @@ class JITCompiler:
         if not is_valid:
             raise CodeGateSecurityError(f"Security Gate 2 rejected synthesized code: {violations}")
 
-        src_path = self.build_dir / f"{module_name}.cpp"
+        import uuid
+        tmp_id = uuid.uuid4().hex[:8]
+        src_path = self.build_dir / f"{module_name}_{tmp_id}.cpp"
         so_path = self.build_dir / f"{module_name}.so"
+        tmp_so_path = self.build_dir / f"{module_name}_{tmp_id}.tmp.so"
 
         src_path.write_text(source_code)
 
@@ -62,12 +65,12 @@ class JITCompiler:
         if has_nvcc and requires_nvcc:
             cmd = [
                 str(nvcc_bin), "-O3", "--shared", "-Xcompiler", "-fPIC",
-                "-std=c++17", "-x", "cu", str(src_path), "-o", str(so_path)
+                "-std=c++17", "-x", "cu", str(src_path), "-o", str(tmp_so_path)
             ]
         else:
             cmd = [
                 "g++", "-O3", "-shared", "-fPIC",
-                "-std=c++17", "-pthread", str(src_path), "-o", str(so_path)
+                "-std=c++17", "-pthread", str(src_path), "-o", str(tmp_so_path)
             ]
 
         try:
@@ -77,12 +80,22 @@ class JITCompiler:
             fallback_cmd = [
                 "g++", "-O3", "-shared", "-fPIC", "-std=c++17",
                 "-D__host__=", "-D__device__=",
-                str(src_path), "-o", str(so_path)
+                str(src_path), "-o", str(tmp_so_path)
             ]
             try:
                 res2 = subprocess.run(fallback_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=True)
             except subprocess.CalledProcessError as e2:
+                if tmp_so_path.exists():
+                    tmp_so_path.unlink(missing_ok=True)
+                src_path.unlink(missing_ok=True)
                 raise JITCompileError(f"Compilation failed:\n{e.stderr}\nFallback failed:\n{e2.stderr}")
+
+        # Atomic rename to prevent race conditions during concurrent loads
+        os.replace(tmp_so_path, so_path)
+        try:
+            src_path.unlink(missing_ok=True)
+        except Exception:
+            pass
 
         # Step 3: Compute SHA-256 seal of binary
         digest = CodeGateValidator.verify_binary_integrity(so_path)

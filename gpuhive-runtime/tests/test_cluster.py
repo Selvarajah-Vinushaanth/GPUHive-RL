@@ -101,6 +101,40 @@ def test_multi_node_dispatcher_execution():
         assert "local_node" in metrics["node_latencies_ms"]
         assert "remote_node" in metrics["node_latencies_ms"]
 
+        # 2. Conv2d Distributed Execution
+        batch, in_h, in_w, in_c = 4, 16, 16, 3
+        k_h, k_w, out_c = 3, 3, 4
+        x = np.random.randn(batch, in_h, in_w, in_c).astype(np.float32)
+        f = np.random.randn(k_h, k_w, in_c, out_c).astype(np.float32)
+        out_conv, m_conv = dispatcher.dispatch_workload("conv2d", {"input": x, "filter": f}, decision)
+        assert out_conv.shape == (batch, in_h - k_h + 1, in_w - k_w + 1, out_c)
+        assert m_conv["node_count"] == 2
+
+        # 3. Stencil Distributed Execution
+        grid = np.random.randn(32, 32).astype(np.float32)
+        out_st, m_st = dispatcher.dispatch_workload("stencil", {"input": grid, "iterations": 1}, decision)
+        assert out_st.shape == (32, 32)
+        assert m_st["node_count"] == 2
+
+        # 4. Reduce Distributed Execution (SUM and MAX)
+        arr = np.array([1.0, 2.0, 3.0, 4.0, 5.0, 10.0], dtype=np.float32)
+        out_sum, m_sum = dispatcher.dispatch_workload("reduce", {"input": arr, "op": "sum"}, decision)
+        assert abs(out_sum - 25.0) < 1e-4
+        assert m_sum["node_count"] == 2
+
+        out_max, m_max = dispatcher.dispatch_workload("reduce", {"input": arr, "op": "max"}, decision)
+        assert abs(out_max - 10.0) < 1e-4
+        assert m_max["node_count"] == 2
+
+        # 5. Batched Infer Distributed Execution
+        x_inf = np.random.randn(16, 32).astype(np.float32)
+        w_inf = np.random.randn(32, 8).astype(np.float32)
+        b_inf = np.zeros(8, dtype=np.float32)
+        out_inf, m_inf = dispatcher.dispatch_workload("batched_infer", {"input": x_inf, "weights": w_inf, "bias": b_inf}, decision)
+        assert out_inf.shape == (16, 8)
+        assert np.all(out_inf >= 0.0)
+        assert m_inf["node_count"] == 2
+
     finally:
         server.shutdown()
         server.server_close()

@@ -172,12 +172,13 @@ class GPUHiveOrchestrator:
 
         # 3. Check Cache
         safe_hash = config_hash[:16]
+        match = re.search(r'extern\s+"C"\s+(?:int|void)\s+(\w+)', kernel_code)
+        user_func_name = match.group(1) if match else "my_custom_kernel"
+
         cached_so = self.cache.get(config_hash)
         if cached_so is None:
             # Check if this is a raw CUDA kernel launch without host memory management
             needs_cuda_h2d_wrap = ("<<<" in kernel_code) and ("cudaMalloc" not in kernel_code)
-            match = re.search(r'extern\s+"C"\s+(?:int|void)\s+(\w+)', kernel_code)
-            user_func_name = match.group(1) if match else "my_custom_kernel"
 
             wrapper_code = f"""
 #if defined(__has_include)
@@ -380,6 +381,7 @@ extern "C" int gpuhive_safe_entry_{safe_hash}(const float* in, float* out, int64
     ) -> Tuple[np.ndarray, Dict[str, Any]]:
         grid = inputs.get("input", inputs.get("grid"))
         iterations = inputs.get("iterations", inputs.get("steps", 1))
+        iterations = int(iterations.item()) if hasattr(iterations, "item") else int(iterations)
         dim_y, dim_x = grid.shape
 
         decision = decision_override or self._get_rl_decision("stencil", dim_y, dim_x, 1)
@@ -394,8 +396,9 @@ extern "C" int gpuhive_safe_entry_{safe_hash}(const float* in, float* out, int64
         inputs: Dict[str, Any],
         decision_override: Optional[Dict[str, Any]] = None
     ) -> Tuple[float, Dict[str, Any]]:
-        arr = inputs.get("input", inputs.get("array", inputs.get("data")))
+        arr = inputs.get("input", inputs.get("array", inputs.get("data", inputs.get("x"))))
         op = inputs.get("op", "sum")
+        op = str(op.item()) if hasattr(op, "item") else str(op)
         total_elements = arr.size
 
         decision = decision_override or self._get_rl_decision("reduce", total_elements, 1, 1)

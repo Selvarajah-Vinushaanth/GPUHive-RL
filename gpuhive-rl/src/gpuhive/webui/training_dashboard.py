@@ -93,51 +93,64 @@ def get_system_hardware_info() -> Dict[str, Any]:
 
             for node in cm.nodes:
                 node_gpus = []
-                if node.is_local and info["devices"]:
-                    for d in info["devices"]:
-                        g = dict(d)
-                        g["node_name"] = node.name
-                        g["node_host"] = node.host
-                        g["is_local"] = True
-                        node_gpus.append(g)
-                        fleet_devices.append(g)
-                        total_vram += g.get("vram_total_mb", 0)
-                        global_id += 1
-                elif node.gpus:
-                    for g in node.gpus:
-                        d_info = {
-                            "id": global_id,
-                            "name": g.get("name", "NVIDIA GPU"),
-                            "vram_total_mb": g.get("vram_total_mb", 16384),
-                            "vram_used_mb": g.get("vram_used_mb", 0),
-                            "vram_free_mb": g.get("vram_free_mb", 16000),
-                            "temp_c": g.get("temperature_c", 35),
-                            "util_pct": g.get("utilization_pct", 0),
+                if node.online:
+                    if node.is_local and info["devices"]:
+                        for d in info["devices"]:
+                            g = dict(d)
+                            g["node_name"] = node.name
+                            g["node_host"] = node.host
+                            g["is_local"] = True
+                            node_gpus.append(g)
+                            fleet_devices.append(g)
+                            total_vram += g.get("vram_total_mb", 0)
+                            global_id += 1
+                    elif node.gpus:
+                        for g in node.gpus:
+                            d_info = {
+                                "id": global_id,
+                                "name": g.get("name", "NVIDIA GPU"),
+                                "vram_total_mb": g.get("vram_total_mb", 16384),
+                                "vram_used_mb": g.get("vram_used_mb", 0),
+                                "vram_free_mb": g.get("vram_free_mb", 16000),
+                                "temp_c": g.get("temperature_c", 35),
+                                "util_pct": g.get("utilization_pct", 0),
+                                "node_name": node.name,
+                                "node_host": node.host,
+                                "is_local": node.is_local,
+                            }
+                            node_gpus.append(d_info)
+                            fleet_devices.append(d_info)
+                            total_vram += d_info.get("vram_total_mb", 0)
+                            global_id += 1
+                else:
+                    # Offline node: provide metadata for UI cards but do not count as active fleet GPU
+                    if node.gpus:
+                        for g in node.gpus:
+                            node_gpus.append({
+                                "id": -1,
+                                "name": g.get("name", "NVIDIA GPU"),
+                                "vram_total_mb": g.get("vram_total_mb", 16384),
+                                "vram_used_mb": 0,
+                                "vram_free_mb": g.get("vram_free_mb", 16000),
+                                "temp_c": 0,
+                                "util_pct": 0,
+                                "node_name": node.name,
+                                "node_host": node.host,
+                                "is_local": node.is_local,
+                            })
+                    else:
+                        node_gpus.append({
+                            "id": -1,
+                            "name": "NVIDIA GeForce RTX 4070 Ti SUPER",
+                            "vram_total_mb": 16376,
+                            "vram_used_mb": 0,
+                            "vram_free_mb": 16376,
+                            "temp_c": 0,
+                            "util_pct": 0,
                             "node_name": node.name,
                             "node_host": node.host,
                             "is_local": node.is_local,
-                        }
-                        node_gpus.append(d_info)
-                        fleet_devices.append(d_info)
-                        total_vram += d_info.get("vram_total_mb", 0)
-                        global_id += 1
-                else:
-                    d_info = {
-                        "id": global_id,
-                        "name": "NVIDIA GeForce RTX 4070 Ti SUPER",
-                        "vram_total_mb": 16376,
-                        "vram_used_mb": 120,
-                        "vram_free_mb": 16256,
-                        "temp_c": 35,
-                        "util_pct": 0,
-                        "node_name": node.name,
-                        "node_host": node.host,
-                        "is_local": node.is_local,
-                    }
-                    node_gpus.append(d_info)
-                    fleet_devices.append(d_info)
-                    total_vram += 16376
-                    global_id += 1
+                        })
 
                 cluster_nodes.append({
                     "id": node.node_id,
@@ -618,17 +631,31 @@ class TrainingManager:
         # Check for multi-node cluster topology
         default_machine = "auto"
         node_labels = {}
+        custom_monitor = None
+        backend_choice = "auto"
+
         try:
             from gpuhive_runtime.cluster.manager import ClusterManager
+            from gpuhive.telemetry import GPUMonitor
+
             cm = ClusterManager()
             if cm.is_multi_node():
-                default_machine = "cluster-fleet-3node"
-                g_idx = 0
-                for n in cm.nodes:
-                    gpu_list = n.gpus if n.gpus else [{}]
-                    for _ in gpu_list:
-                        node_labels[g_idx] = f"GPU {g_idx} ({n.name})"
-                        g_idx += 1
+                snap = cm.build_system_snapshot()
+                node_map = {n.node_id: n.name for n in cm.nodes}
+                for dev in snap.devices:
+                    n_name = node_map.get(dev.node_id, f"gpuhive{dev.node_id + 1}")
+                    node_labels[dev.index] = f"GPU {dev.index} ({n_name})"
+
+                class ClusterSnapshotMonitor(GPUMonitor):
+                    def __init__(self, snapshot):
+                        super().__init__(cache_ms=0.0)
+                        self._snapshot = snapshot
+
+                    def _read(self):
+                        return self._snapshot
+
+                custom_monitor = ClusterSnapshotMonitor(snap)
+                backend_choice = "simulated"
         except Exception:
             pass
 
@@ -637,8 +664,17 @@ class TrainingManager:
         policy_path = str(discovered) if (discovered and discovered.is_file()) else (
             str(self.latest_artefact_path) if (self.latest_artefact_path and self.latest_artefact_path.exists()) else None
         )
-        backend_choice = "simulated" if default_machine != "auto" else "auto"
-        agent = Agent(policy=policy_path, config=AgentConfig(machine=default_machine, backend=backend_choice))
+
+        if custom_monitor is not None:
+            agent = Agent(policy=policy_path, config=AgentConfig(machine="auto", backend=backend_choice), monitor=custom_monitor)
+        else:
+            backend_choice = "simulated" if default_machine != "auto" else "auto"
+            agent = Agent(policy=policy_path, config=AgentConfig(machine=default_machine, backend=backend_choice))
+            if not node_labels:
+                snap = agent.monitor.snapshot()
+                for dev in snap.devices:
+                    node_labels[dev.index] = f"GPU {dev.index}"
+
         params = agent.optimize(task)
 
         last_val = getattr(agent, "_last_validation", None)

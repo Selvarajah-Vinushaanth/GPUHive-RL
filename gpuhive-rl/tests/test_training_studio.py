@@ -71,4 +71,66 @@ def test_studio_test_policy_inference(studio_server):
         assert "selected_gpus" in result
         assert "work_distribution" in result
         assert "predicted_speedup" in result
+        # Policy schedules across active online cluster devices (1, 2, or 3 nodes)
+        assert len(result["selected_gpus"]) >= 1
+        assert sum(result["work_distribution"]) == pytest.approx(1.0, abs=1e-3)
+        assert result["predicted_speedup"] >= 1.0
+        if len(result["selected_gpus"]) == 1:
+            assert result["work_distribution"] == [1.0]
+            assert result["predicted_speedup"] == 1.0
+
+
+def test_studio_test_policy_inference_multi_device_dynamic(monkeypatch):
+    """Verifies that connecting 2 nodes splits across 2 GPUs, and 3 nodes across 3 GPUs."""
+    import numpy as np
+    from gpuhive.core import DeviceState, DeviceClass, InterconnectMatrix, SystemSnapshot
+    from gpuhive.webui.training_dashboard import TRAINING_MANAGER
+    from gpuhive_runtime.cluster.manager import ClusterManager
+
+    def _make_snapshot(num_devices: int):
+        devs = [
+            DeviceState(
+                index=i,
+                name="RTX 4070 Ti SUPER",
+                uuid=f"GPU-{i}",
+                device_class=DeviceClass.CONSUMER,
+                node_id=i,
+                local_index=0,
+                sm_count=60,
+                clock_mhz=2610.0,
+                total_mem_bytes=16 * (1024**3),
+                free_mem_bytes=15 * (1024**3),
+                utilisation=0.0,
+                available=True,
+                h2d_gbps=12.0 if i == 0 else 1.0,
+                d2h_gbps=12.0 if i == 0 else 1.0,
+            )
+            for i in range(num_devices)
+        ]
+        bw = np.zeros((num_devices, num_devices), dtype=float)
+        lat = np.full((num_devices, num_devices), 150.0, dtype=float)
+        p2p = np.zeros((num_devices, num_devices), dtype=bool)
+        for i in range(num_devices):
+            bw[i, i] = 0.0
+            lat[i, i] = 0.0
+        interconnect = InterconnectMatrix(device_ids=tuple(range(num_devices)), bandwidth=bw, latency_us=lat, p2p_capable=p2p)
+        return SystemSnapshot(devices=devs, interconnect=interconnect)
+
+    # 1. Simulate 2 nodes online: divides 50% / 50%
+    monkeypatch.setattr(ClusterManager, "build_system_snapshot", lambda self: _make_snapshot(2))
+    res2 = TRAINING_MANAGER.test_policy_inference("matmul", 2048)
+    assert len(res2["selected_gpus"]) == 2
+    assert abs(res2["work_distribution"][0] - 0.5) < 0.05
+    assert abs(res2["work_distribution"][1] - 0.5) < 0.05
+    assert res2["predicted_speedup"] == 1.35
+
+    # 2. Simulate 3 nodes online: divides 33.3% / 33.3% / 33.3%
+    monkeypatch.setattr(ClusterManager, "build_system_snapshot", lambda self: _make_snapshot(3))
+    res3 = TRAINING_MANAGER.test_policy_inference("matmul", 2048)
+    assert len(res3["selected_gpus"]) == 3
+    assert abs(res3["work_distribution"][0] - 0.333) < 0.05
+    assert abs(res3["work_distribution"][1] - 0.333) < 0.05
+    assert abs(res3["work_distribution"][2] - 0.333) < 0.05
+    assert res3["predicted_speedup"] == 1.70
+
 

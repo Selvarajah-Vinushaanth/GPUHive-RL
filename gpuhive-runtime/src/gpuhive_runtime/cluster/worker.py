@@ -85,6 +85,27 @@ class WorkerRequestHandler(BaseHTTPRequestHandler):
             orch = get_default_orchestrator()
             orch._in_cluster_dispatch = True
             t0 = time.perf_counter()
+            for param_k in ["op", "iterations", "kernel_name", "merge"]:
+                if param_k in metadata and param_k not in tensors:
+                    tensors[param_k] = metadata[param_k]
+
+            # Coerce scalar/string parameters to native Python primitives
+            if "op" in tensors:
+                op_val = tensors["op"]
+                if hasattr(op_val, "item"):
+                    tensors["op"] = str(op_val.item())
+                elif isinstance(op_val, np.ndarray):
+                    tensors["op"] = str(op_val.tolist())
+                else:
+                    tensors["op"] = str(op_val)
+
+            if "iterations" in tensors:
+                it_val = tensors["iterations"]
+                if hasattr(it_val, "item"):
+                    tensors["iterations"] = int(it_val.item())
+                else:
+                    tensors["iterations"] = int(it_val)
+
             if workload == "custom":
                 kernel_code = metadata.get("kernel_code", "")
                 if not kernel_code and "__kernel_code__" in tensors:
@@ -113,7 +134,8 @@ class WorkerRequestHandler(BaseHTTPRequestHandler):
             elif not isinstance(res, np.ndarray):
                 res = np.array(res)
 
-            print(f"[+] [GPU Worker {host}] <<< Executed slice on local GPU in {t_exec:.2f} ms -> Returning {res.shape} result.", flush=True)
+            shape_desc = res.shape if res.shape else f"scalar={float(res):.4f}"
+            print(f"[+] [GPU Worker {host}] <<< Executed slice on local GPU in {t_exec:.2f} ms -> Returning {shape_desc} result.", flush=True)
 
             metrics["worker_total_latency_ms"] = t_exec
             metrics["worker_host"] = host

@@ -289,6 +289,12 @@ class NativeExecutor:
     ) -> Tuple[float, Dict[str, Any]]:
         input_array = np.ascontiguousarray(input_array, dtype=np.float32).ravel()
         total_elements = input_array.size
+        if hasattr(op, "item"):
+            op = str(op.item())
+        elif isinstance(op, np.ndarray):
+            op = str(op.tolist())
+        else:
+            op = str(op)
         reduce_op = 0 if op.lower() in ["sum", "add"] else 1
         output_val = ctypes.c_float(0.0)
 

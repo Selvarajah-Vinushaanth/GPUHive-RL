@@ -129,59 +129,57 @@ def get_gpu_cluster_info() -> Dict[str, Any]:
 
             for node in cm.nodes:
                 node_gpus = []
-                if node.is_local and info["devices"]:
-                    for d in info["devices"]:
-                        g = dict(d)
-                        g["node_id"] = node.node_id
-                        g["node_name"] = node.name
-                        g["node_host"] = node.host
-                        g["is_local"] = True
-                        g["ping_ms"] = node.ping_ms
-                        node_gpus.append(g)
-                        fleet_devices.append(g)
-                        total_fleet_vram += g.get("vram_total_mb", 0)
-                        global_dev_id += 1
-                elif node.gpus:
-                    for g in node.gpus:
-                        d_info = {
-                            "id": global_dev_id,
-                            "name": g.get("name", "NVIDIA GPU"),
-                            "vram_total_mb": g.get("vram_total_mb", 16384),
-                            "vram_used_mb": g.get("vram_used_mb", 0),
-                            "vram_free_mb": g.get("vram_free_mb", 16000),
-                            "vram_pct": g.get("vram_pct", 0),
-                            "utilization_pct": g.get("utilization_pct", 0),
-                            "temperature_c": g.get("temperature_c", 35),
-                            "node_id": node.node_id,
-                            "node_name": node.name,
-                            "node_host": node.host,
-                            "is_local": node.is_local,
-                            "ping_ms": node.ping_ms,
-                        }
-                        node_gpus.append(d_info)
-                        fleet_devices.append(d_info)
-                        total_fleet_vram += d_info.get("vram_total_mb", 0)
-                        global_dev_id += 1
+                if node.online:
+                    if node.is_local and info["devices"]:
+                        for d in info["devices"]:
+                            g = dict(d)
+                            g["node_id"] = node.node_id
+                            g["node_name"] = node.name
+                            g["node_host"] = node.host
+                            g["is_local"] = True
+                            g["ping_ms"] = node.ping_ms
+                            node_gpus.append(g)
+                            fleet_devices.append(g)
+                            total_fleet_vram += g.get("vram_total_mb", 0)
+                            global_dev_id += 1
+                    elif node.gpus:
+                        for g in node.gpus:
+                            d_info = {
+                                "id": global_dev_id,
+                                "name": g.get("name", "NVIDIA GPU"),
+                                "vram_total_mb": g.get("vram_total_mb", 16384),
+                                "vram_used_mb": g.get("vram_used_mb", 0),
+                                "vram_free_mb": g.get("vram_free_mb", 16000),
+                                "vram_pct": g.get("vram_pct", 0),
+                                "utilization_pct": g.get("utilization_pct", 0),
+                                "temperature_c": g.get("temperature_c", 35),
+                                "node_id": node.node_id,
+                                "node_name": node.name,
+                                "node_host": node.host,
+                                "is_local": node.is_local,
+                                "ping_ms": node.ping_ms,
+                            }
+                            node_gpus.append(d_info)
+                            fleet_devices.append(d_info)
+                            total_fleet_vram += d_info.get("vram_total_mb", 0)
+                            global_dev_id += 1
                 else:
-                    fallback_gpu = {
-                        "id": global_dev_id,
+                    # Offline node: do not add to fleet_devices or total_fleet_vram
+                    node_gpus.append({
+                        "id": -1,
                         "name": "NVIDIA GeForce RTX 4070 Ti SUPER",
                         "vram_total_mb": 16376,
-                        "vram_used_mb": 120,
-                        "vram_free_mb": 16256,
-                        "vram_pct": 1,
+                        "vram_used_mb": 0,
+                        "vram_free_mb": 16376,
+                        "vram_pct": 0,
                         "utilization_pct": 0,
-                        "temperature_c": 35,
+                        "temperature_c": 0,
                         "node_id": node.node_id,
                         "node_name": node.name,
                         "node_host": node.host,
                         "is_local": node.is_local,
                         "ping_ms": node.ping_ms,
-                    }
-                    node_gpus.append(fallback_gpu)
-                    fleet_devices.append(fallback_gpu)
-                    total_fleet_vram += 16376
-                    global_dev_id += 1
+                    })
 
                 cluster_nodes_info.append({
                     "id": node.node_id,
@@ -576,17 +574,18 @@ class GPUHiveDashboardHandler(BaseHTTPRequestHandler):
             elif workload in ["conv2d", "convolution"]:
                 in_h = max(16, min(128, size // 8))
                 in_w = max(16, min(128, size // 8))
-                in_feat = np.random.randn(1, in_h, in_w, 8).astype(np.float32)
+                batch_c = max(4, size // 64)
+                in_feat = np.random.randn(batch_c, in_h, in_w, 8).astype(np.float32)
                 filter_t = np.random.randn(3, 3, 8, 16).astype(np.float32)
                 out, metrics = gph.submit("conv2d", {"input": in_feat, "filter": filter_t})
             elif workload in ["stencil", "stencil2d"]:
                 grid = np.random.randn(min(1024, size), min(1024, size)).astype(np.float32)
-                out, metrics = gph.submit("stencil", {"grid": grid, "iterations": 5})
+                out, metrics = gph.submit("stencil", {"input": grid, "grid": grid, "iterations": 5})
             elif workload in ["reduce", "reduction"]:
                 arr = np.random.randn(min(500000, size * size)).astype(np.float32)
                 out, metrics = gph.submit("reduce", {"input": arr, "op": "sum"})
             else:
-                x = np.random.randn(max(1, size // 16), 128).astype(np.float32)
+                x = np.random.randn(max(4, size // 16), 128).astype(np.float32)
                 w = np.random.randn(128, 64).astype(np.float32)
                 out, metrics = gph.submit("batched_infer", {"input": x, "weights": w})
 
@@ -604,11 +603,14 @@ class GPUHiveDashboardHandler(BaseHTTPRequestHandler):
                 from gpuhive_runtime import GPUHiveOrchestrator
                 orch = GPUHiveOrchestrator()
                 executor = orch.executor
-                dev_count = max(2, orch.dev_count)
+                dev_count = max(1, orch.dev_count)
 
                 dec_single = {"selected_gpus": [0], "work_distribution": {"GPU0": 1.0}, "chunk_size": 1}
-                eq_dist = {f"GPU{i}": 1.0 / dev_count for i in range(dev_count)}
-                dec_eq = {"selected_gpus": list(range(dev_count)), "work_distribution": eq_dist, "chunk_size": 1}
+                if dev_count > 1:
+                    eq_dist = {f"GPU{i}": 1.0 / dev_count for i in range(dev_count)}
+                    dec_eq = {"selected_gpus": list(range(dev_count)), "work_distribution": eq_dist, "chunk_size": 1}
+                else:
+                    dec_eq = dec_single
 
                 if workload in ["matmul", "gemm"]:
                     _, m_single = executor.run_matmul(A, B, dec_single)
@@ -635,10 +637,11 @@ class GPUHiveDashboardHandler(BaseHTTPRequestHandler):
 
             speedup = round(single_gpu_ms / max(0.001, gpuhive_ms), 2)
 
+            out_shape = list(out.shape) if hasattr(out, "shape") and len(out.shape) > 0 else [1]
             self._send_json({
                 "workload": workload,
                 "size": size,
-                "output_shape": list(out.shape) if hasattr(out, "shape") else [1],
+                "output_shape": out_shape,
                 "total_latency_ms": gpuhive_ms,
                 "compute_ms": compute_ms,
                 "comm_ms": comm_ms,
@@ -741,13 +744,16 @@ extern "C" void my_custom_kernel(const float* in, float* out, int64_t n) {
         try:
             orch = GPUHiveOrchestrator()
             executor = orch.executor
-            dev_count = max(2, orch.dev_count)
+            dev_count = max(1, orch.dev_count)
             results = []
 
             # Common decision configs
             dec_single = {"selected_gpus": [0], "work_distribution": {"GPU0": 1.0}, "chunk_size": 1}
-            eq_dist = {f"GPU{i}": 1.0 / dev_count for i in range(dev_count)}
-            dec_eq = {"selected_gpus": list(range(dev_count)), "work_distribution": eq_dist, "chunk_size": 1}
+            if dev_count > 1:
+                eq_dist = {f"GPU{i}": 1.0 / dev_count for i in range(dev_count)}
+                dec_eq = {"selected_gpus": list(range(dev_count)), "work_distribution": eq_dist, "chunk_size": 1}
+            else:
+                dec_eq = dec_single
 
             for sz in sizes:
                 try:
@@ -772,11 +778,12 @@ extern "C" void my_custom_kernel(const float* in, float* out, int64_t n) {
                     elif workload in ["conv2d", "convolution"]:
                         in_h = max(16, min(256, sz // 4))
                         in_w = in_h
-                        in_feat = np.random.randn(2, in_h, in_w, 8).astype(np.float32)
+                        batch = max(4, sz // 64)
+                        in_feat = np.random.randn(batch, in_h, in_w, 8).astype(np.float32)
                         filter_t = np.random.randn(3, 3, 8, 16).astype(np.float32)
                         label = f"{in_h}×{in_w}"
 
-                        dec_rl = orch._get_rl_decision("conv2d", 2, in_h, in_w)
+                        dec_rl = orch._get_rl_decision("conv2d", batch, in_h, in_w)
                         _, m_rl = executor.run_conv2d(in_feat, filter_t, dec_rl)
                         gpuhive_ms = max(0.01, float(m_rl.get("wall_time_ms", 0.0)))
 
