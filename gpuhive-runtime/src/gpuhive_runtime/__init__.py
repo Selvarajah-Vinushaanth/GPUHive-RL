@@ -9,6 +9,8 @@ from gpuhive_runtime.cache.binary_cache import BinaryCache
 from gpuhive_runtime.bridge.executor import NativeExecutor
 from gpuhive_runtime.bridge.tensor_adapter import TensorAdapter, is_torch_tensor
 
+from gpuhive_runtime.config import settings, get_config, load_dotenv
+
 __version__ = "0.1.0"
 __all__ = [
     "submit",
@@ -21,4 +23,8 @@ __all__ = [
     "NativeExecutor",
     "TensorAdapter",
     "is_torch_tensor",
+    "settings",
+    "get_config",
+    "load_dotenv",
 ]
+

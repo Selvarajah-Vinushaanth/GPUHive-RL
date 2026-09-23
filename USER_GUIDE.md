@@ -363,10 +363,15 @@ gpuhive worker --host 0.0.0.0 --port 8765
 ```
 
 ### Step 2: Configure Fleet on the Coordinator Node
-On the coordinator head node (e.g. `10.8.100.15`), export the cluster nodes or copy `cluster.yaml.example` to `cluster.yaml`:
+On the coordinator head node (e.g. `10.8.100.15`), cluster nodes are configured automatically via `cluster.yaml` or `.env`:
 ```bash
+# Option A: Edit cluster.yaml directly, or copy .env.example to .env
+cp .env.example .env
+
+# Option B: Or export nodes dynamically via environment variable
 export GPUHIVE_NODES="10.8.100.15:8765,10.8.100.16:8765,10.8.100.17:8765"
 ```
+
 
 ### Step 3: Verify Cluster Fleet Status
 Query all fleet nodes and their GPUs:

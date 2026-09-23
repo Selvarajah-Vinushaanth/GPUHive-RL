@@ -72,8 +72,10 @@ class ClusterManager:
 
     def _load_config(self, config_path: Optional[str | Path] = None) -> None:
         """Loads cluster nodes from YAML, environment variable GPUHIVE_NODES, or default localhost."""
-        # 1. Environment variable GPUHIVE_NODES="10.8.100.15:8765,10.8.100.16:8765,10.8.100.17:8765"
-        env_nodes = os.environ.get("GPUHIVE_NODES")
+        from gpuhive_runtime.config import settings
+
+        # 1. Check environment variable GPUHIVE_NODES or settings.nodes
+        env_nodes = os.environ.get("GPUHIVE_NODES", settings.nodes)
         if env_nodes:
             parts = [p.strip() for p in env_nodes.split(",") if p.strip()]
             parsed_hosts = []
@@ -82,7 +84,7 @@ class ClusterManager:
                     h, port_str = p.split(":", 1)
                     parsed_hosts.append((h, int(port_str)))
                 else:
-                    parsed_hosts.append((p, 8765))
+                    parsed_hosts.append((p, settings.worker_port))
             has_local = any(self._is_host_local(h) for h, _ in parsed_hosts)
             for idx, (h, port) in enumerate(parsed_hosts):
                 is_loc = self._is_host_local(h) if has_local else (idx == 0)
@@ -91,7 +93,7 @@ class ClusterManager:
                 )
             return
 
-        # 2. Check cluster.yaml file (or fallback to cluster.yaml.example)
+        # 2. Check cluster.yaml file (or path configured in settings / GPUHIVE_CLUSTER_CONFIG)
         repo_root = None
         cur = Path(__file__).resolve()
         for parent in cur.parents:
@@ -99,19 +101,19 @@ class ClusterManager:
                 repo_root = parent
                 break
 
+        cfg_from_settings = Path(settings.cluster_config) if settings.cluster_config else None
         paths_to_check = [
             Path(config_path) if config_path else None,
+            cfg_from_settings if (cfg_from_settings and cfg_from_settings.is_absolute()) else None,
+            (repo_root / cfg_from_settings) if (repo_root and cfg_from_settings) else None,
             Path.cwd() / "cluster.yaml",
             Path("cluster.yaml"),
             (repo_root / "cluster.yaml") if repo_root else None,
             Path.home() / "fyp-ag" / "cluster.yaml",
             Path("/home/cse_g1/fyp-ag/cluster.yaml"),
-            # Fallback to cluster.yaml.example so cluster topology works out-of-the-box
-            Path.cwd() / "cluster.yaml.example",
-            Path("cluster.yaml.example"),
+            # Fallback check for cluster.yaml.example if present in user workspace
             (repo_root / "cluster.yaml.example") if repo_root else None,
-            Path.home() / "fyp-ag" / "cluster.yaml.example",
-            Path("/home/cse_g1/fyp-ag/cluster.yaml.example"),
+            Path.cwd() / "cluster.yaml.example",
         ]
         found_cfg = None
         for p in paths_to_check:

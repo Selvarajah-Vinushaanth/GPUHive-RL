@@ -22,7 +22,7 @@ dev = [
 ]
 
 [project.scripts]
-gpuhive-studio = "gpuhive_runtime.dashboard:main"
+gpuhive-studio = "gpuhive_runtime.webui.dashboard:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

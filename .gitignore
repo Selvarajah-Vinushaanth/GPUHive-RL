@@ -51,8 +51,18 @@ htmlcov/
 *.swp
 *~
 
-# GPUHive Dynamic Run Artifacts & Cache
+# GPUHive Dynamic Run Artifacts, Ephemeral Policies & Cache
+/artifacts/
 artifacts/policies/run_*/
+artifacts/policies/*_latest.*
 gpuhive-rl/artifacts/policies/run_*/
+gpuhive-rl/artifacts/policies/*_latest.*
 *.npz.tmp
 .gpuhive_cache/
+
+
+# Environment configurations
+.env
+.env.local
+!.env.example
+

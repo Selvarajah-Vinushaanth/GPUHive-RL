@@ -1,5 +1,11 @@
 # ==============================================================================
-# GPUHive Multi-Node Cluster Configuration
+# GPUHive Multi-Node Distributed Cluster Topology Configuration
+# ==============================================================================
+# Canonical cluster configuration file.
+# You can override this path using the environment variable:
+#     export GPUHIVE_CLUSTER_CONFIG=path/to/custom_cluster.yaml
+# Or override nodes entirely via:
+#     export GPUHIVE_NODES="gpuhive1:10.8.100.15:8765,gpuhive2:10.8.100.16:8765"
 # ==============================================================================
 
 coordinator:
