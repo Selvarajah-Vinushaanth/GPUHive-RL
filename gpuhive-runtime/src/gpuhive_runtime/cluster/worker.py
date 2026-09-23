@@ -52,8 +52,8 @@ class WorkerRequestHandler(BaseHTTPRequestHandler):
 
     def _handle_telemetry(self) -> None:
         """Reads real local NVML GPU telemetry or provides CPU simulator fallback."""
-        from gpuhive_runtime.dashboard import get_local_gpu_devices
         from gpuhive_runtime.webui import get_local_gpu_devices
+
 
         devices = get_local_gpu_devices()
         info = {
