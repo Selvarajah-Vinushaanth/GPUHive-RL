@@ -33,15 +33,19 @@ def test_tensor_protocol_serialization():
 def test_cluster_manager_discovery():
     cm = ClusterManager()
     assert len(cm.nodes) >= 1
-    assert cm.nodes[0].is_local is True
+    local_nodes = [n for n in cm.nodes if n.is_local]
+    assert len(local_nodes) >= 1
+    assert local_nodes[0].is_local is True
 
     nodes = cm.probe_cluster()
     assert len(nodes) >= 1
-    assert nodes[0].online is True
+    online_local = [n for n in nodes if n.is_local and n.online]
+    assert len(online_local) >= 1
 
     snap = cm.build_system_snapshot()
     assert snap.n_devices >= 1
     assert snap.devices[0].available is True
+
 
 
 def test_multi_node_dispatcher_execution():

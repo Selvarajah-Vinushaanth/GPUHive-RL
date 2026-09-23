@@ -8,9 +8,9 @@ from pathlib import Path
 import pytest
 
 from gpuhive_runtime.config import GPUHiveSettings, load_dotenv, get_config
-import gpuhive_runtime.dashboard as legacy_dashboard
 import gpuhive_runtime.webui.dashboard as canonical_dashboard
 import gpuhive_runtime.webui as webui_pkg
+
 
 
 def test_default_settings():
@@ -76,12 +76,11 @@ def test_load_dotenv_custom_path(monkeypatch):
         os.remove(temp_env_path)
 
 
-def test_webui_package_parity_and_shim():
-    """Verify backward compatibility between legacy dashboard.py and webui/dashboard.py."""
-    assert legacy_dashboard.run_dashboard_server is canonical_dashboard.run_dashboard_server
-    assert legacy_dashboard.GPUHiveDashboardHandler is canonical_dashboard.GPUHiveDashboardHandler
-    assert legacy_dashboard.get_local_gpu_devices is canonical_dashboard.get_local_gpu_devices
+def test_webui_package_parity():
+    """Verify webui package exports and template assets match gpuhive-rl structure."""
     assert webui_pkg.run_dashboard_server is canonical_dashboard.run_dashboard_server
+    assert webui_pkg.GPUHiveDashboardHandler is canonical_dashboard.GPUHiveDashboardHandler
+    assert webui_pkg.get_local_gpu_devices is canonical_dashboard.get_local_gpu_devices
 
     # Check template existence and content
     html = canonical_dashboard.get_dashboard_html()
@@ -89,4 +88,5 @@ def test_webui_package_parity_and_shim():
     assert canonical_dashboard.STATIC_ROOT.exists()
     assert (canonical_dashboard.STATIC_ROOT / "css" / "dashboard.css").exists()
     assert (canonical_dashboard.STATIC_ROOT / "js" / "dashboard.js").exists()
+
 

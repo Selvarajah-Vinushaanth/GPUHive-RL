@@ -176,9 +176,11 @@ def cmd_studio(args) -> int:
     host = getattr(args, "host", "0.0.0.0")
     if getattr(args, "runtime", False) or getattr(args, "inference", False):
         from gpuhive_runtime.dashboard import run_dashboard_server
+        from gpuhive_runtime.webui import run_dashboard_server
         port = getattr(args, "port", None) or 8080
         run_dashboard_server(host=host, port=port)
         return 0
+
     from gpuhive.webui.training_dashboard import run_training_dashboard_server
     port = getattr(args, "port", None) or 8081
     run_training_dashboard_server(host=host, port=port)

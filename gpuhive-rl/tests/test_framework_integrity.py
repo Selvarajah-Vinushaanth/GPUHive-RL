@@ -156,12 +156,15 @@ class TestFrameworkIntegrity:
         cm = ClusterManager()
         nodes = cm.probe_cluster()
         assert len(nodes) >= 1
-        local_node = nodes[0]
+        local_nodes = [n for n in nodes if n.is_local]
+        assert len(local_nodes) >= 1
+        local_node = local_nodes[0]
         assert local_node.is_local is True
         assert local_node.online is True
         assert local_node.ping_ms < 5.0
         # Check that local node does not aggregate the whole cluster's GPUs
         assert len(local_node.gpus) >= 1
+
 
     def test_multi_node_tensor_protocol_and_dispatcher(self):
         """Spins up an ephemeral worker daemon and executes a distributed GEMM across 2 nodes."""

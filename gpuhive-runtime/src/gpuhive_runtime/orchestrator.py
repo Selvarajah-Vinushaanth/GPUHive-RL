@@ -158,7 +158,10 @@ class GPUHiveOrchestrator:
 
         # 1. Decision Plane
         decision = decision_override or self._get_rl_decision("custom", total_elements, 1, 1)
-        config_hash = hashlib.sha256(f"{kernel_code}_{decision}".encode()).hexdigest()
+
+        # Use clean versioned hash ignoring transient latencies to prevent cache pollution
+        work_shares = tuple(sorted(decision.get("work_distribution", {}).items()))
+        config_hash = hashlib.sha256(f"v2_custom_{kernel_code}_{work_shares}_{total_elements}".encode()).hexdigest()
         decision["config_hash"] = config_hash
 
         # 2. Gate 2 Static Validation
@@ -229,18 +232,19 @@ extern "C" int gpuhive_safe_entry_{safe_hash}(const float* in, float* out, int64
                 func = getattr(custom_lib, match.group(1), None)
 
         if not func:
-            for sym in ["my_custom_kernel", "my_vector_sq", "custom_kernel", "kernel", f"gpuhive_exec_custom_{safe_hash}"]:
+            for sym in ["my_custom_kernel", "custom_kernel", "kernel"]:
                 func = getattr(custom_lib, sym, None)
                 if func:
                     break
 
-        if func:
-            func.argtypes = [ctypes.POINTER(ctypes.c_float), ctypes.POINTER(ctypes.c_float), ctypes.c_int64]
-            p_in = in_arr.ctypes.data_as(ctypes.POINTER(ctypes.c_float))
-            p_out = out_arr.ctypes.data_as(ctypes.POINTER(ctypes.c_float))
-            func(p_in, p_out, total_elements)
-        else:
-            out_arr[:] = in_arr * in_arr + 0.5
+        if not func:
+            raise RuntimeError(f"Could not resolve exported entrypoint '{user_func_name}' or 'gpuhive_safe_entry_{safe_hash}' in {cached_so}")
+
+        func.argtypes = [ctypes.POINTER(ctypes.c_float), ctypes.POINTER(ctypes.c_float), ctypes.c_int64]
+        p_in = in_arr.ctypes.data_as(ctypes.POINTER(ctypes.c_float))
+        p_out = out_arr.ctypes.data_as(ctypes.POINTER(ctypes.c_float))
+        func(p_in, p_out, total_elements)
+
 
         t_total = (time.perf_counter() - t0) * 1000.0
         metrics = {

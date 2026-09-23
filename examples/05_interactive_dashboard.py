@@ -16,6 +16,8 @@ sys.path.insert(0, str(_ROOT / "gpuhive-runtime" / "src"))
 sys.path.insert(0, str(_ROOT / "gpuhive-rl" / "src"))
 
 from gpuhive_runtime.dashboard import run_dashboard_server
+from gpuhive_runtime.webui import run_dashboard_server
+
 
 def main():
     parser = argparse.ArgumentParser(description="GPUHive Visual Operations Dashboard & Workstation")

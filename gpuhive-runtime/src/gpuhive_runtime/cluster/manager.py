@@ -216,7 +216,8 @@ class ClusterManager:
             if node.is_local:
                 # Local telemetry via direct local GPU inspection (avoids recursive probe & duplicate GPUs)
                 try:
-                    from gpuhive_runtime.dashboard import get_local_gpu_devices
+                    from gpuhive_runtime.webui import get_local_gpu_devices
+
                     node.gpus = get_local_gpu_devices()
                     node.online = True
                     node.ping_ms = 0.05

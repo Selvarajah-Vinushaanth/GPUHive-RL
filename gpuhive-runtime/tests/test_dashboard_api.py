@@ -13,6 +13,8 @@ import urllib.request
 from http.server import HTTPServer
 import pytest
 from gpuhive_runtime.dashboard import GPUHiveDashboardHandler
+from gpuhive_runtime.webui import GPUHiveDashboardHandler
+
 
 
 class ThreadedServer(HTTPServer):
