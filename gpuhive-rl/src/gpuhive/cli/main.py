@@ -175,7 +175,6 @@ def cmd_studio(args) -> int:
     """Launch the interactive RL training studio or runtime studio."""
     host = getattr(args, "host", "0.0.0.0")
     if getattr(args, "runtime", False) or getattr(args, "inference", False):
-        from gpuhive_runtime.dashboard import run_dashboard_server
         from gpuhive_runtime.webui import run_dashboard_server
         port = getattr(args, "port", None) or 8080
         run_dashboard_server(host=host, port=port)

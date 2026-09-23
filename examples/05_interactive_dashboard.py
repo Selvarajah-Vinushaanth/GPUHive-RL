@@ -15,7 +15,6 @@ _ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_ROOT / "gpuhive-runtime" / "src"))
 sys.path.insert(0, str(_ROOT / "gpuhive-rl" / "src"))
 
-from gpuhive_runtime.dashboard import run_dashboard_server
 from gpuhive_runtime.webui import run_dashboard_server
 
 
