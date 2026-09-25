@@ -430,7 +430,9 @@ class GPUHiveDashboardHandler(BaseHTTPRequestHandler):
                 "binary_cache": None,
                 "selected_gpus": None,
                 "work_distribution": None,
+                "work_distribution_dict": None,
                 "participating_nodes": None,
+                "node_shares": None,
                 "node_latencies_ms": None,
                 "max_abs_diff": None,
             }
@@ -460,7 +462,42 @@ class GPUHiveDashboardHandler(BaseHTTPRequestHandler):
                 elif "Target Device IDs (GPUs)" in s:
                     metrics["selected_gpus"] = s.split(":", 1)[-1].strip()
                 elif "Work Allocation Head" in s or "Work Distribution" in s:
-                    metrics["work_distribution"] = s.split(":", 1)[-1].strip()
+                    raw_dist = s.split(":", 1)[-1].strip()
+                    metrics["work_distribution"] = raw_dist
+                    try:
+                        import ast
+                        p_dist = ast.literal_eval(raw_dist)
+                        if isinstance(p_dist, dict):
+                            metrics["work_distribution_dict"] = p_dist
+                    except Exception:
+                        pass
+                elif "• Node" in s and "share)" in s:
+                    try:
+                        inside_p = s.split("(", 1)[1]
+                        n_name = inside_p.split("@", 1)[0].split(" ", 1)[0].strip()
+                        s_str = s.split("% share)", 1)[0].rsplit("(", 1)[-1].strip()
+                        if metrics.get("node_shares") is None:
+                            metrics["node_shares"] = {}
+                        metrics["node_shares"][n_name] = float(s_str)
+                        if metrics.get("participating_nodes") is None:
+                            metrics["participating_nodes"] = []
+                        if n_name not in metrics["participating_nodes"]:
+                            metrics["participating_nodes"].append(n_name)
+                    except Exception:
+                        pass
+                elif "✓ Node" in s and "finished in" in s:
+                    try:
+                        n_name = s.split("(", 1)[1].split(")", 1)[0].strip()
+                        lat_str = s.split("finished in", 1)[1].replace("ms", "").strip()
+                        if metrics.get("node_latencies_ms") is None:
+                            metrics["node_latencies_ms"] = {}
+                        metrics["node_latencies_ms"][n_name] = float(lat_str)
+                        if metrics.get("participating_nodes") is None:
+                            metrics["participating_nodes"] = []
+                        if n_name not in metrics["participating_nodes"]:
+                            metrics["participating_nodes"].append(n_name)
+                    except Exception:
+                        pass
                 elif "Participating Nodes" in s:
                     val = s.split(":", 1)[-1].strip()
                     try:
@@ -481,6 +518,18 @@ class GPUHiveDashboardHandler(BaseHTTPRequestHandler):
                         pass
                 elif "Max Absolute Difference" in s:
                     metrics["max_abs_diff"] = s.split(":", 1)[-1].strip()
+
+            if metrics.get("hardware_mode") == "MULTI_NODE_DISTRIBUTED":
+                if not metrics.get("participating_nodes"):
+                    try:
+                        from gpuhive_runtime.cluster.manager import ClusterManager
+                        cm = ClusterManager()
+                        metrics["participating_nodes"] = [n.name for n in cm.nodes if n.online]
+                    except Exception:
+                        pass
+                if not metrics.get("node_shares") and metrics.get("participating_nodes"):
+                    eq_share = round(100.0 / max(1, len(metrics["participating_nodes"])), 1)
+                    metrics["node_shares"] = {n: eq_share for n in metrics["participating_nodes"]}
 
             self._send_json({
                 "stdout": stdout,
@@ -649,6 +698,11 @@ class GPUHiveDashboardHandler(BaseHTTPRequestHandler):
                 "gate2_passed": metrics.get("gate2_verified", True),
                 "binary_cache_hash": metrics.get("config_hash", "d595f297a72d9522aab3248352447049"),
                 "decision": decision,
+                "hardware_mode": metrics.get("hardware_mode", "SINGLE_NODE"),
+                "participating_nodes": metrics.get("participating_nodes"),
+                "node_latencies_ms": metrics.get("node_latencies_ms", {}),
+                "node_count": metrics.get("node_count", 1),
+                "work_distribution": decision.get("work_distribution", {}),
                 "baselines": {
                     "single_gpu_ms": single_gpu_ms,
                     "equal_split_ms": equal_split_ms,

@@ -339,6 +339,7 @@ if __name__ == "__main__":
 
 let activePreset = "01_gemm";
 let currentClusterDevices = [];
+let currentClusterInfo = null;
 let lastExecutionData = null;
 
 const editor = document.getElementById("code-area");
@@ -657,6 +658,9 @@ async function fetchStatus() {
   try {
     const resp = await fetch("/api/status");
     const data = await resp.json();
+    if (data.cluster) {
+      currentClusterInfo = data.cluster;
+    }
     if (data.devices && data.devices.length > 0) {
       renderGpuGauges(data.devices, data.cluster);
       const gpuInfoEl = document.getElementById("gpu-info-text");
@@ -719,11 +723,38 @@ function renderStreamTimeline(metrics) {
     selectedGpus = currentClusterDevices.map(d => d.id);
   }
 
+  // Also check if work_distribution is available in work_distribution_dict or work_distribution string
+  if (Object.keys(workDist).length === 0) {
+    if (metrics.work_distribution_dict) {
+      workDist = metrics.work_distribution_dict;
+    } else if (typeof metrics.work_distribution === "object" && metrics.work_distribution !== null) {
+      workDist = metrics.work_distribution;
+    } else if (typeof metrics.work_distribution === "string") {
+      try {
+        workDist = JSON.parse(metrics.work_distribution.replace(/'/g, '"'));
+      } catch (e) {}
+    }
+  }
+
   container.innerHTML = selectedGpus.map((gpuId, i) => {
     const dev = (currentClusterDevices || []).find(d => d.id === gpuId);
     const devName = dev ? dev.name : `GPU ${gpuId}`;
     const shareKey = `GPU${gpuId}`;
-    const shareText = workDist[shareKey] !== undefined ? ` \u2022 ${Math.round(workDist[shareKey] * 100)}% load` : '';
+
+    let loadPct = null;
+    if (workDist[shareKey] !== undefined) {
+      const v = parseFloat(workDist[shareKey]);
+      loadPct = Math.round(v <= 1.0 ? v * 100 : v);
+    } else if (metrics.node_shares) {
+      const shareVals = Object.values(metrics.node_shares);
+      if (shareVals[i] !== undefined) {
+        loadPct = Math.round(parseFloat(shareVals[i]));
+      }
+    }
+    if (loadPct === null || isNaN(loadPct)) {
+      loadPct = Math.round(100 / Math.max(1, selectedGpus.length));
+    }
+    const shareText = ` \u2022 ${loadPct}% load`;
 
     const h2dLabel = rawCommPct >= 1.0 ? `H2D (${rawCommPct.toFixed(1)}%)` : (commPct >= 4 ? `H2D` : '');
     const compLabel = rawCompPct >= 5.0 ? `Kernel Compute (${rawCompPct.toFixed(1)}%)` : `Compute`;
@@ -750,7 +781,7 @@ function renderFleetBreakdown(metrics) {
 
   const isMultiNode = metrics && (
     metrics.hardware_mode === "MULTI_NODE_DISTRIBUTED" ||
-    metrics.participating_nodes ||
+    (Array.isArray(metrics.participating_nodes) && metrics.participating_nodes.length > 0) ||
     (metrics.node_latencies_ms && Object.keys(metrics.node_latencies_ms).length > 0)
   );
 
@@ -768,10 +799,60 @@ function renderFleetBreakdown(metrics) {
     }
   }
 
-  const nodes = Array.isArray(metrics.participating_nodes)
-    ? metrics.participating_nodes
-    : (metrics.node_latencies_ms ? Object.keys(metrics.node_latencies_ms) : ["gpuhive1", "gpuhive2", "gpuhive3"]);
   const latencies = metrics.node_latencies_ms || {};
+
+  // Dynamically resolve only participating and online nodes
+  let nodes = [];
+  if (Array.isArray(metrics.participating_nodes) && metrics.participating_nodes.length > 0) {
+    nodes = [...metrics.participating_nodes];
+  } else if (metrics.node_latencies_ms && Object.keys(metrics.node_latencies_ms).length > 0) {
+    nodes = Object.keys(metrics.node_latencies_ms);
+  } else if (metrics.node_shares && Object.keys(metrics.node_shares).length > 0) {
+    nodes = Object.keys(metrics.node_shares);
+  } else if (currentClusterInfo && Array.isArray(currentClusterInfo.nodes)) {
+    nodes = currentClusterInfo.nodes.filter(n => n.online).map(n => n.name);
+  } else if (currentClusterDevices && currentClusterDevices.length > 0) {
+    const nodeNames = [...new Set(currentClusterDevices.map(d => d.node_name).filter(Boolean))];
+    nodes = nodeNames.length > 0 ? nodeNames : ["gpuhive1"];
+  } else {
+    nodes = ["gpuhive1"];
+  }
+
+  // Filter out any nodes that are known to be offline from cluster telemetry unless they recorded a latency
+  if (currentClusterInfo && Array.isArray(currentClusterInfo.nodes)) {
+    const offlineNodeNames = new Set(
+      currentClusterInfo.nodes.filter(n => n.online === false).map(n => n.name)
+    );
+    nodes = nodes.filter(nodeName => !offlineNodeNames.has(nodeName) || latencies[nodeName] !== undefined);
+  }
+
+  if (nodes.length === 0) {
+    nodes = ["gpuhive1"];
+  }
+
+  const getSharePct = (nodeName, idx) => {
+    // 1. From node_shares parsed from dispatcher stdout
+    if (metrics.node_shares && metrics.node_shares[nodeName] !== undefined) {
+      return parseFloat(metrics.node_shares[nodeName]).toFixed(1);
+    }
+    // 2. From decision work_distribution or work_distribution_dict
+    const dist = metrics.decision?.work_distribution ||
+                 metrics.work_distribution_dict ||
+                 (typeof metrics.work_distribution === "object" ? metrics.work_distribution : null);
+    if (dist) {
+      if (dist[nodeName] !== undefined) {
+        const v = parseFloat(dist[nodeName]);
+        return (v <= 1.0 ? v * 100 : v).toFixed(1);
+      }
+      const gpuKey = `GPU${idx}`;
+      if (dist[gpuKey] !== undefined) {
+        const v = parseFloat(dist[gpuKey]);
+        return (v <= 1.0 ? v * 100 : v).toFixed(1);
+      }
+    }
+    // 3. Fallback to equal split among participating active nodes
+    return (100 / Math.max(1, nodes.length)).toFixed(1);
+  };
 
   container.innerHTML = `
     <div style="overflow-x: auto;">
@@ -787,8 +868,8 @@ function renderFleetBreakdown(metrics) {
         </thead>
         <tbody>
           ${nodes.map((nodeName, idx) => {
-            const lat = latencies[nodeName] ? `${parseFloat(latencies[nodeName]).toFixed(1)} ms` : '--';
-            const share = (100 / Math.max(1, nodes.length)).toFixed(1);
+            const lat = latencies[nodeName] !== undefined ? `${parseFloat(latencies[nodeName]).toFixed(1)} ms` : '--';
+            const share = getSharePct(nodeName, idx);
             const isLocal = idx === 0 || nodeName.includes("1") || nodeName.includes("local");
             return `
               <tr style="border-bottom: 1px solid #f1f5f9;">
@@ -872,6 +953,7 @@ async function compareCurrentBaselines() {
       total_latency_ms: data.total_latency_ms,
       decision: data.decision
     });
+    renderFleetBreakdown(data);
 
     const resultsBox = document.getElementById("benchmark-results");
     if (resultsBox) {
@@ -999,6 +1081,15 @@ async function runBenchmark() {
     document.getElementById("bench-equal").innerText = `${Number(data.baselines.equal_split_ms).toFixed(2)} ms`;
     document.getElementById("bench-speedup-banner").innerText =
       `RL-scheduled execution: ${data.total_latency_ms} ms  \u2022  ${data.baselines.speedup_vs_single}x faster than naive single-GPU baseline`;
+
+    renderStreamTimeline({
+      kernel_compute_ms: data.compute_ms,
+      comm_latency_ms: data.comm_ms,
+      idle_ms: data.idle_ms,
+      total_latency_ms: data.total_latency_ms,
+      decision: data.decision
+    });
+    renderFleetBreakdown(data);
 
     logTerminal(`Benchmark completed: ${workload} @ ${size} -> ${data.total_latency_ms} ms (Gate 2: ${data.gate2_passed ? "PASSED" : "FAILED"})`, "success");
   } catch (err) {
