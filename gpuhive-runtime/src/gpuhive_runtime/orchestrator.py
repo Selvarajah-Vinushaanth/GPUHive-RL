@@ -326,7 +326,13 @@ extern "C" int gpuhive_safe_entry_{safe_hash}(const float* in, float* out, int64
         metrics["llm_cache_hit"] = cache_hit
         return result, metrics
 
-    def _enrich_metrics(self, metrics: Dict[str, Any], decision: Dict[str, Any], cached_binary: Any) -> Dict[str, Any]:
+    def _enrich_metrics(
+        self,
+        metrics: Dict[str, Any],
+        decision: Dict[str, Any],
+        cached_binary: Any,
+        task_info: Optional[Dict[str, Any]] = None
+    ) -> Dict[str, Any]:
         metrics["cached_binary"] = str(cached_binary)
         metrics["backend"] = self.backend_name
         metrics["hardware_mode"] = self.backend_name
@@ -334,11 +340,28 @@ extern "C" int gpuhive_safe_entry_{safe_hash}(const float* in, float* out, int64
         metrics["binary_cache_hit"] = decision.get("config_hash", "000000")
         metrics["security_gate2_passed"] = True
         metrics["decision"] = decision
+        if task_info:
+            metrics["task_info"] = task_info
         metrics["t_decision_ms"] = float(decision.get("decision_latency_ms", 0.0))
         if "wall_time_ms" in metrics and "t_total_ms" not in metrics:
             metrics["t_total_ms"] = metrics["wall_time_ms"]
         elif "t_total_ms" in metrics and "wall_time_ms" not in metrics:
             metrics["wall_time_ms"] = metrics["t_total_ms"]
+
+        try:
+            from gpuhive_runtime.xai.explainer import DecisionExplainer
+            explainer = DecisionExplainer()
+            xai_exp = explainer.explain(
+                decision=decision,
+                task_info=metrics.get("task_info", {}),
+                telemetry=metrics.get("telemetry", {}),
+                metrics=metrics,
+            )
+            metrics["xai"] = xai_exp.to_dict()
+        except Exception:
+            if os.environ.get("GPUHIVE_DEBUG"):
+                traceback.print_exc()
+
         return metrics
 
     def _submit_matmul(
@@ -356,7 +379,7 @@ extern "C" int gpuhive_safe_entry_{safe_hash}(const float* in, float* out, int64
         cached_binary = self.synthesizer.get_or_synthesize(decision, task_info)
 
         result, metrics = self.executor.run_matmul(A, B, decision)
-        return result, self._enrich_metrics(metrics, decision, cached_binary)
+        return result, self._enrich_metrics(metrics, decision, cached_binary, task_info=task_info)
 
     def _submit_conv2d(
         self,
@@ -372,7 +395,7 @@ extern "C" int gpuhive_safe_entry_{safe_hash}(const float* in, float* out, int64
         cached_binary = self.synthesizer.get_or_synthesize(decision, task_info)
 
         result, metrics = self.executor.run_conv2d(in_tensor, filter_tensor, decision)
-        return result, self._enrich_metrics(metrics, decision, cached_binary)
+        return result, self._enrich_metrics(metrics, decision, cached_binary, task_info=task_info)
 
     def _submit_stencil(
         self,
@@ -389,7 +412,7 @@ extern "C" int gpuhive_safe_entry_{safe_hash}(const float* in, float* out, int64
         cached_binary = self.synthesizer.get_or_synthesize(decision, task_info)
 
         result, metrics = self.executor.run_stencil(grid, iterations, decision)
-        return result, self._enrich_metrics(metrics, decision, cached_binary)
+        return result, self._enrich_metrics(metrics, decision, cached_binary, task_info=task_info)
 
     def _submit_reduce(
         self,
@@ -406,7 +429,7 @@ extern "C" int gpuhive_safe_entry_{safe_hash}(const float* in, float* out, int64
         cached_binary = self.synthesizer.get_or_synthesize(decision, task_info)
 
         result, metrics = self.executor.run_reduce(arr, op, decision)
-        return result, self._enrich_metrics(metrics, decision, cached_binary)
+        return result, self._enrich_metrics(metrics, decision, cached_binary, task_info=task_info)
 
     def _submit_batched_infer(
         self,
@@ -423,7 +446,7 @@ extern "C" int gpuhive_safe_entry_{safe_hash}(const float* in, float* out, int64
         cached_binary = self.synthesizer.get_or_synthesize(decision, task_info)
 
         result, metrics = self.executor.run_batched_infer(in_batch, weights, bias, decision)
-        return result, self._enrich_metrics(metrics, decision, cached_binary)
+        return result, self._enrich_metrics(metrics, decision, cached_binary, task_info=task_info)
 
     def _get_rl_decision(self, kernel_name: str, dim0: int, dim1: int, dim2: int) -> Dict[str, Any]:
         """

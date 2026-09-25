@@ -46,6 +46,11 @@ from gpuhive.agent.artefact import (
 from gpuhive.agent.warmstart import BehaviourCloner, clone_policy
 from gpuhive.agent.alternatives import BanditAgent, TD3Agent
 from gpuhive.agent.train import TrainingPipeline, PipelineConfig, train
+from gpuhive.agent.xai import (
+    DecisionExplainer,
+    DecisionExplanation,
+    FactorAttribution,
+)
 
 __all__ = [
     "Tensor",
@@ -75,4 +80,8 @@ __all__ = [
     "TrainingPipeline",
     "PipelineConfig",
     "train",
+    "DecisionExplainer",
+    "DecisionExplanation",
+    "FactorAttribution",
 ]
+

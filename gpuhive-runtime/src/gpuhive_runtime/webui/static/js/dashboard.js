@@ -557,6 +557,11 @@ async function executeCurrentCode() {
     renderStreamTimeline(m);
     renderFleetBreakdown(m);
     loadCacheInfo();
+    if (m.xai) {
+      renderXAIExplanation(m.xai);
+    } else if (data.exit_code === 0) {
+      fetchXAIExplanation(m);
+    }
 
     if (data.exit_code === 0) {
       resCard.className = "results-card success-card";
@@ -954,6 +959,9 @@ async function compareCurrentBaselines() {
       decision: data.decision
     });
     renderFleetBreakdown(data);
+    if (data.xai) {
+      renderXAIExplanation(data.xai);
+    }
 
     const resultsBox = document.getElementById("benchmark-results");
     if (resultsBox) {
@@ -1433,6 +1441,197 @@ function initWorkspaceResize() {
   handle.addEventListener("dblclick", () => {
     editorPane.style.width = "50%";
   });
+}
+
+// ---------------------------------------------------------------------------
+// EXPLAINABLE AI (XAI) & WHAT-IF SIMULATOR
+// ---------------------------------------------------------------------------
+function renderXAIExplanation(xai) {
+  if (!xai) return;
+
+  const card = document.getElementById("xai-card");
+  if (card) card.style.display = "block";
+
+  const bottleneckBadge = document.getElementById("xai-bottleneck-badge");
+  if (bottleneckBadge) {
+    bottleneckBadge.innerText = xai.bottleneck_type || "Balanced";
+    if (xai.bottleneck_type && xai.bottleneck_type.includes("Compute")) {
+      bottleneckBadge.style.background = "#fef3c7";
+      bottleneckBadge.style.color = "#b45309";
+    } else if (xai.bottleneck_type && xai.bottleneck_type.includes("Interconnect")) {
+      bottleneckBadge.style.background = "#fee2e2";
+      bottleneckBadge.style.color = "#b91c1c";
+    } else {
+      bottleneckBadge.style.background = "#eff6ff";
+      bottleneckBadge.style.color = "#1d4ed8";
+    }
+  }
+
+  const confidenceBadge = document.getElementById("xai-confidence-badge");
+  if (confidenceBadge) {
+    const confPct = ((xai.confidence_score || 0.85) * 100).toFixed(1);
+    confidenceBadge.innerText = `Confidence: ${confPct}%`;
+  }
+
+  const summaryText = document.getElementById("xai-summary-text");
+  if (summaryText && xai.summary) {
+    summaryText.innerText = xai.summary;
+  }
+
+  const driverLabel = document.getElementById("xai-primary-driver-label");
+  if (driverLabel && xai.primary_driver) {
+    driverLabel.innerText = `Primary Driver: ${xai.primary_driver}`;
+  }
+
+  // Render Attributions
+  const attrContainer = document.getElementById("xai-attribution-list");
+  if (attrContainer && Array.isArray(xai.attributions)) {
+    attrContainer.innerHTML = xai.attributions.map(a => {
+      const isPos = a.direction === "positive";
+      const barColor = isPos ? "#16a34a" : "#ea580c";
+      const scoreBadgeColor = isPos ? "#dcfce7" : "#ffedd5";
+      const scoreTextColor = isPos ? "#15803d" : "#c2410c";
+      const sign = a.score > 0 ? "+" : "";
+
+      return `
+        <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 10px 12px;">
+          <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
+            <div style="display: flex; align-items: center; gap: 8px;">
+              <span style="font-weight: 600; font-size: 13px; color: #0f172a;">${a.feature}</span>
+              <span style="font-size: 11px; color: #64748b; background: #ffffff; border: 1px solid #cbd5e1; border-radius: 4px; padding: 1px 6px;">${a.metric_value || ""}</span>
+            </div>
+            <div style="display: flex; align-items: center; gap: 8px;">
+              <span style="font-size: 11px; font-weight: 700; background: ${scoreBadgeColor}; color: ${scoreTextColor}; padding: 2px 6px; border-radius: 4px;">Score: ${sign}${a.score}</span>
+              <span style="font-size: 12px; font-weight: 700; color: #1e293b;">${a.importance_pct}%</span>
+            </div>
+          </div>
+          <div style="background: #e2e8f0; height: 6px; border-radius: 3px; overflow: hidden; margin-bottom: 6px;">
+            <div style="background: ${barColor}; height: 100%; width: ${Math.min(100, Math.max(3, a.importance_pct))}%; border-radius: 3px; transition: width 0.4s ease;"></div>
+          </div>
+          <div style="font-size: 11px; color: #475569; line-height: 1.4;">${a.rationale || ""}</div>
+        </div>
+      `;
+    }).join("");
+  }
+
+  // Render Counterfactuals
+  const cfContainer = document.getElementById("xai-counterfactuals-list");
+  if (cfContainer && Array.isArray(xai.counterfactuals)) {
+    cfContainer.innerHTML = xai.counterfactuals.map(cf => {
+      return `
+        <div style="background: #fff1f2; border: 1px solid #fecdd3; border-radius: 6px; padding: 10px 12px;">
+          <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
+            <span style="font-weight: 600; font-size: 12px; color: #9f1239;">${cf.alternative}</span>
+            <span style="font-size: 10px; font-weight: 700; background: #ffe4e6; color: #be123c; padding: 2px 6px; border-radius: 4px; border: 1px solid #fda4af;">REJECTED</span>
+          </div>
+          <div style="display: flex; gap: 8px; margin-bottom: 6px; font-size: 11px;">
+            <span style="color: #be123c; font-weight: 600;">Penalty: ${cf.latency_delta_ms || "--"}</span>
+            <span style="color: #881337;">(${cf.speedup_factor || ""})</span>
+          </div>
+          <div style="font-size: 11px; color: #4c0519; line-height: 1.35;">${cf.rejection_reason || ""}</div>
+        </div>
+      `;
+    }).join("");
+  }
+}
+
+async function fetchXAIExplanation(metrics) {
+  try {
+    const resp = await fetch("/api/xai_explain", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        decision: {
+          selected_gpus: metrics.selected_gpus || [0],
+          work_distribution: metrics.work_distribution_dict || { "GPU0": 1.0 },
+          execution_mode: metrics.hardware_mode || "single_device",
+          chunk_size: 256,
+          communication_pattern: "nvlink_p2p"
+        },
+        task_info: {
+          kernel_name: activePreset === "02_custom" ? "custom" : (activePreset === "04_llm" ? "batched_infer" : "matmul"),
+          dim_0: 1024
+        },
+        metrics: {
+          t_exec_ms: parseFloat(metrics.kernel_compute_ms) || 1.0,
+          t_comm_ms: parseFloat(metrics.comm_latency_ms) || 0.0,
+          t_total_ms: parseFloat(metrics.total_latency_ms) || 1.0
+        }
+      })
+    });
+    const res = await resp.json();
+    if (res.success && res.explanation) {
+      renderXAIExplanation(res.explanation);
+    }
+  } catch (err) {
+    console.warn("Auto XAI explain fetch error:", err);
+  }
+}
+
+async function runWhatIfSimulation() {
+  const workload = document.getElementById("whatif-workload").value;
+  const size = parseInt(document.getElementById("whatif-size").value, 10) || 1024;
+  const target_gpus = parseInt(document.getElementById("whatif-gpus").value, 10) || 2;
+  const interconnect = document.getElementById("whatif-interconnect").value;
+
+  const resultContainer = document.getElementById("whatif-result-container");
+  if (!resultContainer) return;
+
+  resultContainer.style.display = "block";
+  resultContainer.innerHTML = `<span style="font-size: 12px; color: #0284c7;">⚡ Computing physics simulation for ${workload.toUpperCase()} over ${target_gpus} GPUs on ${interconnect.toUpperCase()}...</span>`;
+
+  try {
+    const resp = await fetch("/api/xai_whatif", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        workload: workload,
+        size: size,
+        target_gpus: target_gpus,
+        interconnect: interconnect
+      })
+    });
+    const data = await resp.json();
+    if (!data.success || !data.result) {
+      resultContainer.innerHTML = `<span style="color: #b91c1c; font-size: 12px;">Simulation failed: ${data.error || "Unknown error"}</span>`;
+      return;
+    }
+
+    const sim = data.result.simulation;
+    const isRecommended = sim.recommendation.toLowerCase().includes("recommended");
+    const recBg = isRecommended ? "#dcfce7" : "#fee2e2";
+    const recColor = isRecommended ? "#15803d" : "#b91c1c";
+
+    resultContainer.innerHTML = `
+      <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
+        <span style="font-size: 12px; font-weight: 700; color: #0f172a;">Simulated Results: ${workload.toUpperCase()} (N=${size})</span>
+        <span style="font-size: 11px; font-weight: 700; background: ${recBg}; color: ${recColor}; padding: 2px 8px; border-radius: 4px;">${sim.recommendation}</span>
+      </div>
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; margin-bottom: 10px;">
+        <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 4px; padding: 6px 8px;">
+          <div style="font-size: 10px; color: #64748b;">Predicted Runtime</div>
+          <div style="font-size: 14px; font-weight: 700; color: #0284c7;">${sim.predicted_runtime_ms} ms</div>
+        </div>
+        <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 4px; padding: 6px 8px;">
+          <div style="font-size: 10px; color: #64748b;">Single GPU Ref</div>
+          <div style="font-size: 14px; font-weight: 700; color: #475569;">${sim.single_gpu_ref_ms} ms</div>
+        </div>
+        <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 4px; padding: 6px 8px;">
+          <div style="font-size: 10px; color: #64748b;">Predicted Speedup</div>
+          <div style="font-size: 14px; font-weight: 700; color: #16a34a;">${sim.predicted_speedup}x</div>
+        </div>
+        <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 4px; padding: 6px 8px;">
+          <div style="font-size: 10px; color: #64748b;">Scaling Efficiency</div>
+          <div style="font-size: 14px; font-weight: 700; color: #7c3aed;">${sim.effective_efficiency}</div>
+        </div>
+      </div>
+      <div style="font-size: 11px; color: #334155; line-height: 1.4; background: #f0fdf4; border-left: 3px solid #16a34a; padding: 6px 10px; border-radius: 2px;">
+        ${data.result.explanation}
+      </div>
+    `;
+  } catch (err) {
+    resultContainer.innerHTML = `<span style="color: #b91c1c; font-size: 12px;">Simulation request failed: ${err.message}</span>`;
+  }
 }
 
 // ---------------------------------------------------------------------------

@@ -80,3 +80,46 @@ def submit_llm(
         model=model,
         decision_override=decision_override
     )
+
+
+def explain(
+    metrics: Dict[str, Any],
+    use_llm: bool = False
+) -> Any:
+    """
+    Synthesizes Explainable AI (XAI) feature attributions, contrastive reasoning,
+    and bottleneck analysis for a completed GPUHive execution metrics dictionary.
+    """
+    from gpuhive_runtime.xai.explainer import DecisionExplainer
+    explainer = DecisionExplainer()
+    decision = metrics.get("decision", {})
+    task_info = metrics.get("task_info", {})
+    telemetry = metrics.get("telemetry", {})
+    baselines = metrics.get("baselines", {})
+    return explainer.explain(
+        decision=decision,
+        task_info=task_info,
+        telemetry=telemetry,
+        metrics=metrics,
+        baselines=baselines,
+        use_llm=use_llm
+    )
+
+
+def simulate_whatif(
+    workload: str = "matmul",
+    size: int = 1024,
+    target_gpus: int = 2,
+    interconnect: str = "nvlink"
+) -> Dict[str, Any]:
+    """
+    Simulates hypothetical execution scenarios across varying GPU counts,
+    cluster interconnect topologies (NVLink / PCIe / RPC), and tensor sizes.
+    """
+    from gpuhive_runtime.xai.counterfactual import CounterfactualEngine
+    return CounterfactualEngine.simulate_whatif(
+        workload=workload,
+        size=size,
+        target_gpus=target_gpus,
+        interconnect=interconnect
+    )

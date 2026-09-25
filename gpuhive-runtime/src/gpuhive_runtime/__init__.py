@@ -2,7 +2,7 @@
 GPUHive Runtime Abstraction Layer.
 """
 
-from gpuhive_runtime.api.submit import submit, submit_custom, submit_llm
+from gpuhive_runtime.api.submit import submit, submit_custom, submit_llm, explain, simulate_whatif
 from gpuhive_runtime.orchestrator import GPUHiveOrchestrator
 from gpuhive_runtime.security.codegate import CodeGateValidator, CodeGateSecurityError
 from gpuhive_runtime.cache.binary_cache import BinaryCache
@@ -21,6 +21,8 @@ __all__ = [
     "submit",
     "submit_custom",
     "submit_llm",
+    "explain",
+    "simulate_whatif",
     "GPUHiveOrchestrator",
     "CodeGateValidator",
     "CodeGateSecurityError",

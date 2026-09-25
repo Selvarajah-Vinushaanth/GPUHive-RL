@@ -293,6 +293,21 @@ class GPUHiveDashboardHandler(BaseHTTPRequestHandler):
         elif self.path == "/api/cache_info":
             from gpuhive_runtime.cache.binary_cache import BinaryCache
             self._send_json(BinaryCache().get_stats())
+        elif self.path.startswith("/api/xai_whatif"):
+            from urllib.parse import parse_qs, urlparse
+            from gpuhive_runtime.xai.counterfactual import CounterfactualEngine
+            qs = parse_qs(urlparse(self.path).query)
+            workload = qs.get("workload", ["matmul"])[0]
+            size = int(qs.get("size", [1024])[0])
+            target_gpus = int(qs.get("target_gpus", [2])[0])
+            interconnect = qs.get("interconnect", ["nvlink"])[0]
+            res = CounterfactualEngine.simulate_whatif(
+                workload=workload,
+                size=size,
+                target_gpus=target_gpus,
+                interconnect=interconnect
+            )
+            self._send_json({"success": True, "result": res})
         elif self.path == "/favicon.ico":
             self.send_response(204)
             self.end_headers()
@@ -375,8 +390,51 @@ class GPUHiveDashboardHandler(BaseHTTPRequestHandler):
             from gpuhive.webui.training_dashboard import TRAINING_MANAGER
             res = TRAINING_MANAGER.test_policy_inference(payload.get("task", "matmul"), int(payload.get("size", 2048)))
             self._send_json({"success": True, "result": res})
+        elif self.path == "/api/xai_explain":
+            self._handle_xai_explain(payload)
+        elif self.path == "/api/xai_whatif":
+            self._handle_xai_whatif(payload)
         else:
             self.send_error(404, "Endpoint not found")
+
+    def _handle_xai_explain(self, payload: Dict[str, Any]):
+        try:
+            from gpuhive_runtime.xai.explainer import DecisionExplainer
+            explainer = DecisionExplainer()
+            decision = payload.get("decision", {})
+            task_info = payload.get("task_info", {})
+            telemetry = payload.get("telemetry", {})
+            metrics = payload.get("metrics", {})
+            baselines = payload.get("baselines", {})
+            use_llm = bool(payload.get("use_llm", False))
+            exp = explainer.explain(
+                decision=decision,
+                task_info=task_info,
+                telemetry=telemetry,
+                metrics=metrics,
+                baselines=baselines,
+                use_llm=use_llm,
+            )
+            self._send_json({"success": True, "explanation": exp.to_dict()})
+        except Exception as e:
+            self._send_json({"success": False, "error": str(e)}, status=500)
+
+    def _handle_xai_whatif(self, payload: Dict[str, Any]):
+        try:
+            from gpuhive_runtime.xai.counterfactual import CounterfactualEngine
+            workload = payload.get("workload", "matmul")
+            size = int(payload.get("size", 1024))
+            target_gpus = int(payload.get("target_gpus", 2))
+            interconnect = payload.get("interconnect", "nvlink")
+            res = CounterfactualEngine.simulate_whatif(
+                workload=workload,
+                size=size,
+                target_gpus=target_gpus,
+                interconnect=interconnect,
+            )
+            self._send_json({"success": True, "result": res})
+        except Exception as e:
+            self._send_json({"success": False, "error": str(e)}, status=500)
 
     def _handle_run_code(self, payload: Dict[str, Any]):
         """Executes user code or presets in a dedicated Python subprocess with full GPUHive runtime access."""
@@ -708,7 +766,8 @@ class GPUHiveDashboardHandler(BaseHTTPRequestHandler):
                     "equal_split_ms": equal_split_ms,
                     "gpuhive_rl_ms": gpuhive_ms,
                     "speedup_vs_single": speedup
-                }
+                },
+                "xai": metrics.get("xai")
             })
         except Exception as e:
             self._send_json({"error": str(e)}, status=500)
