@@ -56,6 +56,10 @@
           <span class="tab-py-icon">py</span>
           <span>06_pytorch_interop.py</span>
         </button>
+        <button class="editor-tab" data-preset="07_cluster" onclick="selectPreset('07_cluster')">
+          <span class="tab-py-icon">py</span>
+          <span>07_multi_node.py</span>
+        </button>
         <button class="editor-tab" data-preset="scratchpad" onclick="selectPreset('scratchpad')">
           <span class="tab-py-icon">py</span>
           <span>scratchpad.py</span>
@@ -106,6 +110,17 @@
               <span class="section-title">Live GPU Memory &amp; Hardware Telemetry</span>
             </div>
             <span class="telemetry-poll-badge">● Auto-polling 3s</span>
+          </div>
+          <!-- FLEET TOPOLOGY BANNER (Shown in Multi-Node Mode) -->
+          <div id="fleet-topology-banner" class="fleet-topology-banner" style="display: none; background: #ffffff; border: 1px solid #bfdbfe; border-radius: 8px; padding: 10px 14px; margin-bottom: 12px; box-shadow: 0 1px 2px rgba(37,99,235,0.05);">
+            <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
+              <div style="display: flex; align-items: center; gap: 10px;">
+                <span class="status-badge-lg" id="fleet-node-count" style="background: #dcfce7; color: #15803d; font-weight: 700; padding: 3px 8px; font-size: 11px;">3/3 Nodes Online</span>
+                <span style="font-size: 12px; color: #475569;">Fleet VRAM: <strong id="fleet-total-vram" style="color: #0f172a;">48.0 GB</strong></span>
+                <span style="font-size: 12px; color: #475569;">Fabric: <strong id="fleet-fabric" style="color: #0284c7;">LAN / Zero-Copy RPC</strong></span>
+              </div>
+              <span style="font-size: 11px; background: #eff6ff; color: #1d4ed8; padding: 2px 8px; border-radius: 12px; font-weight: 600;">Multi-Node Fleet Active</span>
+            </div>
           </div>
           <div class="gpu-gauge-grid" id="gpu-gauge-grid"></div>
         </div>
@@ -264,6 +279,18 @@
               <span id="quick-speedup-pill" class="quick-speedup-pill">--</span>
             </div>
             <div id="quick-baseline-chips" class="quick-baseline-chips"></div>
+          </div>
+
+          <!-- MULTI-NODE FLEET EXECUTION BREAKDOWN (Shown when Multi-Node execution occurs) -->
+          <div id="fleet-execution-breakdown" class="stream-timeline-card" style="display: none; border: 1px solid #bfdbfe; margin-bottom: 16px;">
+            <div class="stream-timeline-head" style="border-bottom: 1px solid #e2e8f0; padding-bottom: 8px;">
+              <div style="display: flex; align-items: center; gap: 8px;">
+                <span class="status-dot"></span>
+                <span class="stream-timeline-title" style="color: #1e40af;">🌐 Distributed Multi-Node Fleet Execution Breakdown</span>
+              </div>
+              <span id="fleet-diff-pill" style="font-size: 11px; background: #dcfce7; color: #15803d; padding: 2px 8px; border-radius: 12px; font-weight: 600;">Max Diff: 0.000 (PASSED)</span>
+            </div>
+            <div id="fleet-nodes-breakdown-container" style="padding: 10px 0;"></div>
           </div>
 
           <!-- CUDA STREAM GANTT TIMELINE -->

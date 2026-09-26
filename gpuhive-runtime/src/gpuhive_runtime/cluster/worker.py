@@ -1,0 +1,171 @@
+"""
+GPUHive Distributed Worker Daemon: Runs on cluster worker nodes to execute remote GPU slices.
+"""
+
+import json
+import time
+import socket
+import logging
+from typing import Optional, Dict, Any
+from http.server import HTTPServer, BaseHTTPRequestHandler
+from socketserver import ThreadingMixIn
+import numpy as np
+
+from gpuhive_runtime.cluster.protocol import TensorProtocol
+
+log = logging.getLogger("gpuhive.cluster.worker")
+
+
+class ThreadedWorkerServer(ThreadingMixIn, HTTPServer):
+    """Multi-threaded HTTP worker server."""
+    daemon_threads = True
+    allow_reuse_address = True
+
+
+class WorkerRequestHandler(BaseHTTPRequestHandler):
+    """HTTP Request Handler for remote GPU task dispatching and telemetry."""
+
+    def log_message(self, format: str, *args: Any) -> None:
+        pass  # Suppress default stdout logging for high-throughput execution
+
+    def do_GET(self) -> None:
+        if self.path in ["/health", "/api/health"]:
+            self._send_json({"status": "ok", "role": "worker", "timestamp": time.time()})
+        elif self.path in ["/telemetry", "/api/telemetry"]:
+            self._handle_telemetry()
+        else:
+            self.send_error(404, "Not Found")
+
+    def do_POST(self) -> None:
+        if self.path in ["/execute", "/api/execute"]:
+            self._handle_execute()
+        else:
+            self.send_error(404, "Not Found")
+
+    def _send_json(self, data: Dict[str, Any], status: int = 200) -> None:
+        resp = json.dumps(data).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(resp)))
+        self.end_headers()
+        self.wfile.write(resp)
+
+    def _handle_telemetry(self) -> None:
+        """Reads real local NVML GPU telemetry or provides CPU simulator fallback."""
+        from gpuhive_runtime.webui import get_local_gpu_devices
+
+
+        devices = get_local_gpu_devices()
+        info = {
+            "status": "online",
+            "backend": "CUDA_NCCL_NATIVE",
+            "devices": devices,
+            "hostname": socket.gethostname(),
+        }
+        self._send_json(info)
+
+    def _handle_execute(self) -> None:
+        """Executes a workload slice on the local GPU and returns result tensor."""
+        from gpuhive_runtime.api.submit import get_default_orchestrator
+
+        content_len = int(self.headers.get("Content-Length", 0))
+        if content_len == 0:
+            self.send_error(400, "Empty payload")
+            return
+
+        body = self.rfile.read(content_len)
+        try:
+            tensors, metadata = TensorProtocol.deserialize_tensors(body)
+            workload = metadata.get("workload", "matmul")
+            decision_override = metadata.get("decision", None)
+            host = socket.gethostname()
+
+            print(f"[+] [GPU Worker {host}] >>> Received compute slice for workload '{workload}' ({content_len / 1024:.1f} KB)...", flush=True)
+
+            orch = get_default_orchestrator()
+            orch._in_cluster_dispatch = True
+            t0 = time.perf_counter()
+            for param_k in ["op", "iterations", "kernel_name", "merge"]:
+                if param_k in metadata and param_k not in tensors:
+                    tensors[param_k] = metadata[param_k]
+
+            # Coerce scalar/string parameters to native Python primitives
+            if "op" in tensors:
+                op_val = tensors["op"]
+                if hasattr(op_val, "item"):
+                    tensors["op"] = str(op_val.item())
+                elif isinstance(op_val, np.ndarray):
+                    tensors["op"] = str(op_val.tolist())
+                else:
+                    tensors["op"] = str(op_val)
+
+            if "iterations" in tensors:
+                it_val = tensors["iterations"]
+                if hasattr(it_val, "item"):
+                    tensors["iterations"] = int(it_val.item())
+                else:
+                    tensors["iterations"] = int(it_val)
+
+            if workload == "custom":
+                kernel_code = metadata.get("kernel_code", "")
+                if not kernel_code and "__kernel_code__" in tensors:
+                    kernel_code = bytes(tensors.pop("__kernel_code__")).decode("utf-8")
+                elif "__kernel_code__" in tensors:
+                    tensors.pop("__kernel_code__")
+
+                first_arr = next(iter(tensors.values())) if tensors else None
+                default_len = first_arr.shape[0] if first_arr is not None else 1024
+                out_shape = tuple(metadata.get("output_shape", (default_len,)))
+                res, metrics = orch.submit_custom(
+                    kernel_code=kernel_code,
+                    inputs=tensors,
+                    output_shape=out_shape,
+                    merge=metadata.get("merge", "CONCAT_DIM0"),
+                    decision_override=decision_override
+                )
+            else:
+                res, metrics = orch.submit(workload, tensors, decision_override=decision_override)
+            t_exec = (time.perf_counter() - t0) * 1000.0
+
+            if hasattr(res, "detach"):
+                res = res.detach().cpu().numpy()
+            elif hasattr(res, "numpy"):
+                res = res.numpy()
+            elif not isinstance(res, np.ndarray):
+                res = np.array(res)
+
+            shape_desc = res.shape if res.shape else f"scalar={float(res):.4f}"
+            print(f"[+] [GPU Worker {host}] <<< Executed slice on local GPU in {t_exec:.2f} ms -> Returning {shape_desc} result.", flush=True)
+
+            metrics["worker_total_latency_ms"] = t_exec
+            metrics["worker_host"] = host
+
+            out_bytes = TensorProtocol.serialize_tensors({"output": res}, {"metrics": metrics})
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", str(len(out_bytes)))
+            self.end_headers()
+            self.wfile.write(out_bytes)
+        except Exception as exc:
+            import traceback
+            tb_str = traceback.format_exc()
+            print(f"[-] [GPU Worker {socket.gethostname()}] Error executing slice: {exc}\n{tb_str}", flush=True)
+            err_bytes = json.dumps({"error": str(exc), "traceback": tb_str}).encode("utf-8")
+            self.send_response(500)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(err_bytes)))
+            self.end_headers()
+            self.wfile.write(err_bytes)
+
+
+def run_worker_daemon(host: str = "0.0.0.0", port: int = 8765) -> None:
+    """Starts the GPUHive Worker Daemon service."""
+    server = ThreadedWorkerServer((host, port), WorkerRequestHandler)
+    print(f"[+] GPUHive Worker Daemon started on http://{host}:{port}")
+    print(f"    - Ready to receive distributed GPU compute slices...")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\n[*] Stopping GPUHive Worker Daemon...")
+        server.server_close()
+

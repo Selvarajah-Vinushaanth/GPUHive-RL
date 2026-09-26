@@ -153,6 +153,32 @@ class TrainingPipeline:
         self.results.append(self._stage_pretrain(progress))
         self.results.append(self._stage_finetune(progress))
 
+        # Guarantee canonical discovery: copy latest completed stage policy to canonical locations
+        try:
+            import os
+            import shutil
+            final_artefact = None
+            for res in reversed(self.results):
+                if res.artefact and Path(res.artefact).is_file():
+                    final_artefact = Path(res.artefact)
+                    break
+            if final_artefact is not None:
+                os.environ["GPUHIVE_POLICY"] = str(final_artefact)
+                for dest_dir in [
+                    Path.cwd() / "artifacts" / "policies",
+                    Path.cwd() / "gpuhive-rl" / "artifacts" / "policies",
+                    Path.home() / ".cache" / "gpuhive",
+                ]:
+                    dest_dir.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(final_artefact, dest_dir / "policy_latest.npz")
+                    shutil.copy2(final_artefact, dest_dir / "policy_studio_latest.npz")
+                    json_src = final_artefact.with_suffix(".json")
+                    if json_src.is_file():
+                        shutil.copy2(json_src, dest_dir / "policy_latest.json")
+                        shutil.copy2(json_src, dest_dir / "policy_studio_latest.json")
+        except Exception as e:
+            log.warning("could not update canonical latest policy: %s", e)
+
         summary = {
             "config": cfg.to_dict(),
             "stages": [r.to_dict() for r in self.results],

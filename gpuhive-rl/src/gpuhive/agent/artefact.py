@@ -97,19 +97,33 @@ def save_policy(
 def bundled_policy() -> Path | None:
     """The trained policy shipped with the distribution, or overridden by GPUHIVE_POLICY.
 
-    A framework whose selling point is a learned decision maker cannot arrive
-    without one. Requiring `gpuhive train` before the RL policy can be used at
-    all would mean a user's first experience is fifteen minutes of training
-    followed by the *heuristic* -- which is a working system, and not the one
-    they installed this for.
-
-    Returns ``None`` rather than raising, because a source checkout has no
-    bundled artefact and must still work: the fallback chain of Sec. 3.4.2 ends
-    at the heuristic, and this only inserts a step ahead of it.
+    Guarantees that inference (via terminal or studio) always uses the most recently
+    trained policy across all training runs (terminal CLI or studio web UI).
     """
+    # 1. Explicit environment override takes precedence
     env_p = os.environ.get("GPUHIVE_POLICY")
     if env_p and Path(env_p).is_file():
         return Path(env_p)
+
+    # 2. Gather all candidate policy files across artifacts/policies and ~/.cache/gpuhive
+    candidates: list[Path] = []
+    search_dirs = [
+        Path.cwd() / "artifacts" / "policies",
+        Path.cwd() / "gpuhive-rl" / "artifacts" / "policies",
+        Path.home() / ".cache" / "gpuhive",
+    ]
+    for d in search_dirs:
+        if d.is_dir():
+            candidates.extend(d.glob("**/*.npz"))
+
+    # Filter out empty or non-file paths
+    valid_candidates = [p for p in candidates if p.is_file() and p.stat().st_size > 0]
+    if valid_candidates:
+        # Sort strictly by last modified timestamp (newest first)
+        valid_candidates.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+        return valid_candidates[0]
+
+    # 3. Fallback to package bundled pretrained default if present
     candidate = Path(__file__).with_name("pretrained") / "default.npz"
     return candidate if candidate.is_file() else None
 

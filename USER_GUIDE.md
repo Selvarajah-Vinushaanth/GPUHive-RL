@@ -349,3 +349,52 @@ All generated code passes through **Security Gate 2** before compilation. Gate 2
 1. No prohibited system calls (`system()`, `fork()`, `execve()`, `kill()`) are present.
 2. No dangerous POSIX socket or file descriptor operations are performed.
 3. Thread block dimensions and array bounds conform to the allocated partition ranges.
+
+---
+
+## 8. Multi-Node Distributed Cluster Setup (Fleet Execution)
+
+GPUHive natively supports distributed execution across multiple networked servers (e.g. `gpuhive1`, `gpuhive2`, `gpuhive3`).
+
+### Step 1: Launch Worker Daemons on Remote Servers
+On each remote worker machine (e.g. `10.8.100.16` and `10.8.100.17`), start the GPUHive worker daemon:
+```bash
+gpuhive worker --host 0.0.0.0 --port 8765
+```
+
+### Step 2: Configure Fleet on the Coordinator Node
+On the coordinator head node (e.g. `10.8.100.15`), cluster nodes are configured automatically via `cluster.yaml` or `.env`:
+```bash
+# Option A: Edit cluster.yaml directly, or copy .env.example to .env
+cp .env.example .env
+
+# Option B: Or export nodes dynamically via environment variable
+export GPUHIVE_NODES="10.8.100.15:8765,10.8.100.16:8765,10.8.100.17:8765"
+```
+
+
+### Step 3: Verify Cluster Fleet Status
+Query all fleet nodes and their GPUs:
+```bash
+gpuhive cluster status
+```
+Output:
+```text
+==================================================================
+                GPUHive Multi-Node Fleet Status                   
+==================================================================
+Node       Host Address           Status     Ping       GPUs
+------------------------------------------------------------------
+gpuhive1   10.8.100.15:8765       ONLINE     0.1 ms     NVIDIA RTX 4070 (16376MB)
+gpuhive2   10.8.100.16:8765       ONLINE     1.2 ms     NVIDIA RTX 4070 (16376MB)
+gpuhive3   10.8.100.17:8765       ONLINE     1.4 ms     NVIDIA RTX 4070 (16376MB)
+==================================================================
+[+] Total Active Cluster Nodes: 3/3 | Total Fleet GPUs: 3
+```
+
+### Step 4: Run Workloads Across the Multi-Node Fleet
+Now simply run any workload or example:
+```bash
+python3 examples/01_standard_workload_gemm.py
+```
+GPUHive's RL Decision Plane partitions the workload across all 3 nodes, streams the slices concurrently over high-speed binary RPC, and merges the final outputs seamlessly!

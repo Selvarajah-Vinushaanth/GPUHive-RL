@@ -54,8 +54,10 @@ def main():
             print(f"    - LLM Query Latency  : {metrics.get('llm_latency_ms', 0):.2f} ms")
         print(f"    - Security Gate 2    : PASSED (No dangerous syscalls)")
         print(f"    - Output Shape       : {result.shape}")
-        print(f"    - First 5 Results    : {result[:5]}")
         print(f"    - Execution Time     : {metrics.get('t_exec_ms', 0):.2f} ms")
+        print(f"    - Hardware Mode      : {metrics.get('hardware_mode', 'NATIVE')}")
+        if "participating_nodes" in metrics:
+            print(f"    - Participating Nodes: {metrics.get('participating_nodes')}")
         print(f"    - JIT Cached Binary  : {metrics.get('cached_binary')}")
         print("\n[+] LLM-Generated CUDA Source Code:")
         print("-" * 50)
@@ -86,10 +88,13 @@ def main():
         )
 
         print("[+] Execution Succeeded!")
+        print(f"    - Hardware Mode      : {metrics.get('hardware_mode', 'NATIVE')}")
+        if "participating_nodes" in metrics:
+            print(f"    - Participating Nodes: {metrics.get('participating_nodes')}")
         print(f"    - Security Gate 2    : PASSED")
         print(f"    - Output Shape       : {result.shape}")
         print(f"    - First 5 Results    : {result[:5]}")
-        print(f"    - JIT Cached Binary  : {metrics['cached_binary']}")
+        print(f"    - JIT Cached Binary  : {metrics.get('cached_binary')}")
 
 if __name__ == "__main__":
     main()

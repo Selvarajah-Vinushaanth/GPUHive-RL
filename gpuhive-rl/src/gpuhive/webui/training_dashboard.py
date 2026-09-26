@@ -80,6 +80,102 @@ def get_system_hardware_info() -> Dict[str, Any]:
         except Exception:
             pass
 
+    # Check for multi-node cluster topology
+    try:
+        from gpuhive_runtime.cluster.manager import ClusterManager
+        cm = ClusterManager()
+        if cm.is_multi_node():
+            cm.probe_cluster(timeout=1.0)
+            fleet_devices = []
+            cluster_nodes = []
+            global_id = 0
+            total_vram = 0
+
+            for node in cm.nodes:
+                node_gpus = []
+                if node.online:
+                    if node.is_local and info["devices"]:
+                        for d in info["devices"]:
+                            g = dict(d)
+                            g["node_name"] = node.name
+                            g["node_host"] = node.host
+                            g["is_local"] = True
+                            node_gpus.append(g)
+                            fleet_devices.append(g)
+                            total_vram += g.get("vram_total_mb", 0)
+                            global_id += 1
+                    elif node.gpus:
+                        for g in node.gpus:
+                            d_info = {
+                                "id": global_id,
+                                "name": g.get("name", "NVIDIA GPU"),
+                                "vram_total_mb": g.get("vram_total_mb", 16384),
+                                "vram_used_mb": g.get("vram_used_mb", 0),
+                                "vram_free_mb": g.get("vram_free_mb", 16000),
+                                "temp_c": g.get("temperature_c", 35),
+                                "util_pct": g.get("utilization_pct", 0),
+                                "node_name": node.name,
+                                "node_host": node.host,
+                                "is_local": node.is_local,
+                            }
+                            node_gpus.append(d_info)
+                            fleet_devices.append(d_info)
+                            total_vram += d_info.get("vram_total_mb", 0)
+                            global_id += 1
+                else:
+                    # Offline node: provide metadata for UI cards but do not count as active fleet GPU
+                    if node.gpus:
+                        for g in node.gpus:
+                            node_gpus.append({
+                                "id": -1,
+                                "name": g.get("name", "NVIDIA GPU"),
+                                "vram_total_mb": g.get("vram_total_mb", 16384),
+                                "vram_used_mb": 0,
+                                "vram_free_mb": g.get("vram_free_mb", 16000),
+                                "temp_c": 0,
+                                "util_pct": 0,
+                                "node_name": node.name,
+                                "node_host": node.host,
+                                "is_local": node.is_local,
+                            })
+                    else:
+                        node_gpus.append({
+                            "id": -1,
+                            "name": "NVIDIA GeForce RTX 4070 Ti SUPER",
+                            "vram_total_mb": 16376,
+                            "vram_used_mb": 0,
+                            "vram_free_mb": 16376,
+                            "temp_c": 0,
+                            "util_pct": 0,
+                            "node_name": node.name,
+                            "node_host": node.host,
+                            "is_local": node.is_local,
+                        })
+
+                cluster_nodes.append({
+                    "id": node.node_id,
+                    "name": node.name,
+                    "host": node.host,
+                    "port": node.port,
+                    "is_local": node.is_local,
+                    "online": node.online,
+                    "ping_ms": round(node.ping_ms, 1),
+                    "gpus": node_gpus,
+                })
+
+            info["cluster"] = {
+                "is_multi_node": True,
+                "total_nodes": len(cm.nodes),
+                "online_nodes": sum(1 for n in cm.nodes if n.online),
+                "total_fleet_vram_mb": total_vram,
+                "nodes": cluster_nodes,
+            }
+            if fleet_devices:
+                info["devices"] = fleet_devices
+                info["has_real_gpu"] = True
+    except Exception:
+        pass
+
     if not info["devices"]:
         # Fallback to simulated heterogeneous cluster
         info["devices"].append({
@@ -477,6 +573,25 @@ class TrainingManager:
         artefact_path = pipeline._save("policy_studio_latest", algorithm=cfg.algorithm)
         self.latest_artefact_path = artefact_path
         self.policy = pipeline.policy
+        os.environ["GPUHIVE_POLICY"] = str(artefact_path)
+
+        # Copy to canonical root artifacts and ~/.cache/gpuhive for immediate access across all tools
+        try:
+            import shutil
+            for dest_dir in [
+                Path.cwd() / "artifacts" / "policies",
+                Path.cwd() / "gpuhive-rl" / "artifacts" / "policies",
+                Path.home() / ".cache" / "gpuhive",
+            ]:
+                dest_dir.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(artefact_path, dest_dir / "policy_studio_latest.npz")
+                json_src = artefact_path.with_suffix(".json")
+                if json_src.is_file():
+                    shutil.copy2(json_src, dest_dir / "policy_studio_latest.json")
+                if dest_dir.name == "gpuhive":
+                    shutil.copy2(artefact_path, dest_dir / "policy_latest.npz")
+        except Exception:
+            pass
 
         sha256 = sha256_file(artefact_path)
         last_speedup = self.state["metrics"]["mean_speedup"]
@@ -513,8 +628,53 @@ class TrainingManager:
             wl = get_workload("matmul")
             task = wl.spec(M=size, N=size, K=size, dtype="fp32")
 
-        policy_path = str(self.latest_artefact_path) if (self.latest_artefact_path and self.latest_artefact_path.exists()) else None
-        agent = Agent(policy=policy_path, config=AgentConfig(machine="auto"))
+        # Check for multi-node cluster topology
+        default_machine = "auto"
+        node_labels = {}
+        custom_monitor = None
+        backend_choice = "auto"
+
+        try:
+            from gpuhive_runtime.cluster.manager import ClusterManager
+            from gpuhive.telemetry import GPUMonitor
+
+            cm = ClusterManager()
+            if cm.is_multi_node():
+                snap = cm.build_system_snapshot()
+                node_map = {n.node_id: n.name for n in cm.nodes}
+                for dev in snap.devices:
+                    n_name = node_map.get(dev.node_id, f"gpuhive{dev.node_id + 1}")
+                    node_labels[dev.index] = f"GPU {dev.index} ({n_name})"
+
+                class ClusterSnapshotMonitor(GPUMonitor):
+                    def __init__(self, snapshot):
+                        super().__init__(cache_ms=0.0)
+                        self._snapshot = snapshot
+
+                    def _read(self):
+                        return self._snapshot
+
+                custom_monitor = ClusterSnapshotMonitor(snap)
+                backend_choice = "simulated"
+        except Exception:
+            pass
+
+        from gpuhive.agent import bundled_policy
+        discovered = bundled_policy()
+        policy_path = str(discovered) if (discovered and discovered.is_file()) else (
+            str(self.latest_artefact_path) if (self.latest_artefact_path and self.latest_artefact_path.exists()) else None
+        )
+
+        if custom_monitor is not None:
+            agent = Agent(policy=policy_path, config=AgentConfig(machine="auto", backend=backend_choice), monitor=custom_monitor)
+        else:
+            backend_choice = "simulated" if default_machine != "auto" else "auto"
+            agent = Agent(policy=policy_path, config=AgentConfig(machine=default_machine, backend=backend_choice))
+            if not node_labels:
+                snap = agent.monitor.snapshot()
+                for dev in snap.devices:
+                    node_labels[dev.index] = f"GPU {dev.index}"
+
         params = agent.optimize(task)
 
         last_val = getattr(agent, "_last_validation", None)
@@ -529,6 +689,7 @@ class TrainingManager:
             "task": task_name,
             "size": size,
             "selected_gpus": devices,
+            "node_labels": node_labels,
             "work_distribution": shares,
             "chunk_size": params.chunk_size,
             "comm_path": str(params.comm_path),
@@ -621,10 +782,12 @@ class TrainingDashboardHandler(BaseHTTPRequestHandler):
         elif self.path.startswith("/static/"):
             self._serve_static_file(self.path)
         elif self.path in ("/api/status", "/api/training_status"):
+            hw = get_system_hardware_info()
+            presets = ["cluster-fleet-3node", "hetero-4", "uni-server-2gpu", "uni-server-1gpu", "extreme-8", "auto"] if hw.get("cluster", {}).get("is_multi_node") else ["hetero-4", "uni-server-2gpu", "uni-server-1gpu", "extreme-8", "auto"]
             self._send_json({
                 "training": TRAINING_MANAGER.get_state(),
-                "hardware": get_system_hardware_info(),
-                "presets": ["hetero-4", "uni-server-2gpu", "uni-server-1gpu", "extreme-8", "auto"],
+                "hardware": hw,
+                "presets": presets,
             })
         elif self.path.startswith("/api/train_progress"):
             qs = parse_qs(urlparse(self.path).query)

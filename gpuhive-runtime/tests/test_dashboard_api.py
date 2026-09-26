@@ -13,6 +13,8 @@ import urllib.request
 from http.server import HTTPServer
 import pytest
 from gpuhive_runtime.dashboard import GPUHiveDashboardHandler
+from gpuhive_runtime.webui import GPUHiveDashboardHandler
+
 
 
 class ThreadedServer(HTTPServer):
@@ -96,21 +98,42 @@ def test_dashboard_run_scaling_sweep_matmul(dashboard_server):
             assert r["speedup_vs_single"] > 0
 
 
-def test_dashboard_run_scaling_sweep_analytical(dashboard_server):
+def test_dashboard_run_scaling_sweep_all_workloads(dashboard_server):
     url = f"{dashboard_server}/api/run_scaling_sweep"
-    payload = {
-        "workload": "conv2d",
-        "sizes": [256, 512]
-    }
-    req = urllib.request.Request(
-        url,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"}
-    )
-    with urllib.request.urlopen(req, timeout=10) as resp:
-        assert resp.status == 200
-        data = json.loads(resp.read().decode("utf-8"))
-        assert data["workload"] == "conv2d"
-        assert len(data["results"]) == 2
-        assert data["max_speedup"] > 0  # real hardware: speedup may be <1 on single-GPU dev server
+    for wl in ["stencil", "reduce", "batched_infer"]:
+        payload = {"workload": wl, "sizes": [128, 256]}
+        req = urllib.request.Request(
+            url,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"}
+        )
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            assert resp.status == 200
+            data = json.loads(resp.read().decode("utf-8"))
+            assert data["workload"] == wl
+            assert len(data["results"]) == 2
+            for r in data["results"]:
+                assert r["gpuhive_ms"] > 0
+                assert r["single_gpu_ms"] > 0
+                assert r["equal_split_ms"] > 0
+
+
+def test_dashboard_run_benchmark_all_workloads(dashboard_server):
+    url = f"{dashboard_server}/api/run_benchmark"
+    for wl in ["matmul", "conv2d", "stencil", "reduce", "batched_infer"]:
+        payload = {"workload": wl, "size": 256}
+        req = urllib.request.Request(
+            url,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"}
+        )
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            assert resp.status == 200
+            data = json.loads(resp.read().decode("utf-8"))
+            assert data["workload"] == wl
+            assert data["total_latency_ms"] > 0
+            assert "baselines" in data
+            assert data["baselines"]["single_gpu_ms"] > 0
+            assert data["baselines"]["equal_split_ms"] > 0
+
 
