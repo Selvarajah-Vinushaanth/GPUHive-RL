@@ -211,8 +211,10 @@ class ClusterManager:
         return len(self.nodes) > 1
 
     def probe_cluster(self, timeout: float = 2.0) -> List[ClusterNode]:
-        """Probes all cluster nodes, measures network ping, and gathers live GPU telemetry."""
-        for node in self.nodes:
+        """Probes all cluster nodes concurrently, measures network ping, and gathers live GPU telemetry."""
+        from concurrent.futures import ThreadPoolExecutor
+
+        def _probe_node(node: ClusterNode):
             if node.is_local:
                 # Local telemetry via direct local GPU inspection (avoids recursive probe & duplicate GPUs)
                 try:
@@ -236,9 +238,17 @@ class ClusterManager:
                             node.online = True
                             node.ping_ms = (time.perf_counter() - t0) * 1000.0
                             node.last_seen = time.time()
+                        else:
+                            node.online = False
+                            node.ping_ms = 999.0
                 except Exception:
                     node.online = False
                     node.ping_ms = 999.0
+
+        if self.nodes:
+            with ThreadPoolExecutor(max_workers=max(1, len(self.nodes))) as executor:
+                list(executor.map(_probe_node, self.nodes))
+
         return self.nodes
 
     def build_system_snapshot(self) -> Any:

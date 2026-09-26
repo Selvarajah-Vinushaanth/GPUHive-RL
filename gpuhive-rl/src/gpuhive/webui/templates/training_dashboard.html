@@ -42,20 +42,30 @@
     <section class="controls-pane">
       <div class="pane-scroll-area">
 
-        <!-- MULTI-NODE FLEET TOPOLOGY PANEL (Shown when is_multi_node is active) -->
+        <!-- MULTI-NODE FLEET TOPOLOGY PANEL (Shown when cluster-fleet preset is selected) -->
         <div id="fleet-topology-panel" class="card-section" style="display: none; border-left: 3px solid #2563eb;">
-          <div class="section-header">
+          <div class="section-header" style="cursor: pointer;" id="fleet-topology-header" title="Click to collapse / expand fleet details">
             <div class="section-title-group">
               <span class="section-icon">🌐</span>
               <span class="section-title">Multi-Node Fleet Topology</span>
             </div>
-            <span class="badge-accent" id="fleet-status-badge">3/3 Nodes Online</span>
+            <div style="display: flex; align-items: center; gap: 8px;">
+              <span class="badge-accent" id="fleet-status-badge">Fleet Active</span>
+              <button type="button" id="btn-toggle-fleet" class="btn btn-sm btn-secondary" style="padding: 2px 8px; font-size: 11px;">
+                <span id="fleet-toggle-text">Show Details ▾</span>
+              </button>
+            </div>
           </div>
-          <div class="section-subtitle">
-            Distributed GPU cluster topology discovered via <code>cluster.yaml</code>:
+          <div id="fleet-summary-bar" style="display: block; font-size: 11px; color: #475569; margin-top: 6px; padding: 6px 10px; background: #f8fafc; border-radius: 4px; border: 1px solid #e2e8f0;">
+            <!-- Rendered compact summary dynamically -->
           </div>
-          <div id="fleet-nodes-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; margin-top: 10px;">
-            <!-- Rendered dynamically -->
+          <div id="fleet-details-container" style="display: none;">
+            <div class="section-subtitle">
+              Distributed GPU cluster topology discovered via <code>cluster.yaml</code>:
+            </div>
+            <div id="fleet-nodes-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; margin-top: 10px;">
+              <!-- Rendered dynamically -->
+            </div>
           </div>
         </div>
 
@@ -356,7 +366,7 @@
 
           <div class="stat-card">
             <span class="stat-label">Mean Active GPUs</span>
-            <span class="stat-value" id="stat-devices">0.0 / 4</span>
+            <span class="stat-value" id="stat-devices">0.0 / 3</span>
             <span class="stat-sub">Co-allocation degree</span>
           </div>
 
