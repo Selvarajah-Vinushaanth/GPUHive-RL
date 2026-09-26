@@ -202,8 +202,18 @@ class TrainingManager:
         self.policy = None
         self.latest_artefact_path: Optional[Path] = None
         self.state = self._initial_state()
+        self._load_persisted_state()
 
     def _initial_state(self) -> Dict[str, Any]:
+        total_cluster_devices = 3
+        try:
+            from gpuhive_runtime.cluster.manager import ClusterManager
+            cm = ClusterManager()
+            if cm.is_multi_node():
+                total_cluster_devices = len(cm.nodes)
+        except Exception:
+            pass
+
         return {
             "status": "idle",
             "current_stage": "none",
@@ -237,6 +247,10 @@ class TrainingManager:
                 "progress": 0.0,
                 "timesteps": 0,
                 "total_steps": 0,
+                "mean_reward": 0.0,
+                "mean_speedup": 1.0,
+                "loss": 0.0,
+                "entropy": 0.0,
                 "wall_seconds": 0.0,
             },
             "stage4": {
@@ -258,6 +272,7 @@ class TrainingManager:
                 "entropy": 0.0,
                 "approx_kl": 0.0,
                 "active_devices": 0.0,
+                "max_devices": total_cluster_devices,
                 "single_rate": 0.0,
                 "gate1_pass_rate": 100.0,
                 "learning_rate": 0.0003,
@@ -268,6 +283,117 @@ class TrainingManager:
             "config": {},
             "error": None,
         }
+
+    def _load_persisted_state(self):
+        """Loads previous training history, metrics, and sealed artifact metadata if available."""
+        try:
+            from gpuhive.agent.artefact import sha256_file, bundled_policy
+
+            candidate_summaries = [
+                Path.cwd() / "artifacts" / "policies" / "training_summary.json",
+                Path.cwd() / "gpuhive-rl" / "artifacts" / "policies" / "training_summary.json",
+                REPO_ROOT / "gpuhive-rl" / "artifacts" / "policies" / "final-verification" / "training_summary.json",
+                REPO_ROOT / "gpuhive-rl" / "artifacts" / "policies" / "smoke-test" / "training_summary.json",
+            ]
+            summary_path = next((p for p in candidate_summaries if p.is_file()), None)
+            last_stat = {}
+            total_steps = 0
+            total_wall = 0.0
+
+            if summary_path:
+                with open(summary_path, "r", encoding="utf-8") as f:
+                    summary_data = json.load(f)
+
+                history = []
+                stages = summary_data.get("stages", [])
+
+                for st in stages:
+                    st_name = st.get("name", "")
+                    total_wall += float(st.get("wall_seconds", 0.0) or 0.0)
+                    st_hist = st.get("history", [])
+                    if st_name in ("cost-model-pretraining", "ppo", "hardware-finetuning", "stage2", "stage3"):
+                        for item in st_hist:
+                            s_step = item.get("timesteps", item.get("step", 0))
+                            s_rew = round(float(item.get("mean_reward", 0.0) or 0.0), 3)
+                            s_spd = round(max(0.5, float(item.get("mean_speedup", 1.0) or 1.0)), 2)
+                            s_ploss = round(float(item.get("policy_loss", 0.0) or 0.0), 4)
+                            s_vloss = round(float(item.get("value_loss", 0.0) or 0.0), 4)
+                            s_ent = round(float(item.get("entropy", 0.0) or 0.0), 4)
+                            s_devs = round(float(item.get("mean_devices", 0.0) or 0.0), 2)
+                            s_srate = round(float(item.get("single_device_rate", 0.0) or 0.0) * 100, 1)
+
+                            stat_pt = {
+                                "step": s_step,
+                                "iteration": item.get("iteration", len(history) + 1),
+                                "reward": s_rew,
+                                "speedup": s_spd,
+                                "policy_loss": s_ploss,
+                                "value_loss": s_vloss,
+                                "entropy": s_ent,
+                                "devices": s_devs,
+                                "single_rate": s_srate,
+                            }
+                            history.append(stat_pt)
+                            last_stat = stat_pt
+                            total_steps = max(total_steps, s_step)
+
+                if history:
+                    self.state["history"] = history
+                    self.state["elapsed_seconds"] = round(total_wall, 1)
+                    self.state["metrics"].update({
+                        "timesteps": total_steps,
+                        "iteration": last_stat.get("iteration", len(history)),
+                        "mean_reward": last_stat.get("reward", 0.0),
+                        "mean_speedup": last_stat.get("speedup", 1.0),
+                        "policy_loss": last_stat.get("policy_loss", 0.0),
+                        "value_loss": last_stat.get("value_loss", 0.0),
+                        "entropy": last_stat.get("entropy", 0.0),
+                        "active_devices": last_stat.get("devices", 0.0),
+                        "single_rate": last_stat.get("single_rate", 0.0),
+                        "wall_seconds": round(total_wall, 1),
+                    })
+
+                for st in stages:
+                    s_name = st.get("name", "")
+                    if s_name == "behaviour-cloning":
+                        self.state["stage1"].update({
+                            "status": "completed",
+                            "progress": 100.0,
+                            "samples": st.get("steps", 128),
+                            "wall_seconds": round(st.get("wall_seconds", 0.0), 2),
+                        })
+                    elif s_name in ("cost-model-pretraining", "ppo"):
+                        self.state["stage2"].update({
+                            "status": "completed",
+                            "progress": 100.0,
+                            "timesteps": st.get("steps", total_steps),
+                            "total_steps": st.get("steps", total_steps),
+                            "mean_reward": round(float(st.get("final_reward", last_stat.get("reward", 0.0)) or 0.0), 3),
+                            "mean_speedup": round(max(0.5, float(st.get("final_speedup", last_stat.get("speedup", 1.0)) or 1.0)), 2),
+                            "wall_seconds": round(st.get("wall_seconds", 0.0), 2),
+                        })
+                    elif s_name in ("hardware-finetuning", "fine-tuning"):
+                        self.state["stage3"].update({
+                            "status": "completed",
+                            "progress": 100.0,
+                            "timesteps": st.get("steps", 0),
+                            "total_steps": st.get("steps", 0),
+                            "wall_seconds": round(st.get("wall_seconds", 0.0), 2),
+                        })
+
+            pol = bundled_policy()
+            if pol and pol.is_file():
+                self.latest_artefact_path = pol
+                sha = sha256_file(pol)
+                spd = self.state["metrics"].get("mean_speedup", 1.0)
+                self.state["stage4"].update({
+                    "status": "completed",
+                    "artefact_name": pol.name,
+                    "sha256": sha,
+                    "speedup_final": spd,
+                })
+        except Exception:
+            pass
 
     def reset(self):
         with self.lock:
@@ -534,15 +660,54 @@ class TrainingManager:
                     pipeline.agent.config = finetune_ppo
                     pipeline.agent.optimizer.set_lr(cfg.finetune_lr)
 
+                ft_start_timesteps = pipeline.agent.timesteps if pipeline.agent else int(self.state["stage2"].get("timesteps", 0) or 0)
+
                 def ft_callback(stats):
                     if self._stop_requested:
                         return False
-                    prog = min(100.0, round(stats.timesteps / max(1, finetune_steps) * 100, 1))
+                    cum_step = stats.timesteps
+                    step_in_stage = max(0, stats.timesteps - ft_start_timesteps)
+                    step_disp = min(finetune_steps, step_in_stage)
+                    prog = min(100.0, round(step_in_stage / max(1, finetune_steps) * 100, 1))
+
+                    stat_dict = {
+                        "step": cum_step,
+                        "iteration": stats.iteration,
+                        "reward": round(stats.mean_reward, 3),
+                        "speedup": round(max(0.5, stats.mean_speedup), 2),
+                        "policy_loss": round(stats.policy_loss, 4),
+                        "value_loss": round(stats.value_loss, 4),
+                        "entropy": round(stats.entropy, 4),
+                        "devices": round(stats.mean_devices, 2),
+                        "single_rate": round(stats.single_device_rate * 100, 1),
+                    }
+
                     with self.lock:
                         self.state["stage3"]["progress"] = prog
-                        self.state["stage3"]["timesteps"] = stats.timesteps
+                        self.state["stage3"]["timesteps"] = step_disp
+                        self.state["stage3"]["mean_reward"] = stat_dict["reward"]
+                        self.state["stage3"]["mean_speedup"] = stat_dict["speedup"]
+                        self.state["stage3"]["loss"] = stat_dict["policy_loss"]
+                        self.state["stage3"]["entropy"] = stat_dict["entropy"]
+
+                        self.state["metrics"].update({
+                            "timesteps": cum_step,
+                            "iteration": stats.iteration,
+                            "mean_reward": stat_dict["reward"],
+                            "mean_speedup": stat_dict["speedup"],
+                            "policy_loss": stat_dict["policy_loss"],
+                            "value_loss": stat_dict["value_loss"],
+                            "entropy": stat_dict["entropy"],
+                            "active_devices": stat_dict["devices"],
+                            "single_rate": stat_dict["single_rate"],
+                            "wall_seconds": round(time.perf_counter() - stage3_start, 1),
+                        })
+                        self.state["history"].append(stat_dict)
+                        if len(self.state["history"]) > 400:
+                            self.state["history"] = self.state["history"][::2]
+
                     self._append_log(
-                        f"[Stage 3 Calibration] Step {stats.timesteps}/{finetune_steps} | Reward: {stats.mean_reward:+5.2f} | Speedup: {stats.mean_speedup:4.2f}x | Devs: {stats.mean_devices:.1f}"
+                        f"[Stage 3 Calibration] Step {step_disp}/{finetune_steps} (total: {cum_step}) | Reward: {stats.mean_reward:+5.2f} | Speedup: {stats.mean_speedup:4.2f}x | Devs: {stats.mean_devices:.1f} | Loss: {stats.policy_loss:.3f}"
                     )
                     return True
 
@@ -552,6 +717,7 @@ class TrainingManager:
                 with self.lock:
                     self.state["stage3"]["progress"] = 100.0
                     self.state["stage3"]["status"] = "completed"
+                    self.state["stage3"]["timesteps"] = finetune_steps
                     self.state["stage3"]["wall_seconds"] = round(time.perf_counter() - stage3_start, 2)
                 self._append_log(f"[✓ Stage 3] Live hardware fine-tuning completed in {self.state['stage3']['wall_seconds']}s")
             except Exception as e:
@@ -590,6 +756,40 @@ class TrainingManager:
                     shutil.copy2(json_src, dest_dir / "policy_studio_latest.json")
                 if dest_dir.name == "gpuhive":
                     shutil.copy2(artefact_path, dest_dir / "policy_latest.npz")
+        except Exception:
+            pass
+
+        # Also persist training_summary.json with full stages and history
+        try:
+            summary = {
+                "config": cfg.to_dict() if hasattr(cfg, "to_dict") else dict(cfg.__dict__),
+                "stages": [
+                    {
+                        "name": "behaviour-cloning",
+                        "steps": self.state["stage1"].get("samples", 0),
+                        "wall_seconds": self.state["stage1"].get("wall_seconds", 0.0),
+                    },
+                    {
+                        "name": "cost-model-pretraining",
+                        "steps": self.state["stage2"].get("timesteps", 0),
+                        "wall_seconds": self.state["stage2"].get("wall_seconds", 0.0),
+                        "final_reward": self.state["stage2"].get("mean_reward", 0.0),
+                        "final_speedup": self.state["stage2"].get("mean_speedup", 1.0),
+                        "history": self.state["history"],
+                    },
+                    {
+                        "name": "hardware-finetuning",
+                        "steps": self.state["stage3"].get("timesteps", 0),
+                        "wall_seconds": self.state["stage3"].get("wall_seconds", 0.0),
+                    },
+                ],
+            }
+            summary_bytes = json.dumps(summary, indent=2)
+            for dest_dir in [
+                Path.cwd() / "artifacts" / "policies",
+                Path.cwd() / "gpuhive-rl" / "artifacts" / "policies",
+            ]:
+                (dest_dir / "training_summary.json").write_text(summary_bytes, encoding="utf-8")
         except Exception:
             pass
 
@@ -783,6 +983,11 @@ class TrainingDashboardHandler(BaseHTTPRequestHandler):
             self._serve_static_file(self.path)
         elif self.path in ("/api/status", "/api/training_status"):
             hw = get_system_hardware_info()
+            if hw.get("cluster", {}).get("is_multi_node"):
+                online_devs = hw["cluster"].get("online_nodes") or len(hw.get("devices", []))
+                if online_devs:
+                    with TRAINING_MANAGER.lock:
+                        TRAINING_MANAGER.state["metrics"]["max_devices"] = online_devs
             presets = ["cluster-fleet-3node", "hetero-4", "uni-server-2gpu", "uni-server-1gpu", "extreme-8", "auto"] if hw.get("cluster", {}).get("is_multi_node") else ["hetero-4", "uni-server-2gpu", "uni-server-1gpu", "extreme-8", "auto"]
             self._send_json({
                 "training": TRAINING_MANAGER.get_state(),

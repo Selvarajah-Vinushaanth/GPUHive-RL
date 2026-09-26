@@ -8,6 +8,9 @@ let isPolling = false;
 let pollTimer = null;
 let currentStatus = "idle";
 let historyData = [];
+let currentHardware = null;
+let currentTrainingState = null;
+let isFleetCollapsed = true;
 
 // Color palette matching theme
 const COLORS = {
@@ -39,6 +42,7 @@ window.addEventListener("DOMContentLoaded", () => {
   initFormListeners();
   fetchInitialStatus();
   startPollingLoop();
+  pollHardwareStatus();
   window.addEventListener("resize", renderAllCharts);
 });
 
@@ -61,6 +65,28 @@ function initFormListeners() {
       epochsGroup.style.display = show ? "flex" : "none";
     });
   }
+
+  const cfgMachine = document.getElementById("cfg-machine");
+  if (cfgMachine) {
+    cfgMachine.addEventListener("change", () => {
+      updateFleetVisibility();
+      updateDevicesStat();
+    });
+  }
+
+  const btnToggleFleet = document.getElementById("btn-toggle-fleet");
+  const fleetHeader = document.getElementById("fleet-topology-header");
+  if (btnToggleFleet) {
+    btnToggleFleet.addEventListener("click", (e) => {
+      e.stopPropagation();
+      toggleFleetDetails();
+    });
+  }
+  if (fleetHeader) {
+    fleetHeader.addEventListener("click", () => {
+      toggleFleetDetails();
+    });
+  }
 }
 
 async function fetchInitialStatus() {
@@ -69,9 +95,11 @@ async function fetchInitialStatus() {
     if (!res.ok) return;
     const data = await res.json();
     if (data.hardware) {
+      currentHardware = data.hardware;
       renderHardware(data.hardware);
     }
     if (data.training) {
+      currentTrainingState = data.training;
       updateUIWithState(data.training);
     }
   } catch (err) {
@@ -79,38 +107,168 @@ async function fetchInitialStatus() {
   }
 }
 
+let hwPollTimer = null;
+
+async function pollHardwareStatus() {
+  try {
+    const res = await fetch("/api/status");
+    if (res.ok) {
+      const data = await res.json();
+      if (data.hardware) {
+        currentHardware = data.hardware;
+        renderHardware(data.hardware);
+      }
+    }
+  } catch (err) {
+    // Ignore network hiccups
+  } finally {
+    hwPollTimer = setTimeout(pollHardwareStatus, 3000);
+  }
+}
+
+function getOnlineDeviceCount() {
+  if (currentHardware) {
+    if (currentHardware.cluster && currentHardware.cluster.is_multi_node) {
+      const nodes = currentHardware.cluster.nodes || [];
+      const onlineNodes = nodes.filter(n => n.online);
+      if (onlineNodes.length > 0) {
+        return onlineNodes.length;
+      }
+      if (currentHardware.cluster.online_nodes !== undefined && currentHardware.cluster.online_nodes > 0) {
+        return currentHardware.cluster.online_nodes;
+      }
+    }
+    if (currentHardware.devices && currentHardware.devices.length > 0) {
+      return currentHardware.devices.length;
+    }
+  }
+  return null;
+}
+
+function getMaxDevices() {
+  const cfgMachine = document.getElementById("cfg-machine");
+  const val = cfgMachine ? cfgMachine.value : "";
+  if (val === "uni-server-1gpu") return 1;
+  if (val === "uni-server-2gpu") return 2;
+  if (val === "hetero-4") return 4;
+  if (val === "extreme-8") return 8;
+
+  // For cluster fleet (e.g. cluster-fleet-3node, auto, or physical cluster):
+  // Dynamically adapt to the count of currently ONLINE / available GPUs!
+  const onlineCount = getOnlineDeviceCount();
+  if (onlineCount !== null && onlineCount > 0) {
+    return onlineCount;
+  }
+
+  if (currentTrainingState && currentTrainingState.metrics && currentTrainingState.metrics.max_devices) {
+    return currentTrainingState.metrics.max_devices;
+  }
+  return 3;
+}
+
+function updateDevicesStat() {
+  const maxDev = getMaxDevices();
+  const m = (currentTrainingState && currentTrainingState.metrics) || {};
+  const activeDev = m.active_devices !== undefined ? Number(m.active_devices).toFixed(1) : "0.0";
+  setElemText("stat-devices", `${activeDev} / ${maxDev}`);
+}
+
+function updateFleetVisibility() {
+  const fleetPanel = document.getElementById("fleet-topology-panel");
+  const cfgMachine = document.getElementById("cfg-machine");
+  if (!fleetPanel) return;
+
+  const isMultiNodeCluster = currentHardware && currentHardware.cluster && currentHardware.cluster.is_multi_node;
+  const selectedPreset = cfgMachine ? cfgMachine.value : "";
+  const isFleetPreset = selectedPreset === "cluster-fleet-3node" || (selectedPreset === "auto" && isMultiNodeCluster);
+
+  // Dynamically display ONLY when cluster-fleet preset is selected and cluster has nodes!
+  if (isMultiNodeCluster && isFleetPreset) {
+    fleetPanel.style.display = "block";
+  } else {
+    fleetPanel.style.display = "none";
+  }
+}
+
+function toggleFleetDetails() {
+  isFleetCollapsed = !isFleetCollapsed;
+  const details = document.getElementById("fleet-details-container");
+  const summaryBar = document.getElementById("fleet-summary-bar");
+  const toggleBtnText = document.getElementById("fleet-toggle-text");
+
+  if (details && summaryBar && toggleBtnText) {
+    if (isFleetCollapsed) {
+      details.style.display = "none";
+      summaryBar.style.display = "block";
+      toggleBtnText.textContent = "Show Details ▾";
+    } else {
+      details.style.display = "block";
+      summaryBar.style.display = "none";
+      toggleBtnText.textContent = "Hide Details ▴";
+    }
+  }
+}
+
 function renderHardware(hw) {
+  currentHardware = hw;
   const pill = document.getElementById("gpu-info-text");
   const fleetPanel = document.getElementById("fleet-topology-panel");
   const fleetBadge = document.getElementById("fleet-status-badge");
   const nodesGrid = document.getElementById("fleet-nodes-grid");
+  const summaryBar = document.getElementById("fleet-summary-bar");
 
   if (hw.cluster && hw.cluster.is_multi_node) {
-    const onlineCount = hw.cluster.online_nodes !== undefined ? hw.cluster.online_nodes : hw.cluster.total_nodes;
-    const numGpus = hw.devices ? hw.devices.length : 0;
+    // Strictly filter to nodes that are online - never display offline nodes
+    const allNodes = hw.cluster.nodes || [];
+    const onlineNodes = allNodes.filter(n => n.online);
+    const onlineCount = onlineNodes.length;
+    const numGpus = hw.devices ? hw.devices.length : onlineCount;
     if (pill) {
-      pill.textContent = `Fleet: ${onlineCount}/${hw.cluster.total_nodes} Nodes Online (${numGpus} GPU${numGpus === 1 ? '' : 's'})`;
+      pill.textContent = `Fleet: ${onlineCount} Online (${numGpus} GPU${numGpus === 1 ? '' : 's'})`;
     }
-    if (fleetPanel && nodesGrid) {
-      fleetPanel.style.display = "block";
-      if (fleetBadge) {
-        const vramGb = hw.cluster.total_fleet_vram_mb ? (hw.cluster.total_fleet_vram_mb / 1024).toFixed(1) : "0.0";
-        fleetBadge.innerText = `${onlineCount}/${hw.cluster.total_nodes} Nodes Online (${vramGb} GB)`;
+
+    updateFleetVisibility();
+
+    if (fleetBadge) {
+      const totalVramMb = onlineNodes.reduce((acc, n) => {
+        const gpu = (n.gpus && n.gpus[0]) || {};
+        return acc + (gpu.vram_total_mb || 16384);
+      }, 0);
+      const vramGb = (totalVramMb / 1024).toFixed(1);
+      fleetBadge.innerText = `${onlineCount} Node${onlineCount === 1 ? '' : 's'} Online (${vramGb} GB)`;
+    }
+
+    if (summaryBar) {
+      if (onlineNodes.length === 0) {
+        summaryBar.innerHTML = `<span style="color: #dc2626;">🔴 No online GPU nodes detected in fleet</span>`;
+      } else {
+        const nodePills = onlineNodes.map(n => {
+          const ping = n.ping_ms < 5 ? "Coord" : `${n.ping_ms} ms`;
+          return `🟢 <strong>${n.name}</strong> (${n.is_local ? 'Coord' : ping})`;
+        }).join(" &nbsp;•&nbsp; ");
+        summaryBar.innerHTML = nodePills;
       }
-      if (hw.cluster.nodes && hw.cluster.nodes.length) {
-        nodesGrid.innerHTML = hw.cluster.nodes.map(n => {
+    }
+
+    if (nodesGrid) {
+      if (onlineNodes.length === 0) {
+        nodesGrid.innerHTML = `
+          <div style="grid-column: 1 / -1; padding: 14px; background: #fef2f2; border: 1px solid #fecaca; border-radius: 6px; color: #b91c1c; font-size: 12px; text-align: center;">
+            No online GPU nodes currently active in the cluster. Start worker daemons to connect.
+          </div>`;
+      } else {
+        nodesGrid.innerHTML = onlineNodes.map(n => {
           const gpu = (n.gpus && n.gpus[0]) || { name: "NVIDIA RTX 4070 Ti SUPER", vram_total_mb: 16376, vram_used_mb: 0 };
           const vramGb = (gpu.vram_total_mb / 1024).toFixed(1);
           const isCoord = n.is_local;
-          const statusColor = n.online ? "#16a34a" : "#dc2626";
-          const pingStr = n.online ? `${n.ping_ms} ms` : "Offline";
+          const pingStr = n.ping_ms < 5 ? "0.1 ms" : `${n.ping_ms} ms`;
           const cleanName = (gpu.name || "NVIDIA GPU").replace(/NVIDIA (GeForce )?/i, "");
 
           return `
             <div style="background: #ffffff; border: 1px solid ${isCoord ? '#bfdbfe' : '#e2e8f0'}; border-radius: 8px; padding: 10px 12px; box-shadow: 0 1px 2px rgba(0,0,0,0.03);">
               <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
                 <div style="display: flex; align-items: center; gap: 6px;">
-                  <span style="display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: ${statusColor};"></span>
+                  <span style="display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #16a34a;"></span>
                   <span style="font-weight: 700; color: #0f172a; font-size: 13px;">${n.name}</span>
                 </div>
                 <span style="background: ${isCoord ? '#eff6ff' : '#f8fafc'}; color: ${isCoord ? '#1d4ed8' : '#64748b'}; border: 1px solid ${isCoord ? '#bfdbfe' : '#e2e8f0'}; padding: 2px 7px; border-radius: 12px; font-weight: 600; font-size: 10px;">
@@ -127,6 +285,7 @@ function renderHardware(hw) {
         }).join('');
       }
     }
+    updateDevicesStat();
     return;
   }
 
@@ -140,6 +299,7 @@ function renderHardware(hw) {
       pill.textContent = `${d.name} [Simulated]`;
     }
   }
+  updateDevicesStat();
 }
 
 function startPollingLoop() {
@@ -149,6 +309,17 @@ function startPollingLoop() {
       const res = await fetch(`/api/train_progress?from_log=${lastLogIdx}`);
       if (res.ok) {
         const state = await res.json();
+        // If a new training run started and backend log_count is less than lastLogIdx,
+        // reset lastLogIdx to 0 so we continuously append the new run's logs from the beginning!
+        if (state.log_count !== undefined && state.log_count < lastLogIdx) {
+          lastLogIdx = 0;
+          const resRestart = await fetch(`/api/train_progress?from_log=0`);
+          if (resRestart.ok) {
+            const restartedState = await resRestart.json();
+            updateUIWithState(restartedState);
+            return;
+          }
+        }
         updateUIWithState(state);
       }
     } catch (e) {
@@ -162,6 +333,7 @@ function startPollingLoop() {
 }
 
 function updateUIWithState(state) {
+  currentTrainingState = state;
   currentStatus = state.status || "idle";
 
   // Update status badge & dot
@@ -209,7 +381,8 @@ function updateUIWithState(state) {
   setElemText("stat-loss-policy", m.policy_loss !== undefined ? Number(m.policy_loss).toFixed(4) : "0.0000");
   setElemText("stat-loss-value", m.value_loss !== undefined ? Number(m.value_loss).toFixed(4) : "0.0000");
   setElemText("stat-entropy", m.entropy !== undefined ? Number(m.entropy).toFixed(4) : "0.0000");
-  setElemText("stat-devices", m.active_devices !== undefined ? Number(m.active_devices).toFixed(1) + " / 4" : "0.0 / 4");
+  updateDevicesStat();
+  updateFleetVisibility();
   setElemText("stat-gate-pass", m.gate1_pass_rate !== undefined ? Number(m.gate1_pass_rate).toFixed(1) + "%" : "100.0%");
 
   // Update Stepper Cards
@@ -246,7 +419,7 @@ function updateUIWithState(state) {
   // Update Logs in Terminal
   if (state.new_logs && state.new_logs.length > 0) {
     appendLogs(state.new_logs);
-    lastLogIdx = state.log_count || (lastLogIdx + state.new_logs.length);
+    lastLogIdx = (state.log_count !== undefined) ? state.log_count : (lastLogIdx + state.new_logs.length);
   }
 
   // Update History and render charts
@@ -333,6 +506,11 @@ function copyLogs() {
 function renderAllCharts() {
   if (!historyData || historyData.length === 0) return;
 
+  const lastItem = historyData[historyData.length - 1];
+  const totalSteps = lastItem && (lastItem.step || lastItem.timesteps)
+    ? (lastItem.step || lastItem.timesteps)
+    : (historyData.length * 40);
+
   // Chart 1: Reward & Speedup
   const rewards = historyData.map(d => d.reward);
   const speedups = historyData.map(d => d.speedup);
@@ -344,7 +522,8 @@ function renderAllCharts() {
     "Speedup (x)",
     COLORS.green,
     COLORS.blue,
-    false
+    false,
+    totalSteps
   );
 
   // Chart 2: Losses (Policy & Value Loss)
@@ -358,7 +537,8 @@ function renderAllCharts() {
     "Critic Loss",
     COLORS.purple,
     COLORS.orange,
-    true
+    true,
+    totalSteps
   );
 
   // Chart 3: Entropy & Single Device Fallback Rate
@@ -372,11 +552,12 @@ function renderAllCharts() {
     "Single-GPU Fallback (%)",
     COLORS.cyan,
     COLORS.red,
-    true
+    true,
+    totalSteps
   );
 }
 
-function drawDualSeriesChart(canvasId, s1, s2, label1, label2, color1, color2, clampZero = false) {
+function drawDualSeriesChart(canvasId, s1, s2, label1, label2, color1, color2, clampZero = false, maxSteps = null) {
   const canvas = document.getElementById(canvasId);
   if (!canvas) return;
   const ctx = canvas.getContext("2d");
@@ -459,7 +640,8 @@ function drawDualSeriesChart(canvasId, s1, s2, label1, label2, color1, color2, c
   ctx.textAlign = "left";
   ctx.fillText("0", padLeft, h - 6);
   ctx.textAlign = "right";
-  ctx.fillText(`${s1.length * 40} steps`, w - padRight, h - 6);
+  const stepLabel = maxSteps !== null ? `${Number(maxSteps).toLocaleString()} steps` : `${s1.length * 40} steps`;
+  ctx.fillText(stepLabel, w - padRight, h - 6);
 }
 
 function drawLineSeries(ctx, series, minVal, rangeVal, padLeft, padTop, plotW, plotH, color) {
@@ -538,6 +720,18 @@ async function startTraining() {
     if (!result.success) {
       alert("Could not start training: " + (result.message || "Unknown error"));
       if (btnStart) btnStart.disabled = false;
+    } else {
+      lastLogIdx = 0;
+      const terminal = document.getElementById("console-terminal");
+      if (terminal && terminal.children.length > 1) {
+        const divider = document.createElement("div");
+        divider.className = "log-line log-stage";
+        divider.style.marginTop = "12px";
+        divider.style.paddingTop = "8px";
+        divider.style.borderTop = "1px dashed #64748b";
+        divider.textContent = `[GPUHive RL Studio] ---------------- New Run (${new Date().toLocaleTimeString()}) ----------------`;
+        terminal.appendChild(divider);
+      }
     }
   } catch (err) {
     alert("Network error starting training: " + err);
