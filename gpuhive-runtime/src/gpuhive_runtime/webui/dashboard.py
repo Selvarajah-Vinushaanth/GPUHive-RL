@@ -375,6 +375,10 @@ class GPUHiveDashboardHandler(BaseHTTPRequestHandler):
             from gpuhive.webui.training_dashboard import TRAINING_MANAGER
             res = TRAINING_MANAGER.test_policy_inference(payload.get("task", "matmul"), int(payload.get("size", 2048)))
             self._send_json({"success": True, "result": res})
+        elif self.path == "/api/xai/explain":
+            self._handle_xai_explain(payload)
+        elif self.path == "/api/xai/what_if":
+            self._handle_xai_what_if(payload)
         else:
             self.send_error(404, "Endpoint not found")
 
@@ -919,6 +923,70 @@ extern "C" void my_custom_kernel(const float* in, float* out, int64_t n) {
             })
         except Exception as e:
             self._send_json({"error": str(e)}, status=500)
+
+    def _create_mock_inputs_for_workload(self, workload: str, size: int) -> Dict[str, Any]:
+        import numpy as np
+        w = workload.lower()
+        sz = max(16, int(size))
+        if w in ["matmul", "gemm"]:
+            A = np.random.randn(sz, sz).astype(np.float32)
+            B = np.random.randn(sz, sz).astype(np.float32)
+            return {"A": A, "B": B}
+        elif w in ["conv2d", "convolution"]:
+            in_t = np.random.randn(1, 64, sz, sz).astype(np.float32)
+            filt = np.random.randn(64, 64, 3, 3).astype(np.float32)
+            return {"input": in_t, "filter": filt}
+        elif w in ["stencil", "stencil2d"]:
+            grid = np.random.randn(sz, sz).astype(np.float32)
+            return {"grid": grid, "iterations": 1}
+        elif w in ["reduce", "reduction"]:
+            data = np.random.randn(sz * 1024).astype(np.float32)
+            return {"array": data, "op": "sum"}
+        elif w in ["batched_infer", "inference", "infer", "batched_inference"]:
+            x = np.random.randn(sz, 128).astype(np.float32)
+            w_mat = np.random.randn(128, 128).astype(np.float32)
+            return {"input": x, "weights": w_mat}
+        else:
+            x = np.random.randn(sz).astype(np.float32)
+            return {"x": x}
+
+    def _handle_xai_explain(self, payload: Dict[str, Any]):
+        try:
+            import gpuhive_runtime as gph
+            workload = payload.get("workload", "matmul")
+            size = int(payload.get("size", 2048))
+            steps = int(payload.get("steps", 20))
+            inputs = self._create_mock_inputs_for_workload(workload, size)
+            report = gph.explain(workload, inputs, steps=steps)
+            self._send_json({
+                "success": True,
+                "report": report.to_dict(),
+                "summary_text": report.summary(color=False),
+            })
+        except Exception as e:
+            import traceback
+            traceback.print_exc()
+            self._send_json({"success": False, "error": str(e)}, status=500)
+
+    def _handle_xai_what_if(self, payload: Dict[str, Any]):
+        try:
+            import gpuhive_runtime as gph
+            workload = payload.get("workload", "matmul")
+            size = int(payload.get("size", 2048))
+            overrides = payload.get("overrides", {})
+            inputs = self._create_mock_inputs_for_workload(workload, size)
+            base_rep, pert_rep, delta = gph.what_if(workload, inputs, state_overrides=overrides)
+            self._send_json({
+                "success": True,
+                "base_report": base_rep.to_dict(),
+                "perturbed_report": pert_rep.to_dict(),
+                "delta": delta,
+                "summary_text": pert_rep.summary(color=False),
+            })
+        except Exception as e:
+            import traceback
+            traceback.print_exc()
+            self._send_json({"success": False, "error": str(e)}, status=500)
 
 
 def get_dashboard_html() -> str:

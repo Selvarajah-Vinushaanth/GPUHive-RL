@@ -334,6 +334,43 @@ def main():
 
 if __name__ == "__main__":
     main()
+`,
+
+  "08_xai": `#!/usr/bin/env python3
+"""
+GPUHive Example 8: Explainable AI (XAI) & Decision Diagnostics
+Demonstrates how to use gpuhive.explain() and gpuhive.what_if() to inspect
+feature attribution, analytical cost model physics, and counterfactual simulations.
+"""
+import numpy as np
+import gpuhive_runtime as gph
+
+def main():
+    print("=== GPUHive Example 8: Explainable AI (XAI) Decision Diagnostics ===")
+
+    # 1. Ingest task tensors
+    A = np.random.randn(1024, 1024).astype(np.float32)
+    B = np.random.randn(1024, 1024).astype(np.float32)
+
+    # 2. Query XAI Engine for complete decision diagnostic
+    print("[*] Generating Integrated Gradients & Cost-Model Explanation...")
+    report = gph.explain("matmul", {"A": A, "B": B})
+    print(report.summary(color=True))
+
+    # 3. Simulate a hypothetical 'What-If' scenario (GPU 0 under 95% background load)
+    print("\\n[*] Simulating 'What-If' Scenario: GPU 0 utilization spikes to 95%...")
+    base_rep, pert_rep, delta = gph.what_if(
+        "matmul",
+        {"A": A, "B": B},
+        state_overrides={"gpu_utilization": {0: 0.95}}
+    )
+    print(f"[+] Base Work Split     : {base_rep.work_distribution}")
+    print(f"[+] Perturbed Work Split: {pert_rep.work_distribution}")
+    print(f"[+] Latency Delta       : {delta['latency_delta_ms']:+.2f} ms")
+    print(f"[+] Allocation Shifted  : {delta['allocation_shifted']}")
+
+if __name__ == "__main__":
+    main()
 `
 };
 
@@ -1433,6 +1470,180 @@ function initWorkspaceResize() {
   handle.addEventListener("dblclick", () => {
     editorPane.style.width = "50%";
   });
+}
+
+// ---------------------------------------------------------------------------
+// EXPLAINABLE AI (XAI) DECISION DIAGNOSTIC & WHAT-IF STUDIO
+// ---------------------------------------------------------------------------
+let whatIfTimeout = null;
+
+async function explainCurrentDecision() {
+  const workloadSelect = document.getElementById("bench-workload");
+  const sizeInput = document.getElementById("bench-size");
+  const workload = workloadSelect ? workloadSelect.value : "matmul";
+  const size = sizeInput ? parseInt(sizeInput.value) || 2048 : 2048;
+
+  const btn = document.querySelector("#xai-diagnostic-card button");
+  if (btn) btn.innerHTML = "<span>⏳ Analyzing...</span>";
+
+  try {
+    const resp = await fetch("/api/xai/explain", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ workload: workload, size: size, steps: 20 })
+    });
+    const data = await resp.json();
+    if (data.success && data.report) {
+      renderXAIReport(data.report);
+      appendTerminalOutput(`\n[XAI] Decision Explanation Generated for ${workload.toUpperCase()} (${size}x${size}):\n${data.summary_text}\n`, "info");
+    }
+  } catch (err) {
+    console.error("XAI explain error:", err);
+  } finally {
+    if (btn) btn.innerHTML = "<span>⚡ Explain Decision</span>";
+  }
+}
+
+function renderXAIReport(report) {
+  const execBox = document.getElementById("xai-executive-box");
+  const execText = document.getElementById("xai-executive-text");
+  const tiles = document.getElementById("xai-physics-tiles");
+  const featureSection = document.getElementById("xai-feature-bars-section");
+  const featureContainer = document.getElementById("xai-feature-bars-container");
+
+  if (execBox && execText) {
+    execText.textContent = report.executive_summary || "No rationale available.";
+    execBox.style.display = "block";
+  }
+
+  if (tiles && report.cost_physics) {
+    const cp = report.cost_physics;
+    document.getElementById("xai-speedup-val").textContent = `${cp.predicted_speedup.toFixed(2)}x`;
+    document.getElementById("xai-overlap-val").textContent = `${cp.overlap_gain_ms.toFixed(2)} ms`;
+    document.getElementById("xai-bottleneck-val").textContent = cp.bottleneck_term || "--";
+    document.getElementById("xai-idle-val").textContent = `${cp.idle_ms.toFixed(2)} ms`;
+    tiles.style.display = "block";
+  }
+
+  if (featureSection && featureContainer && report.top_positive_drivers) {
+    featureContainer.innerHTML = "";
+    const allDrivers = [
+      ...(report.top_positive_drivers || []).slice(0, 4).map(d => ({ ...d, type: "pos" })),
+      ...(report.top_negative_drivers || []).slice(0, 3).map(d => ({ ...d, type: "neg" }))
+    ];
+
+    allDrivers.forEach(feat => {
+      const row = document.createElement("div");
+      row.style.display = "flex";
+      row.style.alignItems = "center";
+      row.style.gap = "8px";
+      row.style.fontSize = "11px";
+
+      const name = document.createElement("span");
+      name.style.width = "180px";
+      name.style.overflow = "hidden";
+      name.style.textOverflow = "ellipsis";
+      name.style.whiteSpace = "nowrap";
+      name.style.color = "#334155";
+      name.textContent = feat.name;
+
+      const barBg = document.createElement("div");
+      barBg.style.flex = "1";
+      barBg.style.height = "8px";
+      barBg.style.background = "#f1f5f9";
+      barBg.style.borderRadius = "4px";
+      barBg.style.overflow = "hidden";
+      barBg.style.position = "relative";
+
+      const barFill = document.createElement("div");
+      const pct = Math.min(100, Math.max(8, feat.abs_score * 120));
+      barFill.style.width = `${pct}%`;
+      barFill.style.height = "100%";
+      barFill.style.background = feat.type === "pos" ? "#16a34a" : "#d97706";
+      barFill.style.borderRadius = "4px";
+      barBg.appendChild(barFill);
+
+      const val = document.createElement("span");
+      val.style.width = "65px";
+      val.style.textAlign = "right";
+      val.style.fontWeight = "700";
+      val.style.color = feat.type === "pos" ? "#15803d" : "#b45309";
+      val.textContent = (feat.score >= 0 ? "+" : "") + feat.score.toFixed(4);
+
+      row.appendChild(name);
+      row.appendChild(barBg);
+      row.appendChild(val);
+      featureContainer.appendChild(row);
+    });
+    featureSection.style.display = "block";
+  }
+}
+
+function onWhatIfSliderChange() {
+  const g0 = parseInt(document.getElementById("slider-gpu0-util").value) || 0;
+  const g1 = parseInt(document.getElementById("slider-gpu1-util").value) || 0;
+  const disP2P = document.getElementById("check-disable-p2p").checked;
+
+  document.getElementById("label-gpu0-util").textContent = `${g0}%`;
+  document.getElementById("label-gpu1-util").textContent = `${g1}%`;
+
+  if (whatIfTimeout) clearTimeout(whatIfTimeout);
+  whatIfTimeout = setTimeout(() => {
+    executeWhatIfSimulation(g0 / 100.0, g1 / 100.0, disP2P);
+  }, 150);
+}
+
+async function executeWhatIfSimulation(g0Util, g1Util, disableP2P) {
+  const workloadSelect = document.getElementById("bench-workload");
+  const sizeInput = document.getElementById("bench-size");
+  const workload = workloadSelect ? workloadSelect.value : "matmul";
+  const size = sizeInput ? parseInt(sizeInput.value) || 2048 : 2048;
+
+  try {
+    const resp = await fetch("/api/xai/what_if", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        workload: workload,
+        size: size,
+        overrides: {
+          gpu_utilization: { 0: g0Util, 1: g1Util },
+          disable_p2p: disableP2P
+        }
+      })
+    });
+    const data = await resp.json();
+    if (data.success) {
+      renderXAIReport(data.perturbed_report);
+      const deltaBox = document.getElementById("xai-what-if-delta-box");
+      const deltaText = document.getElementById("xai-delta-text");
+      if (deltaBox && deltaText && data.delta) {
+        const d = data.delta;
+        const dist = d.perturbed_work_distribution || [];
+        const splitStr = dist.map((v, i) => `GPU ${i}: ${(v * 100).toFixed(1)}%`).join(' | ') || JSON.stringify(dist);
+        const shiftBadge = d.allocation_shifted
+          ? '<span style="color: #047857; font-weight: 700; background: #d1fae5; padding: 1px 6px; border-radius: 4px;">YES (Work Rebalanced)</span>'
+          : '<span style="color: #64748b; font-weight: 600;">NO</span>';
+        deltaBox.style.background = d.allocation_shifted ? '#ecfdf5' : '#f8fafc';
+        deltaBox.style.borderColor = d.allocation_shifted ? '#6ee7b7' : '#e2e8f0';
+        deltaText.innerHTML = `<strong>Simulation Delta:</strong> Latency: <strong>${d.latency_delta_ms >= 0 ? '+' : ''}${d.latency_delta_ms.toFixed(2)} ms</strong> &bull; Work Split: <code>${splitStr}</code> &bull; Shifted: ${shiftBadge}`;
+        deltaBox.style.display = "block";
+      }
+    }
+  } catch (err) {
+    console.error("What-if simulation error:", err);
+  }
+}
+
+function resetWhatIfSliders() {
+  document.getElementById("slider-gpu0-util").value = 10;
+  document.getElementById("slider-gpu1-util").value = 10;
+  document.getElementById("check-disable-p2p").checked = false;
+  document.getElementById("label-gpu0-util").textContent = "10%";
+  document.getElementById("label-gpu1-util").textContent = "10%";
+  const deltaBox = document.getElementById("xai-what-if-delta-box");
+  if (deltaBox) deltaBox.style.display = "none";
+  explainCurrentDecision();
 }
 
 // ---------------------------------------------------------------------------

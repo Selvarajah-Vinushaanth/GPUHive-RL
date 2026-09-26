@@ -433,64 +433,71 @@ class Agent:
         result = self.validator.validate(params, state, substitute=True)
         return result.params, result.fallback_reason
 
-    def explain(self, task: TaskSpec) -> str:
-        """Why the runtime would decide what it decides -- a diagnostic.
-
-        Useful when a decision looks wrong: it shows the state the policy saw,
-        which devices the mask allowed, and what the cost model expects, so the
-        disagreement can be attributed to the state, the mask or the policy.
-        """
+    def diagnose_xai(self, task: TaskSpec, steps: int = 20) -> Any:
+        """Run full Explainable AI diagnostic producing an XAIReport."""
+        from gpuhive.xai import get_xai_engine
         state, mask = self.observe(task)
         params = self.optimize(task, state=state)
-        breakdown = self.cost_model.predict(state, params, noise=False)
-        best_device, best_ms = self.cost_model.best_single_device_ms(state)
+        policy_net = getattr(self.policy, "network", None)
+        engine = get_xai_engine()
+        return engine.explain(
+            state=state,
+            params=params,
+            policy_network=policy_net,
+            mask=mask,
+            steps=steps,
+        )
 
-        lines = [
-            f"task {task.name}: {task.flops:.3e} FLOP, {task.input_bytes/1e6:.1f} MB in, "
-            f"{task.output_bytes/1e6:.1f} MB out, "
-            f"{'divisible' if task.divisible else 'INDIVISIBLE'} along "
-            f"{task.split_axis or '-'} ({task.split_extent} units), "
-            f"merge={task.implied_merge.value}",
-            "",
-            "devices:",
-        ]
-        for dev in state.devices:
-            theta = dev.effective_throughput(task.kind)
-            allowed = dev.index in mask.allowed_devices
-            solo = dev.index in mask.allowed_solo
-            lines.append(
-                f"  GPU{dev.index} {dev.name[:26]:<26} "
-                f"theta={theta/1e12:6.2f} TFLOP/s  util={dev.utilisation:4.0%}  "
-                f"free={dev.free_mem_bytes/1e9:5.1f} GB  "
-                f"{'share-ok' if allowed else 'no-share'} "
-                f"{'solo-ok' if solo else 'no-solo'}"
-            )
-        lines += [
-            "",
-            f"mask: up to {mask.max_participants} participant(s), "
-            f"modes={[m.value for m in mask.allowed_modes()]}, "
-            f"comms={[c.value for c in mask.allowed_comms()]}, "
-            f"chunks={mask.allowed_chunks()}",
-            "",
-            f"policy ({self.policy.describe()}) chose: {params}",
-            f"  decision latency  {params.decision_latency_ms:.3f} ms",
-            f"  predicted time    {breakdown.total_ms:.3f} ms "
-            f"(compute {breakdown.compute_ms:.2f}, h2d {breakdown.h2d_ms:.2f}, "
-            f"merge {breakdown.merge_ms:.2f}, d2h {breakdown.d2h_ms:.2f})",
-            f"  best single GPU   {best_ms:.3f} ms on GPU{best_device}  "
-            f"-> predicted speedup {best_ms/max(1e-9, breakdown.total_ms):.2f}x",
-            f"  critical device   GPU{params.selected_gpus[breakdown.critical_device]}"
-            if breakdown.per_device_ms else "",
-            # Summed across participants, so it can exceed the wall time -- it is
-            # the hatched area of Figure 2(a), not a fraction of one timeline.
-            f"  accumulated device idle {breakdown.idle_ms:.3f} ms "
-            f"across {len(breakdown.per_device_ms)} device(s)",
-        ]
-        if mask.reasons:
-            lines += ["", "mask notes:"] + [
-                f"  {k}: {v}" for k, v in mask.reasons.items()
+    def explain(self, task: TaskSpec, detailed: bool = True) -> str:
+        """Why the runtime would decide what it decides -- a diagnostic.
+
+        Uses the Explainable AI (XAI) engine to compute feature attribution,
+        cost model physics decomposition, and counterfactual baseline comparisons.
+        """
+        try:
+            report = self.diagnose_xai(task)
+            return report.summary(color=True)
+        except Exception as exc:
+            log.warning("XAI diagnostic generation failed (%s); falling back to basic explanation", exc)
+            state, mask = self.observe(task)
+            params = self.optimize(task, state=state)
+            breakdown = self.cost_model.predict(state, params, noise=False)
+            best_device, best_ms = self.cost_model.best_single_device_ms(state)
+
+            lines = [
+                f"task {task.name}: {task.flops:.3e} FLOP, {task.input_bytes/1e6:.1f} MB in, "
+                f"{task.output_bytes/1e6:.1f} MB out, "
+                f"{'divisible' if task.divisible else 'INDIVISIBLE'} along "
+                f"{task.split_axis or '-'} ({task.split_extent} units), "
+                f"merge={task.implied_merge.value}",
+                "",
+                "devices:",
             ]
-        return "\n".join(l for l in lines if l is not None)
+            for dev in state.devices:
+                theta = dev.effective_throughput(task.kind)
+                allowed = dev.index in mask.allowed_devices
+                solo = dev.index in mask.allowed_solo
+                lines.append(
+                    f"  GPU{dev.index} {dev.name[:26]:<26} "
+                    f"theta={theta/1e12:6.2f} TFLOP/s  util={dev.utilisation:4.0%}  "
+                    f"free={dev.free_mem_bytes/1e9:5.1f} GB  "
+                    f"{'share-ok' if allowed else 'no-share'} "
+                    f"{'solo-ok' if solo else 'no-solo'}"
+                )
+            lines += [
+                "",
+                f"mask: up to {mask.max_participants} participant(s), "
+                f"modes={[m.value for m in mask.allowed_modes()]}, "
+                f"comms={[c.value for c in mask.allowed_comms()]}, "
+                f"chunks={mask.allowed_chunks()}",
+                "",
+                f"policy ({self.policy.describe()}) chose: {params}",
+                f"  decision latency  {params.decision_latency_ms:.3f} ms",
+                f"  predicted time    {breakdown.total_ms:.3f} ms",
+                f"  best single GPU   {best_ms:.3f} ms on GPU{best_device}  "
+                f"-> predicted speedup {best_ms/max(1e-9, breakdown.total_ms):.2f}x",
+            ]
+            return "\n".join(lines)
 
     def devices(self) -> list[dict]:
         return [d.to_dict() for d in self.monitor.snapshot(force=True).devices]

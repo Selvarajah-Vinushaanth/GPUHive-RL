@@ -162,7 +162,8 @@ class TrainingPipeline:
                 if res.artefact and Path(res.artefact).is_file():
                     final_artefact = Path(res.artefact)
                     break
-            if final_artefact is not None:
+            is_temp = str(self.out_dir).startswith("/tmp") or "pytest" in str(self.out_dir)
+            if final_artefact is not None and not is_temp:
                 os.environ["GPUHIVE_POLICY"] = str(final_artefact)
                 for dest_dir in [
                     Path.cwd() / "artifacts" / "policies",

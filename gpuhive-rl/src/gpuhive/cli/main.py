@@ -295,14 +295,67 @@ def cmd_run(args) -> int:
 
 def cmd_explain(args) -> int:
     """Why the runtime decides what it decides."""
+    import json
     from gpuhive.runtime import Agent, AgentConfig
+    from gpuhive.xai import get_xai_engine
 
     task = _task_from_args(args)
     agent = Agent(config=AgentConfig(
         policy=args.policy, machine=args.machine, backend=args.backend, seed=args.seed,
     ))
     try:
-        _echo(agent.explain(task))
+        engine = get_xai_engine()
+        state, mask = agent.observe(task)
+        policy_net = getattr(agent.policy, "network", None)
+        steps = getattr(args, "steps", 20)
+
+        what_if_raw = getattr(args, "what_if", None)
+        if what_if_raw:
+            overrides = {}
+            for item in what_if_raw.split(","):
+                if "=" in item:
+                    k, v = item.strip().split("=", 1)
+                    k, v = k.strip(), v.strip()
+                    if v.lower() in ("false", "off", "no"):
+                        overrides[k] = False
+                    elif v.lower() in ("true", "on", "yes"):
+                        overrides[k] = True
+                    else:
+                        try:
+                            overrides[k] = float(v)
+                        except ValueError:
+                            overrides[k] = v
+            base_rep, pert_rep, delta = engine.what_if(
+                base_state=state,
+                policy_fn=lambda s, m: agent.policy(s, m),
+                overrides=overrides,
+                policy_network=policy_net,
+            )
+            if getattr(args, "json", False):
+                _echo(json.dumps({
+                    "base": base_rep.to_dict(),
+                    "perturbed": pert_rep.to_dict(),
+                    "delta": delta,
+                }, indent=2))
+            else:
+                _echo("\n[+] Base State Decision Diagnostic:")
+                _echo(base_rep.summary(color=not getattr(args, "no_color", False)))
+                _echo("\n[+] Perturbed 'What-If' Decision Diagnostic:")
+                _echo(pert_rep.summary(color=not getattr(args, "no_color", False)))
+                _echo(f"\n[+] Delta Summary: Latency Delta = {delta['latency_delta_ms']:+.2f} ms | Allocation Shifted = {delta['allocation_shifted']}")
+        else:
+            params = agent.optimize(task, state=state)
+            report = engine.explain(
+                state=state,
+                params=params,
+                policy_network=policy_net,
+                mask=mask,
+                steps=steps,
+            )
+            if getattr(args, "json", False):
+                _echo(report.to_json(indent=2))
+            else:
+                _echo(report.summary(color=not getattr(args, "no_color", False)))
     finally:
         agent.close()
     return 0
@@ -783,6 +836,10 @@ def build_parser() -> argparse.ArgumentParser:
     task_args(p)
     machine_args(p)
     p.add_argument("--policy", default=None)
+    p.add_argument("--json", action="store_true", help="output structured JSON explanation")
+    p.add_argument("--what-if", default=None, help="simulate what-if state overrides e.g. gpu0_util=0.9,p2p=off")
+    p.add_argument("--steps", type=int, default=20, help="Integrated Gradients interpolation steps")
+    p.add_argument("--no-color", action="store_true", help="disable ANSI color formatting")
     p.set_defaults(func=cmd_explain)
 
     # evaluate

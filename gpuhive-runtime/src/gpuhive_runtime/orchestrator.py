@@ -50,7 +50,8 @@ class GPUHiveOrchestrator:
         self,
         workload: str,
         inputs: Dict[str, Any],
-        decision_override: Optional[Dict[str, Any]] = None
+        decision_override: Optional[Dict[str, Any]] = None,
+        explain: bool = False,
     ) -> Tuple[Any, Dict[str, Any]]:
         """
         Transparent task submission entry point for all 5 benchmark classes.
@@ -72,6 +73,12 @@ class GPUHiveOrchestrator:
                     d0 = next(iter(prepared_inputs.values())).shape[0]
                     dec = decision_override or self._get_rl_decision(w_lower, d0, d0, d0)
                     res, metrics = self.dispatcher.dispatch_workload(workload, prepared_inputs, dec)
+                    if explain:
+                        try:
+                            xai_rep = self.explain(workload, inputs)
+                            metrics["xai"] = xai_rep.to_dict()
+                        except Exception:
+                            pass
                     return TensorAdapter.wrap_output(res, ctx), metrics
                 finally:
                     self._in_cluster_dispatch = False
@@ -108,10 +115,18 @@ class GPUHiveOrchestrator:
                 inputs=actual_inputs,
                 output_shape=out_shape,
                 merge=inputs.get("merge", "CONCAT_DIM0"),
-                decision_override=decision_override
+                decision_override=decision_override,
+                explain=explain,
             )
         else:
             raise NotImplementedError(f"Unsupported workload '{workload}'. Valid options: matmul, conv2d, stencil, reduce, batched_infer, custom.")
+
+        if explain:
+            try:
+                xai_rep = self.explain(workload, inputs)
+                metrics["xai"] = xai_rep.to_dict()
+            except Exception:
+                pass
 
         return TensorAdapter.wrap_output(res, ctx), metrics
 
@@ -121,7 +136,8 @@ class GPUHiveOrchestrator:
         inputs: Dict[str, Any],
         output_shape: Tuple[int, ...],
         merge: str = "CONCAT_DIM0",
-        decision_override: Optional[Dict[str, Any]] = None
+        decision_override: Optional[Dict[str, Any]] = None,
+        explain: bool = False,
     ) -> Tuple[np.ndarray, Dict[str, Any]]:
         """
         Submits an arbitrary custom user kernel.
@@ -255,7 +271,14 @@ extern "C" int gpuhive_safe_entry_{safe_hash}(const float* in, float* out, int64
             "t_comm_ms": t_total * 0.15,
             "t_idle_ms": 0.0,
         }
-        return TensorAdapter.wrap_output(out_arr, ctx), self._enrich_metrics(metrics, decision, cached_so)
+        enriched = self._enrich_metrics(metrics, decision, cached_so)
+        if explain:
+            try:
+                xai_rep = self.explain("custom", inputs)
+                enriched["xai"] = xai_rep.to_dict()
+            except Exception:
+                pass
+        return TensorAdapter.wrap_output(out_arr, ctx), enriched
 
     def submit_llm(
         self,
@@ -266,7 +289,8 @@ extern "C" int gpuhive_safe_entry_{safe_hash}(const float* in, float* out, int64
         provider: str = "gemini",
         api_key: Optional[str] = None,
         model: Optional[str] = None,
-        decision_override: Optional[Dict[str, Any]] = None
+        decision_override: Optional[Dict[str, Any]] = None,
+        explain: bool = False,
     ) -> Tuple[np.ndarray, Dict[str, Any]]:
         """
         Synthesizes a custom CUDA kernel using an LLM (Gemini / Ollama / OpenAI),
@@ -318,7 +342,8 @@ extern "C" int gpuhive_safe_entry_{safe_hash}(const float* in, float* out, int64
             inputs=inputs,
             output_shape=output_shape,
             merge=merge,
-            decision_override=decision_override
+            decision_override=decision_override,
+            explain=explain,
         )
         metrics["llm_provider"] = provider
         metrics["generated_code"] = clean_code
@@ -550,3 +575,118 @@ extern "C" int gpuhive_safe_entry_{safe_hash}(const float* in, float* out, int64
             "config_hash": h,
             "decision_latency_ms": 0.05
         }
+
+    def _build_task_spec_and_state(self, workload: str, inputs: Dict[str, Any]):
+        from gpuhive.core import TaskSpec, KernelClass, SystemState
+        from gpuhive.security import MaskBuilder
+        from gpuhive.agent import RLPolicy, bundled_policy
+        from gpuhive.baselines import HeuristicPolicy
+        from gpuhive.costmodel import CostModel
+
+        prepared_inputs, _ = TensorAdapter.prepare_inputs(inputs)
+        w_lower = workload.lower()
+        if w_lower in ["matmul", "gemm"]:
+            A = prepared_inputs["A"]
+            B = prepared_inputs["B"]
+            M, K = A.shape
+            _, N = B.shape
+            kc = KernelClass.MATMUL
+            task_dims = {"M": int(M), "N": int(N), "K": int(K)}
+        elif w_lower in ["conv2d", "convolution"]:
+            in_tensor = prepared_inputs.get("input", prepared_inputs.get("in"))
+            filter_tensor = prepared_inputs.get("filter", prepared_inputs.get("kernel", prepared_inputs.get("weights", prepared_inputs.get("weight"))))
+            batch, in_h, in_w, in_c = in_tensor.shape
+            kc = KernelClass.CONV2D
+            task_dims = {"N": int(batch), "C": int(in_c), "H": int(in_h), "W": int(in_w), "K": 64, "R": 3, "S": 3}
+        elif w_lower in ["stencil", "stencil2d"]:
+            grid = prepared_inputs.get("input", prepared_inputs.get("grid"))
+            dim_y, dim_x = grid.shape
+            kc = KernelClass.STENCIL
+            task_dims = {"H": int(dim_y), "W": int(dim_x)}
+        elif w_lower in ["reduce", "reduction"]:
+            arr = prepared_inputs.get("input", prepared_inputs.get("array", prepared_inputs.get("data", prepared_inputs.get("x"))))
+            kc = KernelClass.REDUCE
+            task_dims = {"N": int(arr.size)}
+        elif w_lower in ["batched_infer", "inference", "infer", "batched_inference"]:
+            in_batch = prepared_inputs.get("input", prepared_inputs.get("x"))
+            weights = prepared_inputs.get("weights", prepared_inputs.get("weight", prepared_inputs.get("w")))
+            batch_size, in_dim = in_batch.shape
+            kc = KernelClass.BATCHED_INFER
+            task_dims = {"B": int(batch_size), "layers": 12, "hidden": int(in_dim)}
+        else:
+            first_arr = next(iter(prepared_inputs.values())) if prepared_inputs else None
+            size = int(first_arr.size) if first_arr is not None else 1024
+            kc = KernelClass.CUSTOM
+            task_dims = {"N": size}
+
+        spec = TaskSpec(
+            kind=kc,
+            dims=task_dims,
+            dtype="fp32",
+            divisible_dim=0,
+            merge="concat",
+        )
+
+        if self.cluster.is_multi_node():
+            snap = self.cluster.build_system_snapshot()
+        else:
+            from gpuhive.telemetry import open_monitor
+            snap = open_monitor("auto").snapshot(force=True)
+
+        state = SystemState.build(spec, snap)
+        mask = MaskBuilder().build(state)
+
+        # Policy lookup
+        rl_policy = None
+        b_path = bundled_policy()
+        if b_path is None:
+            for cand in [
+                Path.cwd() / "artifacts" / "policies" / "policy_studio_latest.npz",
+                Path.cwd() / "gpuhive-rl" / "artifacts" / "policies" / "policy_studio_latest.npz",
+                Path.home() / ".cache" / "gpuhive" / "policy_latest.npz",
+            ]:
+                if cand.is_file():
+                    b_path = cand
+                    break
+
+        if b_path is not None and Path(b_path).is_file():
+            try:
+                rl_policy = RLPolicy(artefact=b_path)
+            except Exception:
+                pass
+
+        policy_fn = rl_policy if rl_policy is not None else HeuristicPolicy(cost_model=CostModel())
+        return spec, state, mask, policy_fn, rl_policy
+
+    def explain(self, workload: str, inputs: Dict[str, Any], steps: int = 20) -> Any:
+        """Produces an XAIReport explaining why the runtime makes its decision."""
+        from gpuhive.xai import get_xai_engine
+        spec, state, mask, policy_fn, rl_policy = self._build_task_spec_and_state(workload, inputs)
+        params = policy_fn(state, mask)
+        engine = get_xai_engine()
+        policy_net = getattr(rl_policy, "network", None) if rl_policy else None
+        return engine.explain(
+            state=state,
+            params=params,
+            policy_network=policy_net,
+            mask=mask,
+            steps=steps,
+        )
+
+    def what_if(
+        self,
+        workload: str,
+        inputs: Dict[str, Any],
+        state_overrides: Dict[str, Any],
+    ) -> Any:
+        """Runs a What-If counterfactual simulation under hypothetical hardware/task changes."""
+        from gpuhive.xai import get_xai_engine
+        spec, state, mask, policy_fn, rl_policy = self._build_task_spec_and_state(workload, inputs)
+        engine = get_xai_engine()
+        policy_net = getattr(rl_policy, "network", None) if rl_policy else None
+        return engine.what_if(
+            base_state=state,
+            policy_fn=policy_fn,
+            overrides=state_overrides,
+            policy_network=policy_net,
+        )
