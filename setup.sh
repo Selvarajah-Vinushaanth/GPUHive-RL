@@ -16,7 +16,10 @@ echo -e "${BLUE}       GPUHive (RL-Split) Runtime & Decision Plane Setup        
 echo -e "${BLUE}==================================================================${NC}"
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-cd "${REPO_ROOT}"
+# Configure git hooks automatically for team development
+if [ -d "${REPO_ROOT}/.githooks" ]; then
+    git -C "${REPO_ROOT}" config core.hooksPath .githooks 2>/dev/null || true
+fi
 
 # 1. Environment and Package Manager Detection
 VENV_PATH="${REPO_ROOT}/.venv"
