@@ -57,7 +57,8 @@ jobs:
                   base_ref = os.environ.get("BASE_REF", "main")
                   cmd = ["git", "log", f"origin/{base_ref}..HEAD", "--oneline", "--no-merges"]
               else:
-                  cmd = ["git", "log", "-n", "5", "--oneline", "--no-merges"]
+                  # On push to main, only check the latest pushed commit (never fail on past historical commits)
+                  cmd = ["git", "log", "-1", "--oneline", "--no-merges"]
               
               out = subprocess.check_output(cmd, encoding="utf-8").strip()
               if out:
