@@ -1,0 +1,4 @@
+benchmark_name: "hetero_4_node_inference"
+target_batch_sizes: [1, 8, 32, 64]
+enable_profiling: true
+timeout_seconds: 120
