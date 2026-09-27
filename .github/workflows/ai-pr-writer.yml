@@ -1,0 +1,146 @@
+name: AI PR Title & Description Writer
+
+on:
+  pull_request:
+    types: [opened, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  auto-describe:
+    # Skip if draft PR or bot-authored
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 50
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Generate PR Title and Description via Gemini
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+          BASE_BRANCH: ${{ github.event.pull_request.base.ref }}
+          HEAD_BRANCH: ${{ github.event.pull_request.head.ref }}
+        run: |
+          python3 - << 'EOF'
+          import os
+          import sys
+          import json
+          import subprocess
+          import urllib.request
+          import urllib.error
+
+          api_key = os.environ.get("GEMINI_API_KEY")
+          if not api_key:
+              print("::warning::GEMINI_API_KEY is not set. Skipping AI PR description generation.")
+              sys.exit(0)
+
+          pr_number = os.environ.get("PR_NUMBER")
+          repo = os.environ.get("REPO")
+
+          # 1. Fetch git diff of the PR
+          try:
+              diff_cmd = ["git", "diff", f"origin/{os.environ.get('BASE_BRANCH', 'main')}...HEAD"]
+              diff_output = subprocess.check_output(diff_cmd, text=True, stderr=subprocess.STDOUT)
+          except Exception as e:
+              print(f"::warning::Failed to get git diff via git: {e}")
+              # Fallback to gh cli
+              diff_output = subprocess.check_output(["gh", "pr", "diff", pr_number], text=True)
+
+          # Truncate diff to ~25,000 characters to prevent excessive token usage
+          if len(diff_output) > 25000:
+              diff_output = diff_output[:25000] + "\n\n... [diff truncated for length] ..."
+
+          if not diff_output.strip():
+              print("No diff detected (empty PR). Skipping.")
+              sys.exit(0)
+
+          # 2. Prompt Gemini for Title and Description
+          system_instruction = (
+              "You are an expert software engineer and code reviewer for GPUHive-RL, "
+              "a distributed reinforcement learning GPU cluster scheduling framework.\n"
+              "Your task is to analyze the git diff of a Pull Request and generate:\n"
+              "1. A concise Conventional Commit PR Title formatted as `<type>(<scope>): <short description>` "
+              "(allowed types: feat, fix, docs, refactor, perf, test, ci, chore, build).\n"
+              "2. A professional, clear markdown PR Description containing:\n"
+              "   - Summary of changes\n"
+              "   - Motivation / Why this change was made\n"
+              "   - Bullet points of key modifications\n"
+              "   - Quick verification checklist\n\n"
+              "IMPORTANT: Output STRICTLY valid JSON with keys 'title' and 'description'."
+          )
+
+          prompt = f"Analyze the following Git Diff and return JSON with keys 'title' and 'description':\n\n```diff\n{diff_output}\n```"
+
+          url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key={api_key}"
+          payload = {
+              "contents": [
+                  {
+                      "role": "user",
+                      "parts": [{"text": prompt}]
+                  }
+              ],
+              "systemInstruction": {
+                  "parts": [{"text": system_instruction}]
+              },
+              "generationConfig": {
+                  "responseMimeType": "application/json",
+                  "temperature": 0.2
+              }
+          }
+
+          req = urllib.request.Request(
+              url,
+              data=json.dumps(payload).encode("utf-8"),
+              headers={"Content-Type": "application/json"}
+          )
+
+          try:
+              with urllib.request.urlopen(req) as response:
+                  res_data = json.loads(response.read().decode("utf-8"))
+                  text_content = res_data["candidates"][0]["content"]["parts"][0]["text"]
+                  pr_info = json.loads(text_content)
+                  title = pr_info.get("title", "").strip()
+                  description = pr_info.get("description", "").strip()
+          except Exception as e:
+              print(f"::error::Error calling Gemini API: {e}")
+              sys.exit(1)
+
+          if not title or not description:
+              print("::error::Gemini returned empty title or description.")
+              sys.exit(1)
+
+          # Append a subtle footer
+          description += "\n\n---\n*✨ Automatically generated by Gemini AI PR Writer*"
+
+          print(f"Generated Title: {title}")
+          print(f"Generated Description:\n{description}")
+
+          # 3. Update PR Title and Description via GitHub CLI
+          with open("pr_body.md", "w") as f:
+              f.write(description)
+
+          update_cmd = [
+              "gh", "pr", "edit", pr_number,
+              "--repo", repo,
+              "--title", title,
+              "--body-file", "pr_body.md"
+          ]
+          res = subprocess.run(update_cmd, capture_output=True, text=True)
+          if res.returncode != 0:
+              print(f"::error::Failed to update PR: {res.stderr}")
+              sys.exit(res.returncode)
+
+          print("Successfully updated PR title and description!")
+          EOF
