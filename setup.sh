@@ -87,14 +87,7 @@ mkdir -p "${SITE_PKG}"
 echo "${REPO_ROOT}/gpuhive-rl/src" > "${SITE_PKG}/gpuhive.pth"
 echo "${REPO_ROOT}/gpuhive-runtime/src" > "${SITE_PKG}/gpuhive_runtime.pth"
 
-# 4. Configure Git Hooks (Conventional Commits enforcement)
-if [ -d "${REPO_ROOT}/.git" ] && [ -d "${REPO_ROOT}/.githooks" ]; then
-    echo -e "${BLUE}[*] Configuring team Git commit-msg hook (.githooks)...${NC}"
-    git config core.hooksPath .githooks 2>/dev/null || true
-    echo -e "${GREEN}[+] Git hooks path configured to .githooks${NC}"
-fi
-
-# 5. Sanity Check
+# 4. Sanity Check
 echo -e "${BLUE}==================================================================${NC}"
 echo -e "${BLUE} Running GPUHive Environment Sanity Check...                      ${NC}"
 echo -e "${BLUE}==================================================================${NC}"
