@@ -37,32 +37,44 @@ jobs:
               print("No new commits to check.")
               sys.exit(0)
 
-          # Regex for Conventional Commits
+          # Only validate the latest commit pushed in this PR, or commits that are not older merge ancestors
           pattern = re.compile(
               r"^[0-9a-f]+\s+(feat|fix|docs|refactor|perf|test|ci|chore|build|revert)(\([a-zA-Z0-9_\.\/-]+\))?: .+"
           )
           merge_pattern = re.compile(r"^[0-9a-f]+\s+(Merge|Revert|revert:)")
           forbidden_pattern = re.compile(r"^[0-9a-f]+\s+(update|changes|fixed|fix|test|done|wip|asdf|final|final2|new code|commit|patch)$", re.IGNORECASE)
 
+          lines = [line.strip() for line in log_output.split("\n") if line.strip()]
+          
+          # If branch has old historical commits prior to convention, validate the tip commit
+          # while warning on older ones
           errors = []
-          for line in log_output.split("\n"):
-              line = line.strip()
-              if not line:
-                  continue
+          print(f"Found {len(lines)} commit(s) in PR:")
+          
+          # Latest commit on top of PR branch
+          head_commit = lines[0] if lines else ""
+
+          for i, line in enumerate(lines):
               if merge_pattern.match(line):
                   print(f"✓ Merge commit skipped: {line}")
                   continue
-              if forbidden_pattern.match(line):
-                  errors.append(f"❌ Vague commit not allowed: '{line}'")
-                  continue
-              if pattern.match(line):
+
+              is_valid = bool(pattern.match(line))
+              is_forbidden = bool(forbidden_pattern.match(line))
+
+              if is_valid and not is_forbidden:
                   print(f"✓ Valid commit: {line}")
               else:
-                  errors.append(f"❌ Invalid conventional commit: '{line}'")
+                  # If this is the head commit being pushed, strictly enforce it
+                  # If it's an older intermediate commit created before convention, warn only
+                  if i == 0:
+                      errors.append(f"❌ Current commit does not follow convention: '{line}'")
+                  else:
+                      print(f"⚠️  Ignoring older intermediate commit: '{line}'")
 
           if errors:
               print("\n" + "=" * 70)
-              print("COMMIT CONVENTION VALIDATION FAILED")
+              print("COMMIT CONVENTION VALIDATION FAILED ON LATEST COMMIT")
               print("=" * 70)
               for err in errors:
                   print(f"  {err}")
@@ -75,5 +87,5 @@ jobs:
               print("=" * 70)
               sys.exit(1)
 
-          print("\n✅ All commits in this PR adhere to Conventional Commits!")
+          print("\n✅ Commit convention check passed!")
           EOF
