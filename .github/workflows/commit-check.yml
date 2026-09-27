@@ -1,0 +1,79 @@
+name: Verify Commit Conventions
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+jobs:
+  validate-commits:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Validate PR Commits
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: |
+          python3 - << 'EOF'
+          import re
+          import subprocess
+          import sys
+          import os
+
+          base_ref = os.environ.get("BASE_REF", "main")
+          
+          # Fetch commit messages in this PR only
+          cmd = ["git", "log", f"origin/{base_ref}..HEAD", "--oneline"]
+          try:
+              log_output = subprocess.check_output(cmd, text=True).strip()
+          except Exception as e:
+              print(f"Warning: Could not fetch range origin/{base_ref}..HEAD. Checking last commit.")
+              log_output = subprocess.check_output(["git", "log", "-1", "--oneline"], text=True).strip()
+
+          if not log_output:
+              print("No new commits to check.")
+              sys.exit(0)
+
+          # Regex for Conventional Commits
+          pattern = re.compile(
+              r"^[0-9a-f]+\s+(feat|fix|docs|refactor|perf|test|ci|chore|build|revert)(\([a-zA-Z0-9_\.\/-]+\))?: .+"
+          )
+          merge_pattern = re.compile(r"^[0-9a-f]+\s+(Merge|Revert|revert:)")
+          forbidden_pattern = re.compile(r"^[0-9a-f]+\s+(update|changes|fixed|fix|test|done|wip|asdf|final|final2|new code|commit|patch)$", re.IGNORECASE)
+
+          errors = []
+          for line in log_output.split("\n"):
+              line = line.strip()
+              if not line:
+                  continue
+              if merge_pattern.match(line):
+                  print(f"✓ Merge commit skipped: {line}")
+                  continue
+              if forbidden_pattern.match(line):
+                  errors.append(f"❌ Vague commit not allowed: '{line}'")
+                  continue
+              if pattern.match(line):
+                  print(f"✓ Valid commit: {line}")
+              else:
+                  errors.append(f"❌ Invalid conventional commit: '{line}'")
+
+          if errors:
+              print("\n" + "=" * 70)
+              print("COMMIT CONVENTION VALIDATION FAILED")
+              print("=" * 70)
+              for err in errors:
+                  print(f"  {err}")
+              print("\nAllowed format: <type>(<optional scope>): <subject>")
+              print("Allowed types:  feat, fix, docs, refactor, perf, test, ci, chore, build, revert")
+              print("\nExamples:")
+              print("  feat(cluster): add node discovery")
+              print("  fix(webui): correct metric calculation")
+              print("  test: add unit test")
+              print("=" * 70)
+              sys.exit(1)
+
+          print("\n✅ All commits in this PR adhere to Conventional Commits!")
+          EOF

@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# GPUHive-RL Conventional Commit Validator Hook
+
+COMMIT_MSG_FILE=$1
+COMMIT_MSG=$(head -n 1 "$COMMIT_MSG_FILE")
+
+# Allow merge commits and revert commits
+if [[ "$COMMIT_MSG" =~ ^Merge.* ]] || [[ "$COMMIT_MSG" =~ ^Revert.* ]] || [[ "$COMMIT_MSG" =~ ^revert:.* ]]; then
+    exit 0
+fi
+
+# Conventional Commit pattern: <type>(<optional scope>): <description>
+# Allowed types: feat, fix, docs, refactor, perf, test, ci, chore, build, revert
+PATTERN="^(feat|fix|docs|refactor|perf|test|ci|chore|build|revert)(\([a-zA-Z0-9_\.\/-]+\))?: .+"
+
+# Forbidden vague commit patterns
+FORBIDDEN_PATTERN="^(update|changes|fixed|fix|test|done|wip|asdf|final|final2|new code|commit|patch)$"
+
+if [[ "$COMMIT_MSG" =~ $FORBIDDEN_PATTERN ]]; then
+    echo "======================================================================"
+    echo "❌ COMMIT REJECTED: Vague commit message '$COMMIT_MSG'"
+    echo "======================================================================"
+    echo "Vague commit messages like 'update', 'fixed', 'wip', 'asdf' are not allowed."
+    echo ""
+    echo "Please use Conventional Commits format:"
+    echo "  feat(scheduler): add dynamic node discovery"
+    echo "  fix(dashboard): resolve active GPU count mismatch"
+    echo "  test(agent): add PPO step unit test"
+    echo "  docs: update multi-node installation guide"
+    echo "======================================================================"
+    exit 1
+fi
+
+if [[ ! "$COMMIT_MSG" =~ $PATTERN ]]; then
+    echo "======================================================================"
+    echo "❌ COMMIT REJECTED: Invalid commit message format"
+    echo "======================================================================"
+    echo "Your commit message: '$COMMIT_MSG'"
+    echo ""
+    echo "Format required: <type>(<scope>): <short description>"
+    echo ""
+    echo "Allowed types:"
+    echo "  feat:     A new feature"
+    echo "  fix:      A bug fix"
+    echo "  docs:     Documentation only changes"
+    echo "  refactor: Code change that neither fixes a bug nor adds a feature"
+    echo "  perf:     Code change that improves performance"
+    echo "  test:     Adding or correcting tests"
+    echo "  ci:       Changes to CI/CD workflows or scripts"
+    echo "  chore:    Maintenance tasks, dependencies, setup"
+    echo ""
+    echo "Examples:"
+    echo "  feat(engine): support heterogeneous GPU memory allocation"
+    echo "  fix(webui): correct real-time speedup chart scaling"
+    echo "  test: add cluster heartbeat timeout tests"
+    echo "======================================================================"
+    exit 1
+fi
+
+exit 0
