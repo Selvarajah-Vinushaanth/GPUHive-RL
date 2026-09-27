@@ -10,14 +10,13 @@ permissions:
 
 jobs:
   auto-describe:
-    # Skip if draft PR
     if: github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
         with:
-          fetch-depth: 100
+          fetch-depth: 0
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -30,7 +29,6 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           REPO: ${{ github.repository }}
-          BASE_BRANCH: ${{ github.event.pull_request.base.ref }}
         run: |
           python3 - << 'EOF'
           import os
@@ -40,93 +38,53 @@ jobs:
           import urllib.request
           import urllib.error
 
-          api_key = os.environ.get("GEMINI_API_KEY")
+          api_key = os.environ.get("GEMINI_API_KEY", "").strip()
           if not api_key:
-              print("::warning::GEMINI_API_KEY is not set in repository secrets. Skipping AI PR generation.")
+              print("::warning::GEMINI_API_KEY is not set in secrets. Skipping.")
               sys.exit(0)
 
           pr_number = os.environ.get("PR_NUMBER")
           repo = os.environ.get("REPO")
-          base_branch = os.environ.get("BASE_BRANCH", "main")
 
-          # 1. Fetch changed files summary (git diff --stat)
+          # 1. Fetch diff using GitHub CLI directly (always succeeds on GitHub Actions)
           try:
-              stat_cmd = ["git", "diff", "--stat", f"origin/{base_branch}...HEAD"]
-              diff_stat = subprocess.check_output(stat_cmd, text=True, stderr=subprocess.STDOUT)
+              diff_output = subprocess.check_output(
+                  ["gh", "pr", "diff", pr_number, "--repo", repo],
+                  text=True,
+                  stderr=subprocess.STDOUT
+              )
           except Exception as e:
-              diff_stat = "Could not fetch git diff --stat."
+              print(f"::error::Failed to get PR diff via gh CLI: {e}")
+              sys.exit(1)
 
-          # 2. Fetch git diff excluding binaries, lockfiles, and large media assets
-          exclude_patterns = [
-              ":(exclude)*.lock",
-              ":(exclude)package-lock.json",
-              ":(exclude)poetry.lock",
-              ":(exclude)*.min.js",
-              ":(exclude)*.map",
-              ":(exclude)*.png",
-              ":(exclude)*.jpg",
-              ":(exclude)*.jpeg",
-              ":(exclude)*.svg",
-              ":(exclude)*.so",
-              ":(exclude)*.dylib",
-              ":(exclude)*.dll",
-              ":(exclude)*.npz",
-              ":(exclude)*.pt",
-              ":(exclude)*.pth",
-              ":(exclude)*.onnx"
-          ]
-
-          try:
-              diff_cmd = ["git", "diff", f"origin/{base_branch}...HEAD", "--"] + exclude_patterns
-              diff_output = subprocess.check_output(diff_cmd, text=True, stderr=subprocess.STDOUT)
-          except Exception as e:
-              print(f"::warning::Failed git diff with excludes, falling back to gh cli: {e}")
-              try:
-                  diff_output = subprocess.check_output(["gh", "pr", "diff", pr_number], text=True)
-              except Exception as gh_err:
-                  print(f"::error::Could not obtain diff: {gh_err}")
-                  sys.exit(0)
-
-          # Truncate content safely: 35,000 characters is ideal for fast inference and comprehensive context
-          if len(diff_output) > 35000:
-              diff_output = diff_output[:35000] + "\n\n... [diff truncated for length: remaining modifications omitted] ..."
-
-          if not diff_output.strip() and not diff_stat.strip():
-              print("No diff detected. Skipping.")
+          if not diff_output.strip():
+              print("Empty PR diff. Skipping.")
               sys.exit(0)
 
-          # 3. Prompt Gemini for Title and Description
+          # Truncate safely if diff is very large
+          if len(diff_output) > 35000:
+              diff_output = diff_output[:35000] + "\n\n... [diff truncated for length] ..."
+
+          # 2. Prompt Gemini
           system_instruction = (
-              "You are an expert software engineer and technical reviewer for GPUHive-RL, "
-              "a distributed reinforcement learning GPU cluster scheduling framework.\n"
-              "Your task is to analyze the file changes and git diff of a Pull Request and generate:\n"
-              "1. A concise Conventional Commit PR Title formatted as `<type>(<scope>): <short description>` "
-              "(allowed types: feat, fix, docs, refactor, perf, test, ci, chore, build).\n"
-              "2. A professional, clear markdown PR Description containing:\n"
-              "   - Summary of Changes\n"
-              "   - Motivation / Why this change was made\n"
-              "   - Key Modifications (bullet points grouped by component or file)\n"
-              "   - Testing & Verification Checklist\n\n"
-              "IMPORTANT: Output STRICTLY valid JSON with keys 'title' and 'description'."
+              "You are an expert technical lead for GPUHive-RL, a distributed reinforcement "
+              "learning GPU cluster framework.\n"
+              "Analyze the PR code diff and return a JSON object with two fields:\n"
+              "- 'title': Conventional Commit format `<type>(<scope>): <short description>` "
+              "(e.g. feat(cluster): add node discovery and ping utilities)\n"
+              "- 'description': Markdown text with Summary, Motivation, Key Changes (bullet points), and Checklist.\n"
+              "Output ONLY the JSON object."
           )
 
-          user_prompt = f"""### Changed Files Statistics:
-          ```
-          {diff_stat}
-          ```
+          prompt = f"Analyze this GitHub Pull Request Diff and generate a title and description:\n\n```diff\n{diff_output}\n```"
 
-          ### Git Diff:
-          ```diff
-          {diff_output}
-          ```
-          """
-
-          url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key={api_key}"
+          # Use Google's gemini-2.5-flash endpoint
+          url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={api_key}"
           payload = {
               "contents": [
                   {
                       "role": "user",
-                      "parts": [{"text": user_prompt}]
+                      "parts": [{"text": prompt}]
                   }
               ],
               "systemInstruction": {
@@ -147,25 +105,21 @@ jobs:
           try:
               with urllib.request.urlopen(req) as response:
                   res_data = json.loads(response.read().decode("utf-8"))
-                  text_content = res_data["candidates"][0]["content"]["parts"][0]["text"]
-                  pr_info = json.loads(text_content)
+                  candidate = res_data["candidates"][0]["content"]["parts"][0]["text"]
+                  pr_info = json.loads(candidate)
                   title = pr_info.get("title", "").strip()
                   description = pr_info.get("description", "").strip()
+          except urllib.error.HTTPError as he:
+              err_body = he.read().decode("utf-8", errors="ignore")
+              print(f"::error::Gemini API HTTP Error {he.code}: {err_body}")
+              sys.exit(1)
           except Exception as e:
-              print(f"::error::Error calling Gemini API: {e}")
+              print(f"::error::Error parsing Gemini response: {e}")
               sys.exit(1)
 
-          if not title or not description:
-              print("::error::Gemini returned empty title or description.")
-              sys.exit(1)
-
-          # Append subtle attribution footer
           description += "\n\n---\n*🤖 Generated automatically by Gemini AI PR Writer*"
 
-          print(f"Generated Title: {title}")
-          print(f"Generated Description:\n{description}")
-
-          # 4. Update PR Title and Description via GitHub CLI
+          # 3. Update PR Title and Description via GitHub CLI
           with open("pr_body.md", "w") as f:
               f.write(description)
 
@@ -177,8 +131,9 @@ jobs:
           ]
           res = subprocess.run(update_cmd, capture_output=True, text=True)
           if res.returncode != 0:
-              print(f"::error::Failed to update PR via gh cli: {res.stderr}")
+              print(f"::error::Failed to update PR via gh CLI: {res.stderr}")
               sys.exit(res.returncode)
 
-          print("Successfully updated PR title and description!")
+          print(f"✅ Successfully updated PR #{pr_number}!")
+          print(f"New Title: {title}")
           EOF
