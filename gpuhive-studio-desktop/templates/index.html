@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GPUHive RL Studio — Autonomous Cluster Scheduler</title>
+  <link rel="stylesheet" href="/static/css/studio.css">
+</head>
+<body>
+
+  <header class="studio-topbar">
+    <div class="brand">
+      <div class="brand-icon">⚡</div>
+      <div class="brand-title">GPUHive Studio</div>
+      <span class="brand-tag">Desktop v1.2</span>
+    </div>
+
+    <nav class="studio-tabs">
+      <button class="tab-btn active" data-tab="wizard">🧙 Setup Wizard</button>
+      <button class="tab-btn" data-tab="training">🏋️ Training Studio</button>
+      <button class="tab-btn" data-tab="inference">⚡ Inference Studio</button>
+      <button class="tab-btn" data-tab="sandbox">🧪 Policy Sandbox</button>
+      <button class="tab-btn" data-tab="fleet">🌐 Cluster Fleet</button>
+    </nav>
+
+    <div class="topbar-actions">
+      <div class="status-badge" id="topbar-cluster-badge">
+        <div class="status-dot"></div>
+        <span id="cluster-status-text">Probing Fleet...</span>
+      </div>
+      <button class="btn" id="btn-change-workspace" title="Change Workspace Folder">📁 Workspace</button>
+      <button class="btn btn-success" id="btn-export-policy" title="Export Trained Policy Artefact">💾 Export Policy</button>
+    </div>
+  </header>
+
+  <main class="studio-main">
+
+    <section class="view-panel active" id="view-wizard">
+      <div class="wizard-container">
+        
+        <div class="wizard-header">
+          <div class="wizard-title">
+            <span>🚀</span> GPUHive Studio Configuration & Setup Wizard
+          </div>
+          <div class="wizard-subtitle">
+            Configure your environment, verify hardware accelerators, and initialize your multi-node cluster.
+          </div>
+        </div>
+
+        <div class="wizard-stepper">
+          <div class="step-item active" data-step="1">
+            <div class="step-badge">1</div>
+            <div class="step-text">
+              <span class="step-name">Workspace</span>
+              <span class="step-desc">Paths & Config</span>
+            </div>
+          </div>
+          <div class="step-item" data-step="2">
+            <div class="step-badge">2</div>
+            <div class="step-text">
+              <span class="step-name">Hardware</span>
+              <span class="step-desc">GPUs & Drivers</span>
+            </div>
+          </div>
+          <div class="step-item" data-step="3">
+            <div class="step-badge">3</div>
+            <div class="step-text">
+              <span class="step-name">Fleet</span>
+              <span class="step-desc">Node Network</span>
+            </div>
+          </div>
+          <div class="step-item" data-step="4">
+            <div class="step-badge">4</div>
+            <div class="step-text">
+              <span class="step-name">Launch</span>
+              <span class="step-desc">Studio Mode</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="wizard-body">
+
+          <div class="wizard-step-pane active" data-pane="1">
+            <h3 style="margin-bottom: 8px;">Step 1: Workspace & Directories</h3>
+            <p style="color: var(--text-secondary); font-size: 13px; margin-bottom: 20px;">
+              Select the directory containing the GPUHive repository root and cluster configuration.
+            </p>
+
+            <div class="form-group">
+              <label class="form-label">GPUHive Repository Root Directory:</label>
+              <div class="input-with-button">
+                <input type="text" class="input-text" id="input-ws-path" placeholder="/path/to/gpuhive" readonly>
+                <button class="btn btn-primary" id="btn-browse-ws">📁 Browse Folder...</button>
+              </div>
+              <p class="form-help">Clicking 'Browse' opens your native OS folder picker.</p>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label">Cluster Configuration File (cluster.yaml):</label>
+              <div class="input-with-button">
+                <input type="text" class="input-text" id="input-cluster-path" placeholder="/path/to/cluster.yaml" readonly>
+                <button class="btn" id="btn-browse-cluster">📄 Browse File...</button>
+              </div>
+            </div>
+
+            <div class="stat-card" style="margin-top: 15px;">
+              <div class="stat-card-title">Subsystem Health Validation</div>
+              <div style="font-size: 13px; line-height: 1.8;">
+                <div>Decision Plane (<code>gpuhive-rl</code>): <span style="color: var(--accent-green); font-weight: 600;">✓ Present</span></div>
+                <div>Runtime Plane (<code>gpuhive-runtime</code>): <span style="color: var(--accent-green); font-weight: 600;">✓ Present</span></div>
+                <div>C++ Native Execution Engine: <span id="diag-native-engine">Checking...</span></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="wizard-step-pane" data-pane="2">
+            <h3 style="margin-bottom: 8px;">Step 2: Hardware & Accelerator Diagnostics</h3>
+            <p style="color: var(--text-secondary); font-size: 13px; margin-bottom: 20px;">
+              Inspect detected host CPU, system memory, and local NVIDIA GPU accelerators.
+            </p>
+
+            <div class="grid-2" style="margin-bottom: 16px;">
+              <div class="stat-card">
+                <div class="stat-card-title">Host Platform</div>
+                <div class="stat-card-value" id="diag-os">Detecting...</div>
+                <div class="stat-card-sub">Operating System & Runtime</div>
+              </div>
+              <div class="stat-card">
+                <div class="stat-card-title">System Memory (RAM)</div>
+                <div class="stat-card-value" id="diag-ram">Detecting...</div>
+                <div class="stat-card-sub">Available Host RAM</div>
+              </div>
+            </div>
+
+            <h4 style="font-size: 13px; margin-bottom: 10px; color: var(--text-secondary);">DETECTED LOCAL GPUS:</h4>
+            <div id="diag-gpu-list" style="display: flex; flex-direction: column; gap: 10px;">
+            </div>
+          </div>
+
+          <div class="wizard-step-pane" data-pane="3">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px;">
+              <div>
+                <h3 style="margin-bottom: 4px;">Step 3: Multi-Node Fleet Network</h3>
+                <p style="color: var(--text-secondary); font-size: 13px;">
+                  Verify connectivity and measure round-trip time (RTT) to swarm workers.
+                </p>
+              </div>
+              <button class="btn btn-primary" id="btn-probe-cluster">⚡ Re-probe Cluster Latency</button>
+            </div>
+
+            <div id="cluster-nodes-list" style="display: flex; flex-direction: column; gap: 10px;">
+            </div>
+          </div>
+
+          <div class="wizard-step-pane" data-pane="4">
+            <h3 style="margin-bottom: 8px;">Step 4: Launch GPUHive Studio</h3>
+            <p style="color: var(--text-secondary); font-size: 13px; margin-bottom: 20px;">
+              Choose your primary operational workspace. You can switch between them at any time from the top navigation bar.
+            </p>
+
+            <div class="form-group">
+              <label class="form-label">Primary Operational Workspace:</label>
+              <select class="input-text" id="select-default-mode" style="width: 100%; cursor: pointer;">
+                <option value="training">🏋️ RL Training Studio (PPO Curriculum, Calibration, Policy Sealing)</option>
+                <option value="inference">⚡ Inference Studio (Live Multi-GPU Workload Dispatch & Execution)</option>
+                <option value="sandbox">🧪 Policy & Workload Sandbox (A/B Testing & Speedup Benchmarking)</option>
+              </select>
+            </div>
+
+            <div style="margin-top: 20px; display: flex; align-items: center; gap: 8px;">
+              <input type="checkbox" id="chk-skip-wizard" style="cursor: pointer;">
+              <label for="chk-skip-wizard" style="font-size: 13px; cursor: pointer; color: var(--text-secondary);">
+                Remember settings and skip this wizard on next startup
+              </label>
+            </div>
+          </div>
+
+        </div>
+
+        <div class="wizard-footer">
+          <button class="btn" id="btn-wizard-back" onclick="handleWizardBack()" style="display: none;">← Back</button>
+          <div></div>
+          <button class="btn btn-primary" id="btn-wizard-next" onclick="handleWizardNext()">Continue →</button>
+        </div>
+
+      </div>
+    </section>
+
+    <section class="view-panel" id="view-training">
+      <iframe class="studio-iframe" id="iframe-training" src="about:blank"></iframe>
+    </section>
+
+    <section class="view-panel" id="view-inference">
+      <iframe class="studio-iframe" id="iframe-inference" src="about:blank"></iframe>
+    </section>
+
+    <section class="view-panel" id="view-sandbox">
+      <div class="sandbox-container">
+        
+        <div style="margin-bottom: 24px;">
+          <h2 style="font-size: 22px; font-weight: 700;">🧪 Interactive Policy & Workload Sandbox</h2>
+          <p style="color: var(--text-secondary); font-size: 14px; margin-top: 4px;">
+            Simulate and inspect how the trained RL policy autonomously partitions tensor workloads across cluster GPUs.
+          </p>
+        </div>
+
+        <div class="grid-3" style="margin-bottom: 24px;">
+          <div class="form-group" style="margin-bottom: 0;">
+            <label class="form-label">Target Workload Kernel:</label>
+            <select class="input-text" id="sb-workload" style="width: 100%;">
+              <option value="gemm">Matrix Multiplication (GEMM C = A × B)</option>
+              <option value="conv2d">Convolution 2D (ResNet / Vision Layer)</option>
+              <option value="attention">Multi-Head Attention (Transformer QKV)</option>
+              <option value="reduce">Row-wise Tensor Reduction (Sum/Softmax)</option>
+            </select>
+          </div>
+
+          <div class="form-group" style="margin-bottom: 0;">
+            <label class="form-label">Tensor Dimension Size (N):</label>
+            <select class="input-text" id="sb-size" style="width: 100%;">
+              <option value="2048">Small (2048 × 2048)</option>
+              <option value="4096" selected>Standard (4096 × 4096)</option>
+              <option value="8192">Large (8192 × 8192)</option>
+              <option value="16384">Extreme (16384 × 16384)</option>
+            </select>
+          </div>
+
+          <div class="form-group" style="margin-bottom: 0;">
+            <label class="form-label">Available Cluster Nodes:</label>
+            <select class="input-text" id="sb-nodes" style="width: 100%;">
+              <option value="3" selected>3 Nodes (gpuhive1 + gpuhive2 + gpuhive3)</option>
+              <option value="2">2 Nodes (gpuhive1 + gpuhive3)</option>
+              <option value="1">1 Node (Single GPU Baseline)</option>
+            </select>
+          </div>
+        </div>
+
+        <div style="margin-bottom: 24px;">
+          <button class="btn btn-primary" id="btn-simulate-sandbox" style="padding: 10px 20px; font-size: 14px;">
+            ▶ Run Autonomous Policy Dispatch
+          </button>
+        </div>
+
+        <div class="stat-card" style="padding: 24px; margin-bottom: 24px;">
+          <h3 style="font-size: 16px; margin-bottom: 16px;">Simulation Results & Schedule Allocation</h3>
+          
+          <div class="grid-3" style="margin-bottom: 20px;">
+            <div>
+              <div class="stat-card-title">Predicted Multi-GPU Speedup</div>
+              <div class="stat-card-value" style="color: var(--accent-green);" id="sb-speedup-result">1.56x</div>
+              <div class="stat-card-sub">vs Single GPU execution</div>
+            </div>
+            <div>
+              <div class="stat-card-title">Single GPU Latency</div>
+              <div class="stat-card-value" id="sb-single-ms">115.2 ms</div>
+              <div class="stat-card-sub">Local baseline execution</div>
+            </div>
+            <div>
+              <div class="stat-card-title">Parallel Execution + Comm</div>
+              <div class="stat-card-value" id="sb-multi-ms">73.8 ms</div>
+              <div class="stat-card-sub">Distributed swarm latency</div>
+            </div>
+          </div>
+
+          <div style="margin-top: 15px;">
+            <div style="font-size: 12px; font-weight: 600; color: var(--text-secondary);">
+              RL DIRICHLET LOAD ALLOCATION ACROSS NODES (<span id="sb-active-nodes">3 Nodes</span>):
+            </div>
+            <div class="allocation-bar" id="sb-allocation-bar">
+              <div class="alloc-segment alloc-seg-1" style="width: 40%;">gpuhive1: 40%</div>
+              <div class="alloc-segment alloc-seg-2" style="width: 30%;">gpuhive2: 30%</div>
+              <div class="alloc-segment alloc-seg-3" style="width: 30%;">gpuhive3: 30%</div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <section class="view-panel" id="view-fleet">
+      <div class="sandbox-container">
+        <h2 style="font-size: 22px; font-weight: 700; margin-bottom: 6px;">🌐 Cluster Fleet & Distributed Topology</h2>
+        <p style="color: var(--text-secondary); font-size: 14px; margin-bottom: 20px;">
+          Monitor real-time heartbeat telemetry, ping latencies, and active worker nodes in your GPU cluster.
+        </p>
+        <div id="fleet-live-list" style="display: flex; flex-direction: column; gap: 12px;">
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <script src="/static/js/studio.js"></script>
+</body>
+</html>

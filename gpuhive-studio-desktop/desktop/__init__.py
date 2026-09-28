@@ -1,0 +1,1 @@
+"""GPUHive Studio Desktop package."""
