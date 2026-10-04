@@ -142,7 +142,7 @@ class StudioDesktopApp:
         self.server_thread = threading.Thread(target=self.http_server.serve_forever, daemon=True)
         self.server_thread.start()
 
-    def run(self, no_window: bool = False):
+    def run(self, no_window: bool = False, force_installer: bool = False, force_studio: bool = False):
         """Start servers and launch desktop application window."""
         print("==================================================================")
         print("           GPUHive Studio Desktop Application Launcher            ")
@@ -153,17 +153,45 @@ class StudioDesktopApp:
 
         self.start_http_server()
 
-        # Start underlying visual studios in background
-        print("[*] Priming visual studios in background...")
-        self.server_mgr.start_training_studio(8081)
-        self.server_mgr.start_inference_studio(8080)
+        # Check installed status
+        config_file = Path(__file__).parent.parent / "studio_config.json"
+        is_installed = False
+        if config_file.is_file():
+            try:
+                import json
+                with open(config_file, "r", encoding="utf-8") as f:
+                    cfg = json.load(f)
+                    is_installed = cfg.get("installed", False)
+            except Exception:
+                pass
 
-        app_url = f"http://127.0.0.1:{self.port}"
-        print(f"[✓] Studio ready. Opening native window: {app_url}")
+        if force_installer:
+            is_installed = False
+        elif force_studio:
+            is_installed = True
+
+        if not is_installed:
+            # Mode A: Installer Box (Compact, focused setup wizard window)
+            print("[*] Launching GPUHive Installer Wizard (Compact Setup Mode)...")
+            app_url = f"http://127.0.0.1:{self.port}#installer"
+            window_width = 720
+            window_height = 600
+            window_title = "GPUHive Setup"
+        else:
+            # Mode B: Master Studio Workspace (Full window with Training & Inference Studios)
+            print("[*] Priming visual studios in background (Ports 8081 & 8080)...")
+            self.server_mgr.start_training_studio(8081)
+            self.server_mgr.start_inference_studio(8080)
+            app_url = f"http://127.0.0.1:{self.port}#studio"
+            window_width = 1480
+            window_height = 920
+            window_title = "GPUHive Studio"
+
+        print(f"[OK] Application ready: {app_url}")
 
         proc = None
         if not no_window:
-            proc = launch_native_app_window(app_url, title="GPUHive RL Studio", width=1520, height=960)
+            proc = launch_native_app_window(app_url, title=window_title, width=window_width, height=window_height)
 
         print("[*] Studio is running. Press Ctrl+C in this terminal to exit.")
 
@@ -181,7 +209,7 @@ class StudioDesktopApp:
             if self.http_server:
                 self.http_server.shutdown()
             self.server_mgr.shutdown_all()
-            print("[✓] All services stopped cleanly. Goodbye!")
+            print("[OK] All services stopped cleanly. Goodbye!")
 
 
 def main():
@@ -189,10 +217,12 @@ def main():
     parser.add_argument("--workspace", "-w", default=None, help="GPUHive repository root directory")
     parser.add_argument("--port", "-p", type=int, default=8085, help="Port to serve Studio Hub (default: 8085)")
     parser.add_argument("--no-window", action="store_true", help="Run server only without launching browser/window")
+    parser.add_argument("--installer", action="store_true", help="Force launch in compact installer mode")
+    parser.add_argument("--studio", action="store_true", help="Force launch in full studio workspace mode")
     args = parser.parse_args()
 
     app = StudioDesktopApp(workspace_root=args.workspace, port=args.port)
-    app.run(no_window=args.no_window)
+    app.run(no_window=args.no_window, force_installer=args.installer, force_studio=args.studio)
 
 
 if __name__ == "__main__":

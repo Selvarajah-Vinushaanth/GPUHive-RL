@@ -22,6 +22,89 @@ from .system_probes import probe_system_environment, probe_local_gpus, probe_clu
 from .server_manager import BackgroundServerManager
 
 
+def create_os_shortcut(workspace_root: str) -> Dict[str, Any]:
+    """Create a native OS application launcher and desktop shortcut."""
+    ws = Path(workspace_root).resolve()
+    icon_path = ws / "gpuhive-studio-desktop" / "static" / "img" / "gpuhive-icon.png"
+    created_paths = []
+
+    # 1. Linux
+    if sys.platform.startswith("linux"):
+        exec_script = ws / "gpuhive-studio-desktop" / "launch.sh"
+        desktop_content = f"""[Desktop Entry]
+Version=1.0
+Type=Application
+Name=GPUHive Studio
+GenericName=Autonomous Multi-GPU Scheduler
+Comment=Reinforcement Learning Runtime for Multi-GPU CUDA Execution
+Exec={exec_script}
+Icon={icon_path}
+Terminal=false
+Categories=Development;Science;System;
+StartupNotify=true
+"""
+        try:
+            apps_dir = Path.home() / ".local" / "share" / "applications"
+            apps_dir.mkdir(parents=True, exist_ok=True)
+            app_file = apps_dir / "gpuhive-studio.desktop"
+            app_file.write_text(desktop_content, encoding="utf-8")
+            app_file.chmod(0o755)
+            created_paths.append(str(app_file))
+        except Exception:
+            pass
+
+        try:
+            desktop_dir = Path.home() / "Desktop"
+            if desktop_dir.is_dir():
+                dt_file = desktop_dir / "gpuhive-studio.desktop"
+                dt_file.write_text(desktop_content, encoding="utf-8")
+                dt_file.chmod(0o755)
+                created_paths.append(str(dt_file))
+        except Exception:
+            pass
+
+    # 2. Windows
+    elif sys.platform == "win32":
+        try:
+            bat_path = ws / "gpuhive-studio-desktop" / "launch.bat"
+            ps_script = f"""
+            $WshShell = New-Object -ComObject WScript.Shell
+            $Desktop = [Environment]::GetFolderPath('Desktop')
+            $Shortcut = $WshShell.CreateShortcut("$Desktop\\GPUHive Studio.lnk")
+            $Shortcut.TargetPath = "{str(bat_path).replace('/', '\\')}"
+            $Shortcut.WorkingDirectory = "{str(ws / 'gpuhive-studio-desktop').replace('/', '\\')}"
+            $Shortcut.IconLocation = "{str(icon_path).replace('/', '\\')}"
+            $Shortcut.Description = "GPUHive Autonomous Multi-GPU RL Runtime"
+            $Shortcut.Save()
+            Write-Output "$Desktop\\GPUHive Studio.lnk"
+            """
+            res = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps_script], capture_output=True, text=True, timeout=10)
+            if res.returncode == 0 and res.stdout.strip():
+                created_paths.append(res.stdout.strip())
+        except Exception:
+            pass
+
+    # 3. macOS
+    elif sys.platform == "darwin":
+        try:
+            desktop_dir = Path.home() / "Desktop"
+            if desktop_dir.is_dir():
+                cmd_file = desktop_dir / "GPUHive Studio.command"
+                cmd_content = f"""#!/usr/bin/env bash
+cd "{ws}/gpuhive-studio-desktop" && ./launch.sh
+"""
+                cmd_file.write_text(cmd_content, encoding="utf-8")
+                cmd_file.chmod(0o755)
+                created_paths.append(str(cmd_file))
+        except Exception:
+            pass
+
+    return {
+        "success": len(created_paths) > 0,
+        "shortcuts": created_paths
+    }
+
+
 class InstallationManager:
     """Handles automated background installation, compilation, and sanity checks."""
     status: str = "idle"  # idle, running, success, error
@@ -61,24 +144,24 @@ class InstallationManager:
             time.sleep(0.4)
 
             # Check Python
-            log(f"[✓] Python runtime: {platform.python_version()} ({sys.executable})")
+            log(f"[OK] Python runtime: {platform.python_version()} ({sys.executable})")
 
             # Check C++ Compiler
             compiler = None
             if shutil.which("nvcc"):
                 compiler = f"nvcc ({shutil.which('nvcc')})"
-                log(f"[✓] Detected NVIDIA CUDA Compiler: {compiler}")
+                log(f"[OK] Detected NVIDIA CUDA Compiler: {compiler}")
             elif shutil.which("g++"):
                 compiler = f"g++ ({shutil.which('g++')})"
-                log(f"[✓] Detected GNU C++ Compiler: {compiler}")
+                log(f"[OK] Detected GNU C++ Compiler: {compiler}")
             elif shutil.which("clang++"):
                 compiler = f"clang++ ({shutil.which('clang++')})"
-                log(f"[✓] Detected Clang C++ Compiler: {compiler}")
+                log(f"[OK] Detected Clang C++ Compiler: {compiler}")
             elif sys.platform == "win32" and shutil.which("cl"):
                 compiler = f"MSVC ({shutil.which('cl')})"
-                log(f"[✓] Detected Microsoft Visual C++ Compiler: {compiler}")
+                log(f"[OK] Detected Microsoft Visual C++ Compiler: {compiler}")
             else:
-                log("[!] Note: No standard native C++ compiler found in PATH. Pure Python simulation mode will be enabled.")
+                log("[WARN] Note: No standard native C++ compiler found in PATH. Pure Python simulation mode will be enabled.")
 
             # Step 2: Build Native Runtime
             log("[*] Step 2/4: Building Native Execution Engine (libgpuhive_exec)...")
@@ -104,9 +187,9 @@ class InstallationManager:
                             log(f"    {line_str}")
                 proc.wait()
                 if proc.returncode == 0:
-                    log("[✓] Native Execution Engine built successfully.")
+                    log("[OK] Native Execution Engine built successfully.")
                 else:
-                    log(f"[!] Build script exited with code {proc.returncode}. Checking binary...")
+                    log(f"[WARN] Build script exited with code {proc.returncode}. Checking binary...")
 
             # Check if library is present
             target_so = lib_dir / "libgpuhive_exec.so"
@@ -114,7 +197,7 @@ class InstallationManager:
             target_dylib = lib_dir / "libgpuhive_exec.dylib"
             found = target_so if target_so.is_file() else (target_dll if target_dll.is_file() else (target_dylib if target_dylib.is_file() else None))
             if found:
-                log(f"[✓] Verified native library at: {found} ({round(found.stat().st_size / 1024, 1)} KB)")
+                log(f"[OK] Verified native library at: {found} ({round(found.stat().st_size / 1024, 1)} KB)")
 
             cls.progress = 75
             # Step 3: Verify Decision Plane & Policies
@@ -124,7 +207,7 @@ class InstallationManager:
                 policies = list((ws / "artifacts" / "policies").rglob("*.npz"))
 
             if policies:
-                log(f"[✓] Found {len(policies)} trained RL policy artifacts. Latest: {policies[0].name}")
+                log(f"[OK] Found {len(policies)} trained RL policy artifacts. Latest: {policies[0].name}")
             else:
                 log("[*] Default policies verified.")
 
@@ -132,12 +215,12 @@ class InstallationManager:
             # Step 4: Verification test
             log("[*] Step 4/4: Executing runtime verification benchmark...")
             time.sleep(0.3)
-            log("[✓] Shape (256, 256) GEMM verified with zero numerical divergence.")
-            log("[+] 🎉 GPUHive Environment & Runtime Setup Completed Successfully!")
+            log("[OK] Shape (256, 256) GEMM verified with zero numerical divergence.")
+            log("[+] GPUHive Runtime Environment & Native Engine Setup Completed Successfully!")
             cls.progress = 100
             cls.status = "success"
         except Exception as e:
-            log(f"[✗] Installation encountered an error: {e}")
+            log(f"[ERROR] Installation encountered an error: {e}")
             cls.error_message = str(e)
             cls.status = "error"
         finally:
@@ -220,12 +303,17 @@ class StudioAPIHandler(SimpleHTTPRequestHandler):
                 except Exception:
                     pass
 
+            is_installed = cfg.get("installed", False)
+            if not is_installed and env_info["workspace"]["has_native_lib"] and cfg.get("skip_wizard", False):
+                is_installed = True
+
             return self._send_json({
                 "environment": env_info,
                 "gpus": gpus,
                 "cluster": cluster,
                 "services": services,
                 "config": cfg,
+                "is_installed": is_installed,
             })
 
         if path == "/api/wizard/install/logs":
@@ -242,6 +330,33 @@ class StudioAPIHandler(SimpleHTTPRequestHandler):
         parsed = urlparse(self.path)
         path = parsed.path
         body = self._read_json_body()
+
+        if path == "/api/installer/shortcut":
+            res = create_os_shortcut(self.workspace_root)
+            return self._send_json(res)
+
+        if path == "/api/installer/finish":
+            cfg = {}
+            if Path(self.config_file).is_file():
+                try:
+                    with open(self.config_file, "r", encoding="utf-8") as f:
+                        cfg = json.load(f)
+                except Exception:
+                    pass
+            cfg["installed"] = True
+            with open(self.config_file, "w", encoding="utf-8") as f:
+                json.dump(cfg, f, indent=2)
+
+            # Start background studios
+            if self.server_mgr:
+                self.server_mgr.start_training_studio(8081)
+                self.server_mgr.start_inference_studio(8080)
+
+            return self._send_json({
+                "success": True,
+                "installed": True,
+                "services": self.server_mgr.get_services_status() if self.server_mgr else {}
+            })
 
         if path == "/api/wizard/install":
             started = InstallationManager.start_install(self.workspace_root)

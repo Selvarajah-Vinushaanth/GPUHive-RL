@@ -1,110 +1,97 @@
 /**
- * GPUHive Studio Desktop - Frontend Controller & Installation Wizard Engine
- * Supports Linux, macOS, and Windows with Native Dialogs & Build Streaming
+ * GPUHive Studio Desktop - Frontend Controller
+ * Minimalist, Corporate Light Theme, Two-Stage Flow (Installer -> Studio)
  */
 
-let studioState = {
-  currentStep: 1,
-  totalSteps: 5,
-  activeTab: "wizard",
+let appState = {
+  mode: "installer", // "installer" or "studio"
+  installStep: 1,
+  totalInstallSteps: 4,
+  activeStudioTab: "overview",
   workspaceRoot: "",
   environment: null,
   gpus: [],
   cluster: null,
   services: null,
   config: {},
-  theme: "light",
+  isInstalled: false,
   installPollInterval: null,
 };
 
 document.addEventListener("DOMContentLoaded", () => {
-  initTheme();
   initEventListeners();
   loadInitialStatus();
 });
 
 // ==========================================================================
-// Theme Management (Professional Light Default + Dark Toggle)
+// Mode & Navigation Management
 // ==========================================================================
 
-function initTheme() {
-  const savedTheme = localStorage.getItem("gpuhive_theme") || "light";
-  setTheme(savedTheme);
+function setAppMode(mode) {
+  appState.mode = mode;
+  const installerView = document.getElementById("installer-view");
+  const studioView = document.getElementById("studio-view");
 
-  const toggleBtn = document.getElementById("btn-theme-toggle");
-  if (toggleBtn) {
-    toggleBtn.addEventListener("click", () => {
-      const nextTheme = studioState.theme === "light" ? "dark" : "light";
-      setTheme(nextTheme);
-    });
+  if (mode === "installer") {
+    if (installerView) installerView.style.display = "flex";
+    if (studioView) studioView.style.display = "none";
+  } else {
+    if (installerView) installerView.style.display = "none";
+    if (studioView) studioView.style.display = "flex";
+    // Default to overview tab
+    switchStudioTab(appState.activeStudioTab || "overview");
   }
 }
-
-function setTheme(theme) {
-  studioState.theme = theme;
-  document.documentElement.setAttribute("data-theme", theme);
-  localStorage.setItem("gpuhive_theme", theme);
-
-  const toggleBtn = document.getElementById("btn-theme-toggle");
-  if (toggleBtn) {
-    toggleBtn.textContent = theme === "light" ? "🌓" : "☀️";
-    toggleBtn.title = `Switch to ${theme === "light" ? "Dark" : "Light"} Mode`;
-  }
-}
-
-// ==========================================================================
-// Event Listeners Initialization
-// ==========================================================================
 
 function initEventListeners() {
-  // Stepper Clicks
-  document.querySelectorAll(".step-item").forEach(item => {
+  // Installer Stepper Clicks
+  document.querySelectorAll(".inst-step").forEach(item => {
     item.addEventListener("click", () => {
       const step = parseInt(item.getAttribute("data-step"), 10);
-      goToStep(step);
+      goToInstallerStep(step);
     });
   });
 
-  // Top Navigation Tabs
-  document.querySelectorAll(".tab-btn").forEach(btn => {
+  // Studio Topbar Navigation Tabs
+  document.querySelectorAll(".studio-tabs .tab-btn").forEach(btn => {
     btn.addEventListener("click", () => {
       const tab = btn.getAttribute("data-tab");
-      switchTab(tab);
+      switchStudioTab(tab);
     });
   });
 
-  // Workspace & Cluster File Pickers (Native OS Dialogs)
+  // Workspace Folder Browse Button
   const btnBrowseWs = document.getElementById("btn-browse-ws");
   if (btnBrowseWs) btnBrowseWs.addEventListener("click", browseWorkspaceDirectory);
 
-  const btnBrowseCluster = document.getElementById("btn-browse-cluster");
-  if (btnBrowseCluster) btnBrowseCluster.addEventListener("click", browseClusterConfigFile);
-
-  const btnChangeWs = document.getElementById("btn-change-workspace");
-  if (btnChangeWs) btnChangeWs.addEventListener("click", browseWorkspaceDirectory);
-
-  // Policy Export Native Dialog
-  const btnExportPolicy = document.getElementById("btn-export-policy");
-  if (btnExportPolicy) btnExportPolicy.addEventListener("click", exportPolicyNative);
-
-  // Cluster Fleet Prober
-  const btnProbeCluster = document.getElementById("btn-probe-cluster");
-  if (btnProbeCluster) btnProbeCluster.addEventListener("click", probeClusterLatency);
-
-  // Installation Wizard Action
+  // Installer Engine Build Action
   const btnStartInstall = document.getElementById("btn-start-install");
   if (btnStartInstall) btnStartInstall.addEventListener("click", startAutomatedInstallation);
 
   const btnCopyLogs = document.getElementById("btn-copy-logs");
   if (btnCopyLogs) btnCopyLogs.addEventListener("click", copyInstallLogs);
 
-  // Sandbox Simulation
+  // Studio Actions
+  const btnReconfigure = document.getElementById("btn-reconfigure");
+  if (btnReconfigure) {
+    btnReconfigure.addEventListener("click", () => {
+      setAppMode("installer");
+      goToInstallerStep(1);
+    });
+  }
+
+  const btnExportPolicy = document.getElementById("btn-export-policy");
+  if (btnExportPolicy) btnExportPolicy.addEventListener("click", exportPolicyNative);
+
+  const btnProbeCluster = document.getElementById("btn-probe-cluster");
+  if (btnProbeCluster) btnProbeCluster.addEventListener("click", probeClusterLatency);
+
   const btnSimulateSandbox = document.getElementById("btn-simulate-sandbox");
   if (btnSimulateSandbox) btnSimulateSandbox.addEventListener("click", runSandboxSimulation);
 }
 
 // ==========================================================================
-// Status Probing & UI Rendering
+// Status Probing & Rendering
 // ==========================================================================
 
 async function loadInitialStatus() {
@@ -112,146 +99,202 @@ async function loadInitialStatus() {
     const res = await fetch("/api/status");
     if (!res.ok) return;
     const data = await res.json();
-    
-    studioState.environment = data.environment;
-    studioState.gpus = data.gpus;
-    studioState.cluster = data.cluster;
-    studioState.services = data.services;
-    studioState.config = data.config || {};
-    studioState.workspaceRoot = data.environment?.workspace?.path || "";
+
+    appState.environment = data.environment;
+    appState.gpus = data.gpus;
+    appState.cluster = data.cluster;
+    appState.services = data.services;
+    appState.config = data.config || {};
+    appState.workspaceRoot = data.environment?.workspace?.path || "";
+    appState.isInstalled = !!data.is_installed;
 
     renderStatusUI();
 
-    if (studioState.config.skip_wizard) {
-      const targetTab = studioState.config.default_mode || "training";
-      switchTab(targetTab);
+    // Check hash override
+    const hash = window.location.hash;
+    if (hash === "#installer") {
+      setAppMode("installer");
+    } else if (hash === "#studio" || appState.isInstalled) {
+      setAppMode("studio");
+    } else {
+      setAppMode("installer");
     }
   } catch (err) {
-    console.error("Failed to load studio status:", err);
+    console.error("Failed to load status:", err);
   }
 }
 
 function renderStatusUI() {
   const wsInput = document.getElementById("input-ws-path");
-  if (wsInput && studioState.workspaceRoot) {
-    wsInput.value = studioState.workspaceRoot;
+  if (wsInput && appState.workspaceRoot) {
+    wsInput.value = appState.workspaceRoot;
   }
 
-  const clusterInput = document.getElementById("input-cluster-path");
-  if (clusterInput && studioState.environment?.workspace?.cluster_yaml) {
-    clusterInput.value = studioState.environment.workspace.cluster_yaml;
-  }
+  // Preflight Diagnostics
+  renderPreflightDiagnostics();
 
-  const statusBadgeText = document.getElementById("cluster-status-text");
-  if (statusBadgeText && studioState.cluster) {
-    const online = studioState.cluster.online_nodes || 0;
-    const total = studioState.cluster.total_nodes || 0;
-    const vram = studioState.cluster.total_vram_gb || 0;
-    statusBadgeText.textContent = `${online}/${total} Nodes Online (${vram.toFixed(1)} GB)`;
-  }
-
-  renderSubsystemHealth();
-  renderHardwareDiagnostics();
+  // Cluster Fleet Diagnostics
   renderClusterFleet();
-}
 
-function renderSubsystemHealth() {
-  const nativeText = document.getElementById("diag-native-engine");
-  if (nativeText && studioState.environment) {
-    const hasLib = studioState.environment.workspace?.has_native_lib;
-    nativeText.innerHTML = hasLib 
-      ? `<span style="color: var(--accent-green); font-weight: 600;">✓ Compiled & Ready (libgpuhive_exec)</span>`
-      : `<span style="color: var(--accent-amber); font-weight: 600;">⚠️ Not compiled yet (Click Step 2 to build)</span>`;
+  // Overview Stats
+  const ovEngine = document.getElementById("ov-engine-mode");
+  if (ovEngine && appState.environment) {
+    const hasLib = appState.environment.workspace?.has_native_lib;
+    ovEngine.textContent = hasLib ? "Native CUDA / C++" : "Simulation Mode";
+    ovEngine.style.color = hasLib ? "var(--state-success)" : "var(--brand-primary)";
   }
 
-  const policyText = document.getElementById("diag-policy-count");
-  if (policyText && studioState.environment) {
-    const policies = studioState.environment.workspace?.policies || [];
-    policyText.innerHTML = policies.length > 0
-      ? `<span style="color: var(--accent-green); font-weight: 600;">✓ ${policies.length} Trained Policy Artefacts Found</span>`
-      : `<span style="color: var(--accent-amber); font-weight: 600;">Default Smoke-Test Policy Active</span>`;
+  const ovNodes = document.getElementById("ov-cluster-nodes");
+  const ovVram = document.getElementById("ov-cluster-vram");
+  const badgeText = document.getElementById("cluster-status-text");
+  if (appState.cluster) {
+    const online = appState.cluster.online_nodes || 0;
+    const total = appState.cluster.total_nodes || 0;
+    const vram = appState.cluster.total_vram_gb || 0;
+    if (ovNodes) ovNodes.textContent = `${online} / ${total} Nodes`;
+    if (ovVram) ovVram.textContent = `${vram.toFixed(1)} GB Available VRAM`;
+    if (badgeText) badgeText.textContent = `Swarm: ${online}/${total} Online (${vram.toFixed(1)} GB)`;
   }
 }
 
-function renderHardwareDiagnostics() {
+function renderPreflightDiagnostics() {
   const osText = document.getElementById("diag-os");
-  if (osText && studioState.environment) {
-    const os = studioState.environment.os;
-    osText.textContent = `${os.system} ${os.arch} (Python ${os.python})`;
+  const pyText = document.getElementById("diag-py");
+  if (appState.environment?.os) {
+    const os = appState.environment.os;
+    if (osText) osText.textContent = `${os.system} (${os.arch})`;
+    if (pyText) pyText.textContent = `Python ${os.python} Runtime`;
   }
 
   const ramText = document.getElementById("diag-ram");
-  if (ramText && studioState.environment) {
-    const mem = studioState.environment.memory;
-    ramText.textContent = `${mem.total_gb} GB (${mem.free_gb} GB available)`;
+  if (ramText && appState.environment?.memory) {
+    const mem = appState.environment.memory;
+    ramText.textContent = `${mem.total_gb} GB (${mem.free_gb} GB free)`;
   }
 
   const gpuContainer = document.getElementById("diag-gpu-list");
-  if (gpuContainer && studioState.gpus) {
-    gpuContainer.innerHTML = studioState.gpus.map(g => `
-      <div class="node-card online">
-        <div class="node-header">
-          <span class="node-name">GPU ${g.index}: ${g.name}</span>
-          <span class="latency-chip">${g.driver_version || 'Active'}</span>
-        </div>
-        <div style="font-size: 12px; color: var(--text-secondary); margin-top: 4px;">
-          VRAM: ${(g.vram_total_mb / 1024).toFixed(1)} GB | Temp: ${g.temp_c}°C | Util: ${g.util_pct}%
-        </div>
+  if (gpuContainer && appState.gpus) {
+    gpuContainer.innerHTML = appState.gpus.map(g => `
+      <div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; background: var(--bg-subtle); border-radius: var(--radius-sm); font-size: 12px;">
+        <span style="font-weight: 600; color: var(--text-main);">GPU ${g.index}: ${g.name}</span>
+        <span style="color: var(--text-muted);">${(g.vram_total_mb / 1024).toFixed(1)} GB VRAM | ${g.driver_version || 'Active'}</span>
       </div>
     `).join("");
   }
 }
 
 function renderClusterFleet() {
-  const container = document.getElementById("cluster-nodes-list");
-  const fleetContainer = document.getElementById("fleet-live-list");
-  if (!studioState.cluster) return;
+  const container = document.getElementById("fleet-live-list");
+  const ovList = document.getElementById("ov-fleet-list");
+  if (!appState.cluster) return;
 
-  const nodes = studioState.cluster.nodes || [];
+  const nodes = appState.cluster.nodes || [];
   const html = nodes.map(n => `
     <div class="node-card ${n.online ? 'online' : 'offline'}">
       <div class="node-header">
         <span class="node-name">${n.name}</span>
         <span class="latency-chip ${n.online ? '' : 'offline'}">
-          ${n.online ? `${n.ping_ms} ms RTT` : 'Offline / Standby'}
+          ${n.online ? `${n.ping_ms} ms RTT` : 'Standby / Offline'}
         </span>
       </div>
-      <div style="font-size: 12px; color: var(--text-secondary); margin-top: 4px;">
-        Host: <code>${n.host}:${n.port}</code> | Role: ${n.is_local ? 'Coordinator' : 'Worker Node'}
-      </div>
-      <div style="font-size: 11px; color: var(--text-muted);">
-        Hardware: ${n.gpus ? n.gpus.map(g => g.name).join(', ') : 'NVIDIA GPU'}
+      <div style="font-size: 12px; color: var(--text-muted); margin-top: 2px;">
+        Address: <code>${n.host}:${n.port}</code> | Role: ${n.is_local ? 'Coordinator Node' : 'Swarm Worker'}
       </div>
     </div>
   `).join("");
 
   if (container) container.innerHTML = html;
-  if (fleetContainer) fleetContainer.innerHTML = html;
+  if (ovList) ovList.innerHTML = html;
 }
 
 // ==========================================================================
-// Automated Installation & Compilation Engine
+// Installer Wizard Controller
 // ==========================================================================
+
+function goToInstallerStep(step) {
+  appState.installStep = step;
+
+  document.querySelectorAll(".inst-step").forEach(item => {
+    const s = parseInt(item.getAttribute("data-step"), 10);
+    item.classList.remove("active");
+    if (s === step) {
+      item.classList.add("active");
+    } else if (s < step) {
+      item.classList.add("completed");
+    }
+  });
+
+  document.querySelectorAll(".inst-pane").forEach(pane => {
+    pane.classList.remove("active");
+    if (parseInt(pane.getAttribute("data-pane"), 10) === step) {
+      pane.classList.add("active");
+    }
+  });
+
+  const btnBack = document.getElementById("btn-inst-back");
+  const btnNext = document.getElementById("btn-inst-next");
+
+  if (btnBack) btnBack.style.display = step === 1 ? "none" : "inline-flex";
+
+  if (btnNext) {
+    if (step === appState.totalInstallSteps) {
+      btnNext.textContent = "Launch GPUHive Studio →";
+      btnNext.classList.add("btn-primary");
+    } else {
+      btnNext.textContent = "Next →";
+      btnNext.classList.add("btn-primary");
+    }
+  }
+}
+
+async function handleInstallerNext() {
+  if (appState.installStep < appState.totalInstallSteps) {
+    goToInstallerStep(appState.installStep + 1);
+  } else {
+    // Step 4 Complete: create shortcut if checked & launch studio
+    const chkShortcut = document.getElementById("chk-create-shortcut");
+    if (chkShortcut && chkShortcut.checked) {
+      try {
+        await fetch("/api/installer/shortcut", { method: "POST" });
+      } catch (e) {
+        console.warn("Shortcut creation warning:", e);
+      }
+    }
+
+    try {
+      await fetch("/api/installer/finish", { method: "POST" });
+    } catch (e) {
+      console.warn("Finish registration warning:", e);
+    }
+
+    // Switch to studio mode
+    appState.isInstalled = true;
+    setAppMode("studio");
+  }
+}
+
+function handleInstallerBack() {
+  if (appState.installStep > 1) {
+    goToInstallerStep(appState.installStep - 1);
+  }
+}
 
 async function startAutomatedInstallation() {
   const btn = document.getElementById("btn-start-install");
   if (btn) {
     btn.disabled = true;
-    btn.innerHTML = "⏳ Building Runtime Engine...";
+    btn.textContent = "Building Runtime Engine...";
   }
 
   try {
-    const res = await fetch("/api/wizard/install", { method: "POST" });
-    const data = await res.json();
-    
-    // Start polling logs
-    if (studioState.installPollInterval) clearInterval(studioState.installPollInterval);
-    studioState.installPollInterval = setInterval(pollInstallationLogs, 500);
+    await fetch("/api/wizard/install", { method: "POST" });
+    if (appState.installPollInterval) clearInterval(appState.installPollInterval);
+    appState.installPollInterval = setInterval(pollInstallationLogs, 500);
   } catch (err) {
-    alert("Failed to start installation: " + err);
+    alert("Installation start failed: " + err);
     if (btn) {
       btn.disabled = false;
-      btn.innerHTML = "⚡ Run Automated Build & Setup";
+      btn.textContent = "Compile & Install Engine";
     }
   }
 }
@@ -273,39 +316,38 @@ async function pollInstallationLogs() {
     if (terminal && data.logs) {
       terminal.innerHTML = data.logs.map(line => {
         let cls = "terminal-line-info";
-        if (line.includes("[✓]") || line.includes("🎉") || line.includes("successfully")) cls = "terminal-line-success";
-        else if (line.includes("[!]")) cls = "terminal-line-warn";
-        else if (line.includes("[✗]") || line.includes("error")) cls = "terminal-line-error";
+        if (line.includes("[OK]") || line.includes("successfully") || line.includes("Completed")) cls = "terminal-line-success";
+        else if (line.includes("[WARN]")) cls = "terminal-line-warn";
+        else if (line.includes("[ERROR]") || line.includes("error")) cls = "terminal-line-error";
         return `<div class="${cls}">${escapeHtml(line)}</div>`;
       }).join("");
       terminal.scrollTop = terminal.scrollHeight;
     }
 
     if (data.status === "running") {
-      if (phaseLabel) phaseLabel.textContent = "Status: Compiling & Linking Execution Plane...";
+      if (phaseLabel) phaseLabel.textContent = "Compiling C++20/CUDA native backend...";
     } else if (data.status === "success") {
-      if (phaseLabel) phaseLabel.textContent = "Status: ✓ Build Complete & Verified!";
-      clearInterval(studioState.installPollInterval);
+      if (phaseLabel) phaseLabel.textContent = "Native Engine Built & Verified";
+      clearInterval(appState.installPollInterval);
       const btn = document.getElementById("btn-start-install");
       if (btn) {
         btn.disabled = false;
-        btn.innerHTML = "✓ Build Completed";
+        btn.textContent = "Engine Ready";
         btn.classList.remove("btn-primary");
         btn.classList.add("btn-success");
       }
-      // Re-probe status to refresh health badges
       loadInitialStatus();
     } else if (data.status === "error") {
-      if (phaseLabel) phaseLabel.textContent = `Status: Error (${data.error || 'Failed'})`;
-      clearInterval(studioState.installPollInterval);
+      if (phaseLabel) phaseLabel.textContent = `Build Error: ${data.error || 'Failed'}`;
+      clearInterval(appState.installPollInterval);
       const btn = document.getElementById("btn-start-install");
       if (btn) {
         btn.disabled = false;
-        btn.innerHTML = "⚠️ Retry Build";
+        btn.textContent = "Retry Build";
       }
     }
   } catch (err) {
-    console.error("Failed to poll install logs:", err);
+    console.error("Failed to poll build logs:", err);
   }
 }
 
@@ -313,189 +355,23 @@ function copyInstallLogs() {
   const terminal = document.getElementById("install-terminal");
   if (terminal) {
     navigator.clipboard.writeText(terminal.innerText).then(() => {
-      alert("Installation logs copied to clipboard!");
+      alert("Logs copied to clipboard.");
     });
-  }
-}
-
-function escapeHtml(text) {
-  const div = document.createElement("div");
-  div.textContent = text;
-  return div.innerHTML;
-}
-
-// ==========================================================================
-// Native Dialogs & System Actions
-// ==========================================================================
-
-async function browseWorkspaceDirectory() {
-  try {
-    const res = await fetch("/api/dialog/select-directory", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        title: "Select GPUHive Repository Root Directory",
-        initial_dir: studioState.workspaceRoot || ""
-      })
-    });
-    const data = await res.json();
-    if (data.selected) {
-      studioState.workspaceRoot = data.selected;
-      document.getElementById("input-ws-path").value = data.selected;
-      
-      await fetch("/api/workspace/set", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ workspace_root: data.selected })
-      });
-
-      loadInitialStatus();
-    }
-  } catch (err) {
-    alert("Could not open directory picker: " + err);
-  }
-}
-
-async function browseClusterConfigFile() {
-  try {
-    const res = await fetch("/api/dialog/select-file", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        title: "Select cluster.yaml Configuration File",
-        initial_dir: studioState.workspaceRoot || "",
-        filters: [["YAML Configuration (*.yaml;*.yml)", "*.yaml;*.yml"], ["All Files", "*.*"]]
-      })
-    });
-    const data = await res.json();
-    if (data.selected) {
-      document.getElementById("input-cluster-path").value = data.selected;
-    }
-  } catch (err) {
-    alert("Could not open file picker: " + err);
-  }
-}
-
-async function exportPolicyNative() {
-  try {
-    const res = await fetch("/api/dialog/save-file", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        title: "Export Sealed GPUHive Policy Artefact",
-        default_name: "gpuhive_policy_latest.npz",
-        initial_dir: studioState.workspaceRoot || ""
-      })
-    });
-    const data = await res.json();
-    if (data.selected) {
-      const exportRes = await fetch("/api/policy/export", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ target_path: data.selected })
-      });
-      const exportData = await exportRes.json();
-      if (exportData.success) {
-        alert(`✨ Policy successfully exported!\n\nLocation: ${exportData.exported_to}\nSize: ${exportData.size_kb} KB`);
-      } else {
-        alert("Failed to export policy: " + exportData.error);
-      }
-    }
-  } catch (err) {
-    alert("Export dialog error: " + err);
-  }
-}
-
-async function probeClusterLatency() {
-  const btn = document.getElementById("btn-probe-cluster");
-  if (btn) btn.innerHTML = "⏳ Probing RTT...";
-  try {
-    const res = await fetch("/api/probe/cluster", { method: "POST" });
-    if (res.ok) {
-      studioState.cluster = await res.json();
-      renderClusterFleet();
-    }
-  } catch (err) {
-    console.error("Cluster probe failed:", err);
-  } finally {
-    if (btn) btn.innerHTML = "⚡ Re-probe Cluster Latency";
   }
 }
 
 // ==========================================================================
-// Wizard Navigation
+// Studio Workspace Controller
 // ==========================================================================
 
-function goToStep(step) {
-  studioState.currentStep = step;
+function switchStudioTab(tabId) {
+  appState.activeStudioTab = tabId;
 
-  document.querySelectorAll(".step-item").forEach(item => {
-    const s = parseInt(item.getAttribute("data-step"), 10);
-    item.classList.remove("active");
-    if (s === step) {
-      item.classList.add("active");
-    } else if (s < step) {
-      item.classList.add("completed");
-    }
-  });
-
-  document.querySelectorAll(".wizard-step-pane").forEach(pane => {
-    pane.classList.remove("active");
-    if (parseInt(pane.getAttribute("data-pane"), 10) === step) {
-      pane.classList.add("active");
-    }
-  });
-
-  const btnBack = document.getElementById("btn-wizard-back");
-  const btnNext = document.getElementById("btn-wizard-next");
-  if (btnBack) btnBack.style.display = step === 1 ? "none" : "inline-flex";
-  if (btnNext) {
-    if (step === studioState.totalSteps) {
-      btnNext.innerHTML = "🚀 Launch GPUHive Studio";
-      btnNext.classList.add("btn-primary");
-    } else {
-      btnNext.innerHTML = "Continue →";
-      btnNext.classList.add("btn-primary");
-    }
-  }
-}
-
-function handleWizardNext() {
-  if (studioState.currentStep < studioState.totalSteps) {
-    goToStep(studioState.currentStep + 1);
-  } else {
-    const modeSelect = document.getElementById("select-default-mode");
-    const chosenMode = modeSelect ? modeSelect.value : "training";
-    const chkSkip = document.getElementById("chk-skip-wizard");
-    const skip = chkSkip ? chkSkip.checked : false;
-
-    fetch("/api/config/save", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        default_mode: chosenMode,
-        skip_wizard: skip
-      })
-    });
-
-    switchTab(chosenMode);
-  }
-}
-
-function handleWizardBack() {
-  if (studioState.currentStep > 1) {
-    goToStep(studioState.currentStep - 1);
-  }
-}
-
-function switchTab(tabId) {
-  studioState.activeTab = tabId;
-
-  document.querySelectorAll(".tab-btn").forEach(btn => {
+  document.querySelectorAll(".studio-tabs .tab-btn").forEach(btn => {
     btn.classList.toggle("active", btn.getAttribute("data-tab") === tabId);
   });
 
-  document.querySelectorAll(".view-panel").forEach(panel => {
+  document.querySelectorAll("#studio-view .view-panel").forEach(panel => {
     panel.classList.toggle("active", panel.id === `view-${tabId}`);
   });
 
@@ -513,7 +389,85 @@ function switchTab(tabId) {
 }
 
 // ==========================================================================
-// Interactive Policy & Workload Sandbox
+// Native Dialogs & System Actions
+// ==========================================================================
+
+async function browseWorkspaceDirectory() {
+  try {
+    const res = await fetch("/api/dialog/select-directory", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title: "Select GPUHive Repository Root Directory",
+        initial_dir: appState.workspaceRoot || ""
+      })
+    });
+    const data = await res.json();
+    if (data.selected) {
+      appState.workspaceRoot = data.selected;
+      document.getElementById("input-ws-path").value = data.selected;
+
+      await fetch("/api/workspace/set", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ workspace_root: data.selected })
+      });
+
+      loadInitialStatus();
+    }
+  } catch (err) {
+    alert("Directory picker error: " + err);
+  }
+}
+
+async function exportPolicyNative() {
+  try {
+    const res = await fetch("/api/dialog/save-file", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title: "Export Policy Artifact",
+        default_name: "gpuhive_policy_latest.npz",
+        initial_dir: appState.workspaceRoot || ""
+      })
+    });
+    const data = await res.json();
+    if (data.selected) {
+      const exportRes = await fetch("/api/policy/export", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ target_path: data.selected })
+      });
+      const exportData = await exportRes.json();
+      if (exportData.success) {
+        alert(`Policy exported successfully to:\n${exportData.exported_to} (${exportData.size_kb} KB)`);
+      } else {
+        alert("Failed to export policy: " + exportData.error);
+      }
+    }
+  } catch (err) {
+    alert("Export dialog error: " + err);
+  }
+}
+
+async function probeClusterLatency() {
+  const btn = document.getElementById("btn-probe-cluster");
+  if (btn) btn.textContent = "Probing...";
+  try {
+    const res = await fetch("/api/probe/cluster", { method: "POST" });
+    if (res.ok) {
+      appState.cluster = await res.json();
+      renderClusterFleet();
+    }
+  } catch (err) {
+    console.error("Cluster probe error:", err);
+  } finally {
+    if (btn) btn.textContent = "Probe Latency";
+  }
+}
+
+// ==========================================================================
+// Policy Sandbox Simulation
 // ==========================================================================
 
 async function runSandboxSimulation() {
@@ -522,7 +476,7 @@ async function runSandboxSimulation() {
   const nodes = parseInt(document.getElementById("sb-nodes").value, 10);
 
   const btn = document.getElementById("btn-simulate-sandbox");
-  if (btn) btn.innerHTML = "⏳ Simulating RL Policy...";
+  if (btn) btn.textContent = "Simulating...";
 
   try {
     const res = await fetch("/api/sandbox/simulate", {
@@ -548,6 +502,12 @@ async function runSandboxSimulation() {
   } catch (err) {
     alert("Simulation error: " + err);
   } finally {
-    if (btn) btn.innerHTML = "▶ Run Autonomous Policy Dispatch";
+    if (btn) btn.textContent = "Run Policy Dispatch";
   }
+}
+
+function escapeHtml(text) {
+  const div = document.createElement("div");
+  div.textContent = text;
+  return div.innerHTML;
 }
