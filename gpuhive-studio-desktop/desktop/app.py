@@ -133,6 +133,46 @@ def launch_native_app_window(url: str, title: str = "GPUHive RL Studio", width: 
     return None
 
 
+def get_config_paths() -> list[Path]:
+    """Return prioritized paths for user and local studio_config.json."""
+    paths: list[Path] = []
+    if sys.platform == "win32":
+        appdata = os.environ.get("APPDATA")
+        if appdata:
+            paths.append(Path(appdata) / "GPUHive" / "studio_config.json")
+    elif sys.platform == "darwin":
+        paths.append(Path.home() / "Library" / "Application Support" / "GPUHive" / "studio_config.json")
+    else:
+        paths.append(Path.home() / ".config" / "gpuhive" / "studio_config.json")
+    paths.append(Path(__file__).parent.parent / "studio_config.json")
+    return paths
+
+
+def load_studio_config() -> dict:
+    """Load configuration from user directory or local workspace."""
+    for p in get_config_paths():
+        if p.is_file():
+            try:
+                import json
+                with open(p, "r", encoding="utf-8") as f:
+                    return json.load(f)
+            except Exception:
+                continue
+    return {}
+
+
+def save_studio_config(data: dict) -> None:
+    """Save configuration to both OS user config directory and local folder."""
+    import json
+    for p in get_config_paths():
+        try:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            with open(p, "w", encoding="utf-8") as f:
+                json.dump(data, f, indent=2)
+        except Exception:
+            pass
+
+
 class StudioDesktopApp:
     """Master Coordinator for GPUHive Studio Desktop."""
 
@@ -153,44 +193,39 @@ class StudioDesktopApp:
         self.server_thread = threading.Thread(target=self.http_server.serve_forever, daemon=True)
         self.server_thread.start()
 
-    def run(self, no_window: bool = False, force_installer: bool = False, force_studio: bool = False):
+    def run(self, no_window: bool = False, force_installer: bool = False, force_studio: bool = False, silent: bool = False):
         """Start servers and launch desktop application window."""
-        print("==================================================================")
-        print("           GPUHive Studio Desktop Application Launcher            ")
-        print("==================================================================")
-        print(f"  [+] Workspace Root : {self.workspace_root}")
-        print(f"  [+] Studio Hub URL : http://127.0.0.1:{self.port}")
-        print("==================================================================")
-
         self.start_http_server()
 
-        # Check installed status
-        config_file = Path(__file__).parent.parent / "studio_config.json"
-        is_installed = False
-        if config_file.is_file():
-            try:
-                import json
-                with open(config_file, "r", encoding="utf-8") as f:
-                    cfg = json.load(f)
-                    is_installed = cfg.get("installed", False)
-            except Exception:
-                pass
+        # Check installed status from persistent user configuration
+        cfg = load_studio_config()
+        is_installed = cfg.get("installed", False)
 
         if force_installer:
             is_installed = False
         elif force_studio:
             is_installed = True
 
+        if not silent:
+            print("==================================================================")
+            print("           GPUHive Studio Desktop Application                     ")
+            print("==================================================================")
+            print(f"  [+] Workspace Root : {self.workspace_root}")
+            print(f"  [+] Studio Hub URL : http://127.0.0.1:{self.port}")
+            print("==================================================================")
+
         if not is_installed:
             # Mode A: Installer Box (Compact, focused setup wizard window)
-            print("[*] Launching GPUHive Installer Wizard (Compact Setup Mode)...")
+            if not silent:
+                print("[*] Launching GPUHive Setup Wizard (Compact Setup Mode)...")
             app_url = f"http://127.0.0.1:{self.port}#installer"
             window_width = 720
             window_height = 600
             window_title = "GPUHive Setup"
         else:
             # Mode B: Master Studio Workspace (Full window with Training & Inference Studios)
-            print("[*] Priming visual studios in background (Ports 8081 & 8080)...")
+            if not silent:
+                print("[*] Starting GPUHive Master Studio Workspace...")
             self.server_mgr.start_training_studio(8081)
             self.server_mgr.start_inference_studio(8080)
             app_url = f"http://127.0.0.1:{self.port}#studio"
@@ -198,13 +233,15 @@ class StudioDesktopApp:
             window_height = 920
             window_title = "GPUHive Studio"
 
-        print(f"[OK] Application ready: {app_url}")
+        if not silent:
+            print(f"[OK] Application window ready: {app_url}")
 
         proc = None
         if not no_window:
             proc = launch_native_app_window(app_url, title=window_title, width=window_width, height=window_height)
 
-        print("[*] Studio is running. Press Ctrl+C in this terminal to exit.")
+        if not silent:
+            print("[*] Studio is running in desktop mode.")
 
         try:
             if proc:
@@ -216,11 +253,13 @@ class StudioDesktopApp:
         except KeyboardInterrupt:
             pass
         finally:
-            print("\n[*] Shutting down GPUHive Studio Desktop...")
+            if not silent:
+                print("\n[*] Shutting down GPUHive Studio Desktop...")
             if self.http_server:
                 self.http_server.shutdown()
             self.server_mgr.shutdown_all()
-            print("[OK] All services stopped cleanly. Goodbye!")
+            if not silent:
+                print("[OK] All services stopped cleanly. Goodbye!")
 
 
 def main():
@@ -230,10 +269,11 @@ def main():
     parser.add_argument("--no-window", action="store_true", help="Run server only without launching browser/window")
     parser.add_argument("--installer", action="store_true", help="Force launch in compact installer mode")
     parser.add_argument("--studio", action="store_true", help="Force launch in full studio workspace mode")
+    parser.add_argument("--silent", "-s", action="store_true", help="Launch silently in background app mode")
     args = parser.parse_args()
 
     app = StudioDesktopApp(workspace_root=args.workspace, port=args.port)
-    app.run(no_window=args.no_window, force_installer=args.installer, force_studio=args.studio)
+    app.run(no_window=args.no_window, force_installer=args.installer, force_studio=args.studio, silent=args.silent)
 
 
 if __name__ == "__main__":

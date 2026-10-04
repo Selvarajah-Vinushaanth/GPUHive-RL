@@ -21,5 +21,7 @@ if [ -z "${PYTHON_BIN}" ]; then
     exit 1
 fi
 
-echo "[*] Launching GPUHive Studio Desktop Application..."
+if [[ ! " $@ " =~ " --silent " ]] && [[ ! " $@ " =~ " -s " ]]; then
+    echo "[*] Launching GPUHive Studio Desktop Application..."
+fi
 exec "${PYTHON_BIN}" "${SCRIPT_DIR}/run_studio.py" --workspace "${WORKSPACE_ROOT}" "$@"

@@ -33,15 +33,15 @@
           <div class="inst-badge">1</div>
           <span>Directory</span>
         </div>
-        <div class="inst-step" data-step="2">
+        <div class="inst-step disabled" data-step="2">
           <div class="inst-badge">2</div>
           <span>Environment</span>
         </div>
-        <div class="inst-step" data-step="3">
+        <div class="inst-step disabled" data-step="3">
           <div class="inst-badge">3</div>
           <span>Installation</span>
         </div>
-        <div class="inst-step" data-step="4">
+        <div class="inst-step disabled" data-step="4">
           <div class="inst-badge">4</div>
           <span>Finish</span>
         </div>
@@ -159,11 +159,14 @@
             </div>
           </div>
 
-          <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 12px;">
-            <input type="checkbox" id="chk-create-shortcut" checked style="cursor: pointer;">
-            <label for="chk-create-shortcut" style="font-size: 12.5px; cursor: pointer; color: var(--text-main);">
-              Create Desktop Application Shortcut (with app icon)
-            </label>
+          <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px;">
+            <div style="display: flex; align-items: center; gap: 8px;">
+              <input type="checkbox" id="chk-create-shortcut" checked style="cursor: pointer;">
+              <label for="chk-create-shortcut" style="font-size: 12.5px; cursor: pointer; color: var(--text-main);">
+                Create Desktop Application Shortcut (with app icon)
+              </label>
+            </div>
+            <button class="btn" id="btn-inst-guide" style="font-size: 11.5px; padding: 4px 10px;">Explore User Guide</button>
           </div>
         </div>
 
@@ -198,6 +201,7 @@
         <button class="tab-btn" data-tab="inference">Inference Studio</button>
         <button class="tab-btn" data-tab="sandbox">Policy Sandbox</button>
         <button class="tab-btn" data-tab="fleet">Cluster Fleet</button>
+        <button class="tab-btn" data-tab="guide">User Guide</button>
       </nav>
 
       <div class="topbar-actions">
@@ -377,6 +381,221 @@
           </div>
           <div id="fleet-live-list" style="display: flex; flex-direction: column; gap: 10px;">
           </div>
+        </div>
+      </section>
+
+      <!-- View: Comprehensive User Guide & Documentation -->
+      <section class="view-panel" id="view-guide">
+        <div class="guide-container">
+          
+          <div style="margin-bottom: 20px;">
+            <h2 style="font-size: 20px; font-weight: 700; color: var(--text-main);">GPUHive User Guide & Architecture Documentation</h2>
+            <p style="color: var(--text-muted); font-size: 13px; margin-top: 3px;">
+              Operational workflows, Reinforcement Learning policy management, C++20 CUDA runtime execution, and fleet administration.
+            </p>
+          </div>
+
+          <div class="guide-nav-bar">
+            <a href="#guide-quickstart" class="guide-pill active">Quickstart (0 to 1)</a>
+            <a href="#guide-arch" class="guide-pill">3-Plane Architecture</a>
+            <a href="#guide-training" class="guide-pill">Training Studio</a>
+            <a href="#guide-inference" class="guide-pill">Inference Studio</a>
+            <a href="#guide-fleet" class="guide-pill">Cluster Fleet Setup</a>
+            <a href="#guide-cli" class="guide-pill">CLI Commands</a>
+          </div>
+
+          <!-- Section 1: Quickstart Workflow -->
+          <div class="guide-section" id="guide-quickstart">
+            <div class="guide-section-title">
+              <span>Quickstart Workflow: From Zero to Transparent Multi-GPU Execution</span>
+              <span class="guide-badge">4 Steps</span>
+            </div>
+            <p style="color: var(--text-muted); font-size: 13px; line-height: 1.6; margin-bottom: 14px;">
+              GPUHive enables unmodified CUDA applications to run across heterogeneous multi-GPU topologies. Follow this standard 4-step workflow:
+            </p>
+            
+            <div style="display: flex; flex-direction: column; gap: 12px;">
+              <div class="card" style="background: var(--bg-subtle);">
+                <div style="font-weight: 600; font-size: 13px; color: var(--brand-primary); margin-bottom: 4px;">
+                  Step 1: Hardware Diagnostics & Topology Discovery
+                </div>
+                <div style="font-size: 12.5px; color: var(--text-main); line-height: 1.6;">
+                  GPUHive auto-probes local NVIDIA GPUs via NVML and inter-node latency. Navigate to the <b>Overview</b> or <b>Cluster Fleet</b> tab to verify device memory (VRAM), PCIe interconnects, and NVLink bandwidth.
+                </div>
+              </div>
+
+              <div class="card" style="background: var(--bg-subtle);">
+                <div style="font-weight: 600; font-size: 13px; color: var(--brand-primary); margin-bottom: 4px;">
+                  Step 2: Train the PPO Scheduling Policy (Decision Plane)
+                </div>
+                <div style="font-size: 12.5px; color: var(--text-main); line-height: 1.6;">
+                  In the <b>Training Studio</b> tab (Port 8081), select your target environment topology, adjust hyperparameters (Learning Rate, Dirichlet Alpha, Gamma), and click <i>Start Training</i>. The PPO agent learns optimal tensor partitioning across the Dirichlet simplex.
+                </div>
+              </div>
+
+              <div class="card" style="background: var(--bg-subtle);">
+                <div style="font-weight: 600; font-size: 13px; color: var(--brand-primary); margin-bottom: 4px;">
+                  Step 3: Verify Security Gates & Cryptographic Policy Seal
+                </div>
+                <div style="font-size: 12.5px; color: var(--text-main); line-height: 1.6;">
+                  Trained weights are validated through <b>Gate 1</b> (Contract compliance) and <b>Gate 2</b> (AST/Syscall safety). Each deployment-ready policy is sealed with an immutable SHA-256 digest to prevent runtime tampering.
+                </div>
+              </div>
+
+              <div class="card" style="background: var(--bg-subtle);">
+                <div style="font-weight: 600; font-size: 13px; color: var(--brand-primary); margin-bottom: 4px;">
+                  Step 4: Launch Workload via Inference Studio or CLI
+                </div>
+                <div style="font-size: 12.5px; color: var(--text-main); line-height: 1.6;">
+                  Use the <b>Inference Studio</b> (Port 8080) for real-time visual kernel monitoring, or run transparently from the terminal using <code>gpuhive-run &lt;binary&gt;</code>. The C++20 dispatch plane dynamically splits execution across available devices.
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Section 2: 3-Plane Architecture -->
+          <div class="guide-section" id="guide-arch">
+            <div class="guide-section-title">
+              <span>Three-Plane Architecture Deep Dive</span>
+              <span class="guide-badge">Core Engine</span>
+            </div>
+            <p style="color: var(--text-muted); font-size: 13px; line-height: 1.6; margin-bottom: 14px;">
+              GPUHive separates scheduling intelligence, static safety verification, and hardware kernel dispatch into three isolated planes:
+            </p>
+
+            <div class="grid-2" style="gap: 14px;">
+              <div class="card">
+                <div class="card-title">1. Decision Plane (RL Policy)</div>
+                <div style="font-size: 12.5px; color: var(--text-main); line-height: 1.6;">
+                  • <b>Algorithm:</b> Proximal Policy Optimization (PPO).<br>
+                  • <b>Action Space:</b> Continuous Dirichlet distribution over simplex shares (allocations sum strictly to 1.0).<br>
+                  • <b>Fallback:</b> Gate 1 heuristic fallback triggers if neural policy confidence dips below threshold.
+                </div>
+              </div>
+
+              <div class="card">
+                <div class="card-title">2. Codegen & Validation Plane</div>
+                <div style="font-size: 12.5px; color: var(--text-main); line-height: 1.6;">
+                  • <b>AST Inspection:</b> Validates CUDA compute capabilities and memory footprint.<br>
+                  • <b>Gate 2 Validation:</b> Blocks prohibited syscalls and verifies execution contracts.<br>
+                  • <b>Policy Sealing:</b> Injects verified SHA-256 seal into runtime parameters.
+                </div>
+              </div>
+            </div>
+
+            <div class="card" style="margin-top: 14px;">
+              <div class="card-title">3. Execution & Dispatch Plane (C++20 / CUDA)</div>
+              <div style="font-size: 12.5px; color: var(--text-main); line-height: 1.6;">
+                • <b>Shared Object:</b> High-performance <code>libgpuhive_exec.so</code> (or Windows DLL / macOS dylib).<br>
+                • <b>Memory Management:</b> CUDA Unified Virtual Memory (UVM) paging, zero-copy streams, and peer-to-peer (P2P) transfers.<br>
+                • <b>Transparency:</b> Intercepts standard CUDA kernel launches without modifying application source code.
+              </div>
+            </div>
+          </div>
+
+          <!-- Section 3: Training Studio Reference -->
+          <div class="guide-section" id="guide-training">
+            <div class="guide-section-title">
+              <span>Training Studio Reference (Port 8081)</span>
+              <span class="guide-badge">Decision Plane</span>
+            </div>
+            <p style="color: var(--text-muted); font-size: 13px; line-height: 1.6; margin-bottom: 12px;">
+              The Training Studio provides real-time streaming charts and telemetry during policy optimization:
+            </p>
+            <div style="font-size: 12.5px; line-height: 1.8; color: var(--text-main);">
+              • <b>Reward Convergence:</b> Displays cumulative reward progression over training episodes.<br>
+              • <b>Dirichlet Alpha:</b> Controls exploration vs exploitation across device clusters.<br>
+              • <b>Entropy Curve:</b> Measures policy dispersion; healthy training exhibits smooth entropy descent.<br>
+              • <b>Gate 1 Fallback Rate:</b> Monitors when heuristic fallbacks are invoked; should decline toward zero as policy converges.
+            </div>
+          </div>
+
+          <!-- Section 4: Inference Studio Reference -->
+          <div class="guide-section" id="guide-inference">
+            <div class="guide-section-title">
+              <span>Inference Studio Reference (Port 8080)</span>
+              <span class="guide-badge">Dispatch Plane</span>
+            </div>
+            <p style="color: var(--text-muted); font-size: 13px; line-height: 1.6; margin-bottom: 12px;">
+              The Inference Studio visualizes real-time execution across local and remote accelerators:
+            </p>
+            <div style="font-size: 12.5px; line-height: 1.8; color: var(--text-main);">
+              • <b>Per-Device VRAM Tracking:</b> Monitors active vs reserved memory on each GPU in the pool.<br>
+              • <b>Throughput & Speedup:</b> Displays execution time comparisons against single-GPU baselines.<br>
+              • <b>Kernel Profiling:</b> Visualizes stream synchronization, data transfer latencies, and compute utilization.
+            </div>
+          </div>
+
+          <!-- Section 5: Cluster Fleet Setup -->
+          <div class="guide-section" id="guide-fleet">
+            <div class="guide-section-title">
+              <span>Multi-Node Cluster Fleet Configuration</span>
+              <span class="guide-badge">Distributed</span>
+            </div>
+            <p style="color: var(--text-muted); font-size: 13px; line-height: 1.6; margin-bottom: 10px;">
+              GPUHive coordinates multi-node clusters via <code>cluster.yaml</code>. Define worker endpoints and roles:
+            </p>
+            <div class="code-snippet">
+              <button class="copy-btn" onclick="copySnippet(this)">Copy</button>
+              <code>version: "1.0"
+cluster:
+  name: "enterprise-gpu-fleet"
+  coordinator: "127.0.0.1:8085"
+  nodes:
+    - name: "node-master"
+      host: "127.0.0.1"
+      port: 8085
+      is_local: true
+    - name: "node-worker-01"
+      host: "192.168.1.101"
+      port: 8086
+      gpus: 4</code>
+            </div>
+          </div>
+
+          <!-- Section 6: CLI Reference & Commands -->
+          <div class="guide-section" id="guide-cli">
+            <div class="guide-section-title">
+              <span>Command-Line & Automation Reference</span>
+              <span class="guide-badge">Terminal</span>
+            </div>
+            <p style="color: var(--text-muted); font-size: 13px; margin-bottom: 12px;">
+              Common commands for headless servers, scripts, and CI/CD pipelines:
+            </p>
+
+            <div style="margin-bottom: 12px;">
+              <div style="font-size: 12px; font-weight: 600; color: var(--text-muted);">1. Launch Studio Desktop Application:</div>
+              <div class="code-snippet">
+                <button class="copy-btn" onclick="copySnippet(this)">Copy</button>
+                <code>./launch.sh --silent</code>
+              </div>
+            </div>
+
+            <div style="margin-bottom: 12px;">
+              <div style="font-size: 12px; font-weight: 600; color: var(--text-muted);">2. Train Policy from Terminal:</div>
+              <div class="code-snippet">
+                <button class="copy-btn" onclick="copySnippet(this)">Copy</button>
+                <code>python3 -m gpuhive.decision.train --env multi-gpu-v0 --episodes 150</code>
+              </div>
+            </div>
+
+            <div style="margin-bottom: 12px;">
+              <div style="font-size: 12px; font-weight: 600; color: var(--text-muted);">3. Run CUDA Binary with Transparent Abstraction:</div>
+              <div class="code-snippet">
+                <button class="copy-btn" onclick="copySnippet(this)">Copy</button>
+                <code>gpuhive-run ./examples/gemm_sample</code>
+              </div>
+            </div>
+
+            <div>
+              <div style="font-size: 12px; font-weight: 600; color: var(--text-muted);">4. Rebuild Native C++20 Runtime Backend:</div>
+              <div class="code-snippet">
+                <button class="copy-btn" onclick="copySnippet(this)">Copy</button>
+                <code>cd gpuhive-runtime && ./scripts/build_runtime.sh</code>
+              </div>
+            </div>
+          </div>
+
         </div>
       </section>
 

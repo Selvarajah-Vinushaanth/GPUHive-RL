@@ -7,6 +7,8 @@ let appState = {
   mode: "installer", // "installer" or "studio"
   installStep: 1,
   totalInstallSteps: 4,
+  maxCompletedStep: 0,
+  buildSuccess: false,
   activeStudioTab: "overview",
   workspaceRoot: "",
   environment: null,
@@ -44,11 +46,13 @@ function setAppMode(mode) {
 }
 
 function initEventListeners() {
-  // Installer Stepper Clicks
+  // Installer Stepper Clicks - strictly block skipping ahead
   document.querySelectorAll(".inst-step").forEach(item => {
     item.addEventListener("click", () => {
       const step = parseInt(item.getAttribute("data-step"), 10);
-      goToInstallerStep(step);
+      if (step <= appState.maxCompletedStep + 1) {
+        goToInstallerStep(step);
+      }
     });
   });
 
@@ -70,6 +74,29 @@ function initEventListeners() {
 
   const btnCopyLogs = document.getElementById("btn-copy-logs");
   if (btnCopyLogs) btnCopyLogs.addEventListener("click", copyInstallLogs);
+
+  // Step 4 User Guide Action
+  const btnInstGuide = document.getElementById("btn-inst-guide");
+  if (btnInstGuide) {
+    btnInstGuide.addEventListener("click", () => {
+      setAppMode("studio");
+      switchStudioTab("guide");
+    });
+  }
+
+  // Guide Pill Smooth Navigation
+  document.querySelectorAll(".guide-pill").forEach(pill => {
+    pill.addEventListener("click", (e) => {
+      e.preventDefault();
+      document.querySelectorAll(".guide-pill").forEach(p => p.classList.remove("active"));
+      pill.classList.add("active");
+      const targetId = pill.getAttribute("href")?.replace("#", "");
+      if (targetId) {
+        const el = document.getElementById(targetId);
+        if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    });
+  });
 
   // Studio Actions
   const btnReconfigure = document.getElementById("btn-reconfigure");
@@ -108,16 +135,23 @@ async function loadInitialStatus() {
     appState.workspaceRoot = data.environment?.workspace?.path || "";
     appState.isInstalled = !!data.is_installed;
 
+    if (data.environment?.workspace?.has_native_lib) {
+      appState.maxCompletedStep = 3;
+      appState.buildSuccess = true;
+    }
+
     renderStatusUI();
 
-    // Check hash override
+    // Check hash override or installation state
     const hash = window.location.hash;
     if (hash === "#installer") {
       setAppMode("installer");
+      goToInstallerStep(1);
     } else if (hash === "#studio" || appState.isInstalled) {
       setAppMode("studio");
     } else {
       setAppMode("installer");
+      goToInstallerStep(1);
     }
   } catch (err) {
     console.error("Failed to load status:", err);
@@ -212,18 +246,38 @@ function renderClusterFleet() {
 // ==========================================================================
 
 function goToInstallerStep(step) {
+  // Guard: User cannot jump ahead to a step beyond maxCompletedStep + 1
+  if (step > appState.maxCompletedStep + 1) {
+    return;
+  }
+
   appState.installStep = step;
 
+  // Update Stepper Badges and Disabled States
   document.querySelectorAll(".inst-step").forEach(item => {
     const s = parseInt(item.getAttribute("data-step"), 10);
     item.classList.remove("active");
+    const badge = item.querySelector(".inst-badge");
+
     if (s === step) {
       item.classList.add("active");
-    } else if (s < step) {
+      item.classList.remove("disabled");
+      if (badge && s > appState.maxCompletedStep) badge.textContent = s;
+    } else if (s <= appState.maxCompletedStep) {
       item.classList.add("completed");
+      item.classList.remove("disabled");
+      if (badge) badge.textContent = "✓";
+    } else if (s === appState.maxCompletedStep + 1) {
+      item.classList.remove("disabled", "completed");
+      if (badge) badge.textContent = s;
+    } else {
+      item.classList.add("disabled");
+      item.classList.remove("completed");
+      if (badge) badge.textContent = s;
     }
   });
 
+  // Switch Active Pane
   document.querySelectorAll(".inst-pane").forEach(pane => {
     pane.classList.remove("active");
     if (parseInt(pane.getAttribute("data-pane"), 10) === step) {
@@ -234,23 +288,87 @@ function goToInstallerStep(step) {
   const btnBack = document.getElementById("btn-inst-back");
   const btnNext = document.getElementById("btn-inst-next");
 
-  if (btnBack) btnBack.style.display = step === 1 ? "none" : "inline-flex";
+  if (btnBack) {
+    btnBack.style.display = step === 1 ? "none" : "inline-flex";
+    btnBack.disabled = false;
+  }
 
   if (btnNext) {
-    if (step === appState.totalInstallSteps) {
-      btnNext.textContent = "Launch GPUHive Studio →";
+    if (step === 1) {
+      btnNext.textContent = "Next: Preflight →";
+      btnNext.disabled = false;
       btnNext.classList.add("btn-primary");
-    } else {
-      btnNext.textContent = "Next →";
+    } else if (step === 2) {
+      btnNext.textContent = "Next: Installation →";
+      btnNext.disabled = false;
+      btnNext.classList.add("btn-primary");
+    } else if (step === 3) {
+      const hasEngine = appState.buildSuccess || (appState.environment && appState.environment.workspace && appState.environment.workspace.has_native_lib);
+      if (hasEngine) {
+        btnNext.textContent = "Continue to Finish →";
+        btnNext.disabled = false;
+        btnNext.classList.add("btn-primary");
+      } else {
+        btnNext.textContent = "Complete Engine Build First";
+        btnNext.disabled = true;
+        btnNext.classList.remove("btn-primary");
+      }
+    } else if (step === 4) {
+      btnNext.textContent = "Finish & Launch GPUHive Studio →";
+      btnNext.disabled = false;
       btnNext.classList.add("btn-primary");
     }
   }
 }
 
 async function handleInstallerNext() {
-  if (appState.installStep < appState.totalInstallSteps) {
-    goToInstallerStep(appState.installStep + 1);
-  } else {
+  const currentStep = appState.installStep;
+
+  if (currentStep === 1) {
+    // Validate Step 1 before proceeding
+    const btnNext = document.getElementById("btn-inst-next");
+    if (btnNext) {
+      btnNext.disabled = true;
+      btnNext.textContent = "Verifying Environment...";
+    }
+
+    try {
+      const res = await fetch("/api/workspace/validate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ workspace_root: appState.workspaceRoot })
+      });
+      const data = await res.json();
+      if (!data.valid && !data.is_repo) {
+        alert("Directory verification failed. Please select a valid GPUHive repository or installation target.");
+        if (btnNext) {
+          btnNext.disabled = false;
+          btnNext.textContent = "Next: Preflight →";
+        }
+        return;
+      }
+
+      appState.maxCompletedStep = Math.max(appState.maxCompletedStep, 1);
+      goToInstallerStep(2);
+    } catch (e) {
+      console.warn("Validation request error:", e);
+      appState.maxCompletedStep = Math.max(appState.maxCompletedStep, 1);
+      goToInstallerStep(2);
+    }
+  } else if (currentStep === 2) {
+    // Step 2 Preflight complete
+    appState.maxCompletedStep = Math.max(appState.maxCompletedStep, 2);
+    goToInstallerStep(3);
+  } else if (currentStep === 3) {
+    // Step 3: Must compile native engine before proceeding
+    const hasEngine = appState.buildSuccess || (appState.environment && appState.environment.workspace && appState.environment.workspace.has_native_lib);
+    if (!hasEngine) {
+      alert("Please compile and verify the native execution engine before continuing to finish.");
+      return;
+    }
+    appState.maxCompletedStep = Math.max(appState.maxCompletedStep, 3);
+    goToInstallerStep(4);
+  } else if (currentStep === 4) {
     // Step 4 Complete: create shortcut if checked & launch studio
     const chkShortcut = document.getElementById("chk-create-shortcut");
     if (chkShortcut && chkShortcut.checked) {
@@ -267,7 +385,7 @@ async function handleInstallerNext() {
       console.warn("Finish registration warning:", e);
     }
 
-    // Switch to studio mode
+    // Switch permanently to studio mode
     appState.isInstalled = true;
     setAppMode("studio");
   }
@@ -281,9 +399,20 @@ function handleInstallerBack() {
 
 async function startAutomatedInstallation() {
   const btn = document.getElementById("btn-start-install");
+  const btnNext = document.getElementById("btn-inst-next");
+  const btnBack = document.getElementById("btn-inst-back");
+
   if (btn) {
     btn.disabled = true;
     btn.textContent = "Building Runtime Engine...";
+  }
+  if (btnNext) {
+    btnNext.disabled = true;
+    btnNext.textContent = "Build In Progress...";
+    btnNext.classList.remove("btn-primary");
+  }
+  if (btnBack) {
+    btnBack.disabled = true;
   }
 
   try {
@@ -295,6 +424,13 @@ async function startAutomatedInstallation() {
     if (btn) {
       btn.disabled = false;
       btn.textContent = "Compile & Install Engine";
+    }
+    if (btnNext) {
+      btnNext.disabled = true;
+      btnNext.textContent = "Complete Engine Build First";
+    }
+    if (btnBack) {
+      btnBack.disabled = false;
     }
   }
 }
@@ -329,6 +465,9 @@ async function pollInstallationLogs() {
     } else if (data.status === "success") {
       if (phaseLabel) phaseLabel.textContent = "Native Engine Built & Verified";
       clearInterval(appState.installPollInterval);
+      appState.buildSuccess = true;
+      appState.maxCompletedStep = Math.max(appState.maxCompletedStep, 3);
+
       const btn = document.getElementById("btn-start-install");
       if (btn) {
         btn.disabled = false;
@@ -336,6 +475,23 @@ async function pollInstallationLogs() {
         btn.classList.remove("btn-primary");
         btn.classList.add("btn-success");
       }
+
+      const btnNext = document.getElementById("btn-inst-next");
+      if (btnNext) {
+        btnNext.disabled = false;
+        btnNext.textContent = "Continue to Finish →";
+        btnNext.classList.add("btn-primary");
+      }
+
+      const btnBack = document.getElementById("btn-inst-back");
+      if (btnBack) {
+        btnBack.disabled = false;
+      }
+
+      // Unlock Step 4
+      const step4 = document.querySelector('.inst-step[data-step="4"]');
+      if (step4) step4.classList.remove("disabled");
+
       loadInitialStatus();
     } else if (data.status === "error") {
       if (phaseLabel) phaseLabel.textContent = `Build Error: ${data.error || 'Failed'}`;
@@ -345,11 +501,27 @@ async function pollInstallationLogs() {
         btn.disabled = false;
         btn.textContent = "Retry Build";
       }
+      const btnBack = document.getElementById("btn-inst-back");
+      if (btnBack) {
+        btnBack.disabled = false;
+      }
     }
   } catch (err) {
     console.error("Failed to poll build logs:", err);
   }
 }
+
+// Global snippet copy helper for User Guide
+window.copySnippet = function(btn) {
+  const code = btn.parentElement.querySelector("code");
+  if (code) {
+    navigator.clipboard.writeText(code.innerText.trim()).then(() => {
+      const orig = btn.innerText;
+      btn.innerText = "Copied!";
+      setTimeout(() => { btn.innerText = orig; }, 1500);
+    });
+  }
+};
 
 function copyInstallLogs() {
   const terminal = document.getElementById("install-terminal");

@@ -628,3 +628,120 @@ body {
 .alloc-seg-1 { background: #1e40af; }
 .alloc-seg-2 { background: #0284c7; }
 .alloc-seg-3 { background: #059669; }
+
+/* Stepper Interactivity & Locks */
+.inst-step.disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+.inst-step.completed {
+  cursor: pointer;
+  color: var(--state-success);
+}
+
+.inst-step.completed .inst-badge {
+  background: var(--state-success);
+  color: #ffffff;
+}
+
+/* User Guide Styles */
+.guide-container {
+  max-width: 1180px;
+  margin: 20px auto;
+  width: 100%;
+  padding: 0 20px 60px 20px;
+  overflow-y: auto;
+}
+
+.guide-nav-bar {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 20px;
+  background: var(--bg-surface);
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-light);
+}
+
+.guide-pill {
+  padding: 6px 14px;
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+  border: 1px solid var(--border-light);
+  cursor: pointer;
+  text-decoration: none;
+  transition: all 0.15s ease;
+}
+
+.guide-pill:hover, .guide-pill.active {
+  background: var(--brand-primary);
+  color: #ffffff;
+  border-color: var(--brand-primary);
+}
+
+.guide-section {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-md);
+  padding: 22px 24px;
+  margin-bottom: 18px;
+  box-shadow: var(--shadow-sm);
+}
+
+.guide-section-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-main);
+  margin-bottom: 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.guide-badge {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  background: #eff6ff;
+  color: var(--brand-primary);
+  border: 1px solid #bfdbfe;
+}
+
+.code-snippet {
+  position: relative;
+  background: #0f172a;
+  color: #f8fafc;
+  padding: 12px 16px;
+  border-radius: var(--radius-sm);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.6;
+  margin: 10px 0;
+  overflow-x: auto;
+}
+
+.copy-btn {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  background: #334155;
+  color: #f8fafc;
+  border: 1px solid #475569;
+  padding: 3px 8px;
+  border-radius: 4px;
+  font-size: 11px;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.copy-btn:hover {
+  background: #475569;
+}

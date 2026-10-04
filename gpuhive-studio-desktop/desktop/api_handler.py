@@ -49,11 +49,12 @@ Type=Application
 Name=GPUHive Studio
 GenericName=Autonomous Multi-GPU Scheduler
 Comment=Reinforcement Learning Runtime for Multi-GPU CUDA Execution
-Exec={exec_script}
+Exec={exec_script} --silent
 Icon={icon_path}
 Terminal=false
 Categories=Development;Science;System;
 StartupNotify=true
+StartupWMClass=GPUHive Studio
 """
         try:
             apps_dir = Path.home() / ".local" / "share" / "applications"
@@ -240,18 +241,59 @@ class InstallationManager:
                 cls._running = False
 
 
+def get_config_paths() -> list[Path]:
+    """Return prioritized paths for user and local studio_config.json."""
+    paths: list[Path] = []
+    if sys.platform == "win32":
+        appdata = os.environ.get("APPDATA")
+        if appdata:
+            paths.append(Path(appdata) / "GPUHive" / "studio_config.json")
+    elif sys.platform == "darwin":
+        paths.append(Path.home() / "Library" / "Application Support" / "GPUHive" / "studio_config.json")
+    else:
+        paths.append(Path.home() / ".config" / "gpuhive" / "studio_config.json")
+    paths.append(Path(__file__).parent.parent / "studio_config.json")
+    return paths
+
+
+def load_studio_config() -> Dict[str, Any]:
+    """Load configuration from user directory or local workspace."""
+    for p in get_config_paths():
+        if p.is_file():
+            try:
+                with open(p, "r", encoding="utf-8") as f:
+                    return json.load(f)
+            except Exception:
+                continue
+    return {}
+
+
+def save_studio_config(data: Dict[str, Any]) -> None:
+    """Save configuration to both OS user config directory and local folder."""
+    for p in get_config_paths():
+        try:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            with open(p, "w", encoding="utf-8") as f:
+                json.dump(data, f, indent=2)
+        except Exception:
+            pass
+
+
 class StudioAPIHandler(SimpleHTTPRequestHandler):
     """Serves the Studio Desktop static UI and handles native desktop backend APIs."""
 
     workspace_root: str = str(Path.cwd())
     static_dir: str = str(Path(__file__).parent.parent / "static")
     templates_dir: str = str(Path(__file__).parent.parent / "templates")
-    config_file: str = str(Path(__file__).parent.parent / "studio_config.json")
     server_mgr: Optional[BackgroundServerManager] = None
 
     def __init__(self, *args, **kwargs):
         app_root = Path(__file__).parent.parent
         super().__init__(*args, directory=str(app_root), **kwargs)
+
+    def log_message(self, format: str, *args: Any) -> None:
+        """Silence standard HTTP server request logs to keep terminal and desktop output clean."""
+        return
 
     def _send_json(self, data: Any, status: int = HTTPStatus.OK):
         body = json.dumps(data, indent=2).encode("utf-8")
@@ -307,14 +349,7 @@ class StudioAPIHandler(SimpleHTTPRequestHandler):
             cluster = probe_cluster_fleet(self.workspace_root)
             services = self.server_mgr.get_services_status() if self.server_mgr else {}
             
-            cfg = {}
-            if Path(self.config_file).is_file():
-                try:
-                    with open(self.config_file, "r", encoding="utf-8") as f:
-                        cfg = json.load(f)
-                except Exception:
-                    pass
-
+            cfg = load_studio_config()
             is_installed = cfg.get("installed", False)
             if not is_installed and env_info["workspace"]["has_native_lib"] and cfg.get("skip_wizard", False):
                 is_installed = True
@@ -343,21 +378,37 @@ class StudioAPIHandler(SimpleHTTPRequestHandler):
         path = parsed.path
         body = self._read_json_body()
 
+        if path == "/api/workspace/validate":
+            ws_path = body.get("workspace_root") or self.workspace_root
+            p = Path(ws_path).resolve()
+            rl_exists = (p / "gpuhive-rl").is_dir()
+            rt_exists = (p / "gpuhive-runtime").is_dir()
+            setup_exists = (p / "setup.sh").is_file()
+            lib_exists = (p / "gpuhive-runtime" / "lib" / "libgpuhive_exec.so").is_file() or \
+                         (p / "gpuhive-runtime" / "lib" / "gpuhive_exec.dll").is_file() or \
+                         (p / "gpuhive-runtime" / "lib" / "libgpuhive_exec.dylib").is_file()
+            
+            is_valid_repo = rl_exists and rt_exists
+            return self._send_json({
+                "valid": is_valid_repo or p.is_dir(),
+                "is_repo": is_valid_repo,
+                "has_rl": rl_exists,
+                "has_rt": rt_exists,
+                "has_setup": setup_exists,
+                "has_native_lib": lib_exists,
+                "path": str(p),
+            })
+
         if path == "/api/installer/shortcut":
             res = create_os_shortcut(self.workspace_root)
             return self._send_json(res)
 
         if path == "/api/installer/finish":
-            cfg = {}
-            if Path(self.config_file).is_file():
-                try:
-                    with open(self.config_file, "r", encoding="utf-8") as f:
-                        cfg = json.load(f)
-                except Exception:
-                    pass
+            cfg = load_studio_config()
             cfg["installed"] = True
-            with open(self.config_file, "w", encoding="utf-8") as f:
-                json.dump(cfg, f, indent=2)
+            cfg["installed_at"] = time.time()
+            cfg["workspace_root"] = self.workspace_root
+            save_studio_config(cfg)
 
             # Start background studios
             if self.server_mgr:
@@ -431,32 +482,18 @@ class StudioAPIHandler(SimpleHTTPRequestHandler):
                 self.__class__.workspace_root = str(Path(new_ws).resolve())
                 if self.server_mgr:
                     self.server_mgr.workspace = Path(self.workspace_root)
-                cfg = {}
-                if Path(self.config_file).is_file():
-                    try:
-                        with open(self.config_file, "r", encoding="utf-8") as f:
-                            cfg = json.load(f)
-                    except Exception:
-                        pass
+                cfg = load_studio_config()
                 cfg["workspace_root"] = self.workspace_root
                 cfg["skip_wizard"] = body.get("skip_wizard", cfg.get("skip_wizard", False))
-                with open(self.config_file, "w", encoding="utf-8") as f:
-                    json.dump(cfg, f, indent=2)
+                save_studio_config(cfg)
                 return self._send_json({"success": True, "workspace_root": self.workspace_root})
             return self._send_json({"success": False, "error": "Invalid directory path"}, status=400)
 
         if path == "/api/config/save":
-            cfg = {}
-            if Path(self.config_file).is_file():
-                try:
-                    with open(self.config_file, "r", encoding="utf-8") as f:
-                        cfg = json.load(f)
-                except Exception:
-                    pass
+            cfg = load_studio_config()
             for k, v in body.items():
                 cfg[k] = v
-            with open(self.config_file, "w", encoding="utf-8") as f:
-                json.dump(cfg, f, indent=2)
+            save_studio_config(cfg)
             return self._send_json({"success": True, "config": cfg})
 
         if path == "/api/services/launch":
