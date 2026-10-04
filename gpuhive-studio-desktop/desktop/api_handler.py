@@ -279,16 +279,31 @@ def save_studio_config(data: Dict[str, Any]) -> None:
             pass
 
 
+def get_base_dir() -> Path:
+    """Return base application root for both source and frozen PyInstaller bundle."""
+    if getattr(sys, "frozen", False):
+        if hasattr(sys, "_MEIPASS"):
+            return Path(sys._MEIPASS).resolve()
+        return Path(sys.executable).parent.resolve()
+    return Path(__file__).parent.parent.resolve()
+
+
 class StudioAPIHandler(SimpleHTTPRequestHandler):
     """Serves the Studio Desktop static UI and handles native desktop backend APIs."""
 
     workspace_root: str = str(Path.cwd())
-    static_dir: str = str(Path(__file__).parent.parent / "static")
-    templates_dir: str = str(Path(__file__).parent.parent / "templates")
     server_mgr: Optional[BackgroundServerManager] = None
 
+    @property
+    def templates_dir(self) -> Path:
+        return get_base_dir() / "templates"
+
+    @property
+    def static_dir(self) -> Path:
+        return get_base_dir() / "static"
+
     def __init__(self, *args, **kwargs):
-        app_root = Path(__file__).parent.parent
+        app_root = get_base_dir()
         super().__init__(*args, directory=str(app_root), **kwargs)
 
     def log_message(self, format: str, *args: Any) -> None:

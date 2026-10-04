@@ -66,7 +66,9 @@ gpuhive-rl/artifacts/policies/*_latest.*
 .env.local
 !.env.example
 
-# Desktop Studio Persistent Config
+# Desktop Studio Persistent Config & Dist Artifacts
 studio_config.json
 gpuhive-studio-desktop/studio_config.json
+dist-installer/
+gpuhive-studio-desktop/dist-installer/
 

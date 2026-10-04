@@ -46,11 +46,18 @@ class BackgroundServerManager:
             if is_port_in_use(port):
                 return True
 
-            training_script = self.workspace / "gpuhive-rl" / "src" / "gpuhive" / "webui" / "training_dashboard.py"
-            if not training_script.is_file():
-                return False
+            if getattr(sys, "frozen", False):
+                cmd = [sys.executable, "--run-service", "training", "--port", str(port)]
+            else:
+                training_script = self.workspace / "gpuhive-rl" / "src" / "gpuhive" / "webui" / "training_dashboard.py"
+                if not training_script.is_file():
+                    alt = Path(__file__).parent.parent / "engine" / "gpuhive-rl" / "src" / "gpuhive" / "webui" / "training_dashboard.py"
+                    if alt.is_file():
+                        training_script = alt
+                    else:
+                        return False
+                cmd = [sys.executable, str(training_script), "--port", str(port)]
 
-            cmd = [sys.executable, str(training_script), "--port", str(port)]
             self.training_proc = subprocess.Popen(
                 cmd,
                 cwd=str(self.workspace),
@@ -71,11 +78,15 @@ class BackgroundServerManager:
             if is_port_in_use(port):
                 return True
 
-            cmd = [
-                sys.executable,
-                "-m", "gpuhive_runtime.webui",
-                "--port", str(port)
-            ]
+            if getattr(sys, "frozen", False):
+                cmd = [sys.executable, "--run-service", "inference", "--port", str(port)]
+            else:
+                cmd = [
+                    sys.executable,
+                    "-m", "gpuhive_runtime.webui",
+                    "--port", str(port)
+                ]
+
             self.inference_proc = subprocess.Popen(
                 cmd,
                 cwd=str(self.workspace),

@@ -173,11 +173,41 @@ def save_studio_config(data: dict) -> None:
             pass
 
 
+def get_base_dir() -> Path:
+    """Return base application root for both source and frozen PyInstaller bundle."""
+    if getattr(sys, "frozen", False):
+        if hasattr(sys, "_MEIPASS"):
+            return Path(sys._MEIPASS).resolve()
+        return Path(sys.executable).parent.resolve()
+    return Path(__file__).parent.parent.resolve()
+
+
+def resolve_default_workspace() -> str:
+    """Detect workspace location: bundled engine or repository root."""
+    base_dir = get_base_dir()
+
+    candidates = [
+        base_dir / "engine",
+        Path(sys.executable).parent.resolve() / "engine" if getattr(sys, "frozen", False) else None,
+        base_dir.parent.resolve(),  # Repository root when running from source
+        base_dir,
+    ]
+    for c in candidates:
+        if c and c.is_dir() and ((c / "gpuhive-rl").is_dir() or (c / "gpuhive-runtime").is_dir()):
+            return str(c.resolve())
+
+    return str(base_dir.parent.resolve())
+
+
 class StudioDesktopApp:
     """Master Coordinator for GPUHive Studio Desktop."""
 
     def __init__(self, workspace_root: Optional[str] = None, port: int = 8085):
-        self.workspace_root = str(Path(workspace_root).resolve()) if workspace_root else str(Path(__file__).parent.parent.parent.resolve())
+        if workspace_root:
+            self.workspace_root = str(Path(workspace_root).resolve())
+        else:
+            self.workspace_root = resolve_default_workspace()
+
         self.port = find_free_port(port)
         self.server_mgr = BackgroundServerManager(self.workspace_root)
         self.http_server: Optional[ThreadingHTTPServer] = None
@@ -200,6 +230,10 @@ class StudioDesktopApp:
         # Check installed status from persistent user configuration
         cfg = load_studio_config()
         is_installed = cfg.get("installed", False)
+
+        # In standalone/frozen executable distribution, user already installed via .exe / installer
+        if getattr(sys, "frozen", False) and not cfg.get("force_installer", False):
+            is_installed = True
 
         if force_installer:
             is_installed = False
@@ -262,7 +296,42 @@ class StudioDesktopApp:
                 print("[OK] All services stopped cleanly. Goodbye!")
 
 
+def handle_service_dispatch() -> bool:
+    """Handle standalone background service execution when spawned in frozen mode."""
+    if "--run-service" in sys.argv:
+        try:
+            idx = sys.argv.index("--run-service")
+            service = sys.argv[idx + 1].lower()
+            port = 8081 if service == "training" else 8080
+            if "--port" in sys.argv:
+                port = int(sys.argv[sys.argv.index("--port") + 1])
+
+            base_dir = get_base_dir()
+            for extra in [
+                base_dir / "engine" / "gpuhive-rl" / "src",
+                base_dir / "engine" / "gpuhive-runtime" / "src",
+            ]:
+                if str(extra) not in sys.path:
+                    sys.path.insert(0, str(extra))
+
+            if service == "training":
+                from gpuhive.webui.training_dashboard import run_training_server
+                run_training_server(host="0.0.0.0", port=port)
+            elif service == "inference":
+                from gpuhive_runtime.webui.dashboard import main as run_inference
+                sys.argv = [sys.argv[0], "--port", str(port)]
+                run_inference()
+            return True
+        except Exception as e:
+            sys.stderr.write(f"Service dispatch error: {e}\n")
+            sys.exit(1)
+    return False
+
+
 def main():
+    if handle_service_dispatch():
+        return
+
     parser = argparse.ArgumentParser(description="GPUHive Studio Desktop Application")
     parser.add_argument("--workspace", "-w", default=None, help="GPUHive repository root directory")
     parser.add_argument("--port", "-p", type=int, default=8085, help="Port to serve Studio Hub (default: 8085)")
