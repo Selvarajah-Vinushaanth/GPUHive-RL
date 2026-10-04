@@ -10,11 +10,11 @@
 <body>
 
   <!-- ====================================================================
-       GPUHIVE STUDIO DESKTOP WORKSPACE (100% Functional, Zero Dummy Controls)
+       GPUHIVE STUDIO DESKTOP WORKSPACE
        ==================================================================== -->
   <div id="studio-view" class="studio-app-container">
 
-    <!-- Top Application Header Bar -->
+    <!-- ── TOP HEADER BAR ────────────────────────────────────────────── -->
     <header class="app-topbar">
       <div class="topbar-brand">
         <img src="/static/img/gpuhive-icon.png" alt="GPUHive" class="topbar-logo">
@@ -25,60 +25,71 @@
       </div>
 
       <div class="topbar-controls">
-        <!-- Live Background Services Status Indicators -->
-        <div class="service-pill" id="pill-service-training" title="Training Studio on port 8081">
-          <span class="service-dot online"></span>
-          <span>Training (8081)</span>
-        </div>
+        <!-- Live Background Service Indicators -->
         <div class="service-pill" id="pill-service-inference" title="Inference Studio on port 8080">
           <span class="service-dot online"></span>
           <span>Inference (8080)</span>
         </div>
+        <div class="service-pill" id="pill-service-training" title="Training Studio on port 8081">
+          <span class="service-dot online"></span>
+          <span>Training (8081)</span>
+        </div>
 
-        <button class="btn btn-primary" id="topbar-btn-export" title="Export Policy Model">Export Policy</button>
+        <button class="btn btn-primary" id="topbar-btn-export" title="Export trained policy weights to a file">
+          <svg class="btn-icon-svg" viewBox="0 0 24 24"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
+          Export Policy
+        </button>
       </div>
     </header>
 
-    <!-- App Body: Left Sidebar + Central Work Area -->
+    <!-- ── APP BODY: SIDEBAR + VIEWPORT ──────────────────────────────── -->
     <div class="app-body-layout">
 
-      <!-- Left Navigation Sidebar: ONLY The 5 Essential Tabs -->
+      <!-- Left Sidebar Navigation -->
       <aside class="app-sidebar-nav">
-        
-        <!-- Tab 1: Dashboard -->
-        <button class="nav-tab-btn active" data-tab="dashboard" onclick="selectStudioTab('dashboard')">
-          <svg class="tab-icon-svg" viewBox="0 0 24 24">
-            <path d="M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z"/>
-          </svg>
-          <span>Dashboard</span>
-        </button>
 
-        <!-- Tab 2: Inference Studio (Requested Missing Tab) -->
-        <button class="nav-tab-btn" data-tab="inference" onclick="selectStudioTab('inference')">
+        <div class="nav-section-label">Studios</div>
+
+        <!-- Inference Studio (DEFAULT) -->
+        <button class="nav-tab-btn active" data-tab="inference" id="nav-inference" onclick="selectStudioTab('inference')">
           <svg class="tab-icon-svg" viewBox="0 0 24 24">
-            <path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-5 14H7v-2h7v2zm3-4H7v-2h10v2zm0-4H7V7h10v2z"/>
+            <path d="M13 3L4 14h7v7l9-11h-7z"/>
           </svg>
           <span>Inference Studio</span>
         </button>
 
-        <!-- Tab 3: Training Studio -->
-        <button class="nav-tab-btn" data-tab="training" onclick="selectStudioTab('training')">
+        <!-- Training Studio -->
+        <button class="nav-tab-btn" data-tab="training" id="nav-training" onclick="selectStudioTab('training')">
           <svg class="tab-icon-svg" viewBox="0 0 24 24">
             <path d="M10 8.64L15.27 12 10 15.36V8.64M8 5v14l11-7L8 5z"/>
           </svg>
           <span>Training Studio</span>
         </button>
 
-        <!-- Tab 4: Cluster Fleet -->
-        <button class="nav-tab-btn" data-tab="cluster" onclick="selectStudioTab('cluster')">
+        <div class="sidebar-divider"></div>
+        <div class="nav-section-label">Telemetry</div>
+
+        <!-- Dashboard -->
+        <button class="nav-tab-btn" data-tab="dashboard" id="nav-dashboard" onclick="selectStudioTab('dashboard')">
+          <svg class="tab-icon-svg" viewBox="0 0 24 24">
+            <path d="M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z"/>
+          </svg>
+          <span>Dashboard</span>
+        </button>
+
+        <!-- Cluster Fleet -->
+        <button class="nav-tab-btn" data-tab="cluster" id="nav-cluster" onclick="selectStudioTab('cluster')">
           <svg class="tab-icon-svg" viewBox="0 0 24 24">
             <path d="M4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 14H8V4h12v12z"/>
           </svg>
           <span>Cluster Fleet</span>
         </button>
 
-        <!-- Tab 5: User Guide -->
-        <button class="nav-tab-btn" data-tab="guide" onclick="selectStudioTab('guide')">
+        <div class="sidebar-divider"></div>
+        <div class="nav-section-label">Help</div>
+
+        <!-- User Guide -->
+        <button class="nav-tab-btn" data-tab="guide" id="nav-guide" onclick="selectStudioTab('guide')">
           <svg class="tab-icon-svg" viewBox="0 0 24 24">
             <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/>
           </svg>
@@ -87,345 +98,346 @@
 
       </aside>
 
-      <!-- Center Work Viewports -->
+      <!-- ── CENTER WORK VIEWPORTS ────────────────────────────────────── -->
       <main class="app-main-viewport">
 
-        <!-- ==============================================================
-             PANE 1: DASHBOARD (Visual Telemetry Workbench)
-             ============================================================== -->
-        <div class="studio-pane active" id="pane-dashboard">
+        <!-- ============================================================
+             PANE: INFERENCE STUDIO  [DEFAULT — opens on launch]
+             ============================================================ -->
+        <div class="studio-pane active" id="pane-inference">
+          <div class="integrated-studio-card">
+
+            <div class="integrated-studio-header">
+              <div class="studio-header-left">
+                <div class="studio-header-title">⚡ Inference Runtime &amp; Workload Dispatch Studio</div>
+                <div class="studio-header-sub">
+                  Live kernel execution across heterogeneous GPUs &nbsp;•&nbsp; Running on <code>http://127.0.0.1:8080</code>
+                </div>
+              </div>
+
+              <div class="studio-header-actions">
+                <a href="http://127.0.0.1:8080" target="_blank" rel="noopener noreferrer" class="btn" id="btn-open-inference-window">
+                  <svg class="btn-icon-svg" viewBox="0 0 24 24"><path d="M19 19H5V5h7V3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z"/></svg>
+                  Open in Browser ↗
+                </a>
+                <button class="btn btn-primary" id="btn-restart-inference" onclick="restartInferenceService()">
+                  <svg class="btn-icon-svg" viewBox="0 0 24 24"><path d="M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"/></svg>
+                  Reload Service
+                </button>
+              </div>
+            </div>
+
+            <div class="studio-iframe-wrap">
+              <div class="iframe-loading-overlay" id="overlay-inference">
+                <div class="spinner"></div>
+                <span>Connecting to Inference Studio on port 8080…</span>
+              </div>
+              <iframe id="iframe-inference" class="full-studio-iframe" src="about:blank"
+                onload="hideOverlay('overlay-inference')"></iframe>
+            </div>
+
+          </div>
+        </div>
+
+        <!-- ============================================================
+             PANE: TRAINING STUDIO
+             ============================================================ -->
+        <div class="studio-pane" id="pane-training">
+          <div class="integrated-studio-card">
+
+            <div class="integrated-studio-header">
+              <div class="studio-header-left">
+                <div class="studio-header-title">🧠 Reinforcement Learning Policy Training Studio</div>
+                <div class="studio-header-sub">
+                  Proximal Policy Optimization &amp; Curriculum Control &nbsp;•&nbsp; Running on <code>http://127.0.0.1:8081</code>
+                </div>
+              </div>
+
+              <div class="studio-header-actions">
+                <a href="http://127.0.0.1:8081" target="_blank" rel="noopener noreferrer" class="btn" id="btn-open-training-window">
+                  <svg class="btn-icon-svg" viewBox="0 0 24 24"><path d="M19 19H5V5h7V3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z"/></svg>
+                  Open in Browser ↗
+                </a>
+                <button class="btn btn-primary" id="btn-restart-training" onclick="restartTrainingService()">
+                  <svg class="btn-icon-svg" viewBox="0 0 24 24"><path d="M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"/></svg>
+                  Reload Service
+                </button>
+              </div>
+            </div>
+
+            <div class="studio-iframe-wrap">
+              <div class="iframe-loading-overlay" id="overlay-training">
+                <div class="spinner"></div>
+                <span>Connecting to Training Studio on port 8081…</span>
+              </div>
+              <iframe id="iframe-training" class="full-studio-iframe" src="about:blank"
+                onload="hideOverlay('overlay-training')"></iframe>
+            </div>
+
+          </div>
+        </div>
+
+        <!-- ============================================================
+             PANE: DASHBOARD (Visual Telemetry Workbench)
+             ============================================================ -->
+        <div class="studio-pane" id="pane-dashboard">
+
+          <div class="pane-header">
+            <div>
+              <div class="pane-title">Live Telemetry Dashboard</div>
+              <div class="pane-subtitle">Real-time GPU metrics, VRAM utilisation, and RL training curve</div>
+            </div>
+            <select class="ctrl-select" id="throughput-time-range" onchange="/* range selector — no-op for now */">
+              <option selected>Last 15 minutes</option>
+              <option>Last 1 hour</option>
+              <option>Last 6 hours</option>
+            </select>
+          </div>
 
           <div class="dashboard-split-layout">
 
-            <!-- Left Main Column (Telemetry Cards) -->
+            <!-- Left: Charts -->
             <div class="dash-left-column">
 
-              <!-- Card 1: Real-time CUDA Kernel Throughput -->
+              <!-- GPU Throughput Sparklines -->
               <div class="desktop-card">
                 <div class="card-header-row">
-                  <h2 class="card-headline">Real-time CUDA Kernel Throughput</h2>
-                  <div class="header-right-ctrl">
-                    <select class="ctrl-select" id="throughput-time-range">
-                      <option selected>Last 15 minutes</option>
-                      <option>Last 1 hour</option>
-                      <option>Last 6 hours</option>
-                    </select>
-                  </div>
+                  <h2 class="card-headline">CUDA Kernel Throughput — 4× GPU</h2>
                 </div>
 
-                <!-- 4 GPU Throughput Line Graphs (GPU 0, GPU 1, GPU 2, GPU 3) -->
                 <div class="gpu-charts-grid">
-                  
-                  <!-- GPU 0 (Blue) -->
+
+                  <!-- GPU 0 -->
                   <div class="gpu-spark-box">
-                    <div class="gpu-box-title">GPU 0</div>
+                    <div class="gpu-box-title">GPU 0 · TFLOPS</div>
                     <div class="gpu-chart-wrap">
                       <div class="y-axis-labels">
-                        <span>150</span>
-                        <span>100</span>
-                        <span>50</span>
-                        <span>0</span>
+                        <span>150</span><span>100</span><span>50</span><span>0</span>
                       </div>
-                      <div class="y-axis-title">TFLOPS</div>
-                      <svg class="gpu-spark-svg" viewBox="0 0 200 90" preserveAspectRatio="none">
-                        <line x1="0" y1="20" x2="200" y2="20" stroke="#f1f5f9" stroke-width="1"/>
-                        <line x1="0" y1="50" x2="200" y2="50" stroke="#f1f5f9" stroke-width="1"/>
-                        <line x1="0" y1="80" x2="200" y2="80" stroke="#f1f5f9" stroke-width="1"/>
-                        <path class="spark-path spark-gpu0" id="spark-path-gpu0" d="M0,75 L15,62 L25,78 L35,50 L45,82 L55,42 L65,70 L75,48 L85,65 L95,38 L105,72 L115,45 L125,80 L135,35 L145,68 L155,40 L165,75 L175,42 L185,60 L200,48" fill="none" stroke="#1d4ed8" stroke-width="2"/>
+                      <svg class="gpu-spark-svg" viewBox="0 0 200 72" preserveAspectRatio="none">
+                        <line x1="0" y1="18" x2="200" y2="18" stroke="rgba(255,255,255,0.05)" stroke-width="1"/>
+                        <line x1="0" y1="40" x2="200" y2="40" stroke="rgba(255,255,255,0.05)" stroke-width="1"/>
+                        <line x1="0" y1="60" x2="200" y2="60" stroke="rgba(255,255,255,0.05)" stroke-width="1"/>
+                        <path class="spark-path spark-gpu0" id="spark-path-gpu0"
+                          d="M0,62 L15,50 L25,64 L35,40 L45,66 L55,34 L65,57 L75,38 L85,52 L95,30 L105,58 L115,36 L125,64 L135,28 L145,55 L155,32 L165,60 L175,34 L185,48 L200,38"
+                          fill="none" stroke-width="2"/>
                       </svg>
                     </div>
-                    <div class="x-axis-labels">
-                      <span>0</span>
-                      <span>50</span>
-                      <span>10m</span>
-                      <span>15m</span>
-                    </div>
+                    <div class="x-axis-labels"><span>0</span><span>5m</span><span>10m</span><span>15m</span></div>
                   </div>
 
-                  <!-- GPU 1 (Teal) -->
+                  <!-- GPU 1 -->
                   <div class="gpu-spark-box">
-                    <div class="gpu-box-title">GPU 1</div>
+                    <div class="gpu-box-title">GPU 1 · TFLOPS</div>
                     <div class="gpu-chart-wrap">
                       <div class="y-axis-labels">
-                        <span>150</span>
-                        <span>100</span>
-                        <span>50</span>
-                        <span>0</span>
+                        <span>150</span><span>100</span><span>50</span><span>0</span>
                       </div>
-                      <svg class="gpu-spark-svg" viewBox="0 0 200 90" preserveAspectRatio="none">
-                        <line x1="0" y1="20" x2="200" y2="20" stroke="#f1f5f9" stroke-width="1"/>
-                        <line x1="0" y1="50" x2="200" y2="50" stroke="#f1f5f9" stroke-width="1"/>
-                        <line x1="0" y1="80" x2="200" y2="80" stroke="#f1f5f9" stroke-width="1"/>
-                        <path class="spark-path spark-gpu1" id="spark-path-gpu1" d="M0,70 L15,55 L25,68 L35,42 L45,75 L55,38 L65,65 L75,40 L85,72 L95,32 L105,60 L115,35 L125,70 L135,28 L145,55 L155,32 L165,68 L175,36 L185,58 L200,42" fill="none" stroke="#0891b2" stroke-width="2"/>
+                      <svg class="gpu-spark-svg" viewBox="0 0 200 72" preserveAspectRatio="none">
+                        <line x1="0" y1="18" x2="200" y2="18" stroke="rgba(255,255,255,0.05)" stroke-width="1"/>
+                        <line x1="0" y1="40" x2="200" y2="40" stroke="rgba(255,255,255,0.05)" stroke-width="1"/>
+                        <line x1="0" y1="60" x2="200" y2="60" stroke="rgba(255,255,255,0.05)" stroke-width="1"/>
+                        <path class="spark-path spark-gpu1" id="spark-path-gpu1"
+                          d="M0,58 L15,44 L25,55 L35,34 L45,60 L55,30 L65,52 L75,32 L85,58 L95,26 L105,48 L115,28 L125,56 L135,22 L145,44 L155,26 L165,54 L175,28 L185,46 L200,34"
+                          fill="none" stroke-width="2"/>
                       </svg>
                     </div>
-                    <div class="x-axis-labels">
-                      <span>0</span>
-                      <span>50</span>
-                      <span>10m</span>
-                      <span>15m</span>
-                    </div>
+                    <div class="x-axis-labels"><span>0</span><span>5m</span><span>10m</span><span>15m</span></div>
                   </div>
 
-                  <!-- GPU 2 (Green) -->
+                  <!-- GPU 2 -->
                   <div class="gpu-spark-box">
-                    <div class="gpu-box-title">GPU 2</div>
+                    <div class="gpu-box-title">GPU 2 · TFLOPS</div>
                     <div class="gpu-chart-wrap">
                       <div class="y-axis-labels">
-                        <span>150</span>
-                        <span>100</span>
-                        <span>50</span>
-                        <span>0</span>
+                        <span>150</span><span>100</span><span>50</span><span>0</span>
                       </div>
-                      <svg class="gpu-spark-svg" viewBox="0 0 200 90" preserveAspectRatio="none">
-                        <line x1="0" y1="20" x2="200" y2="20" stroke="#f1f5f9" stroke-width="1"/>
-                        <line x1="0" y1="50" x2="200" y2="50" stroke="#f1f5f9" stroke-width="1"/>
-                        <line x1="0" y1="80" x2="200" y2="80" stroke="#f1f5f9" stroke-width="1"/>
-                        <path class="spark-path spark-gpu2" id="spark-path-gpu2" d="M0,80 L15,68 L25,72 L35,58 L45,78 L55,48 L65,68 L75,52 L85,64 L95,45 L105,58 L115,40 L125,62 L135,32 L145,58 L155,38 L165,62 L175,30 L185,55 L200,38" fill="none" stroke="#16a34a" stroke-width="2"/>
+                      <svg class="gpu-spark-svg" viewBox="0 0 200 72" preserveAspectRatio="none">
+                        <line x1="0" y1="18" x2="200" y2="18" stroke="rgba(255,255,255,0.05)" stroke-width="1"/>
+                        <line x1="0" y1="40" x2="200" y2="40" stroke="rgba(255,255,255,0.05)" stroke-width="1"/>
+                        <line x1="0" y1="60" x2="200" y2="60" stroke="rgba(255,255,255,0.05)" stroke-width="1"/>
+                        <path class="spark-path spark-gpu2" id="spark-path-gpu2"
+                          d="M0,66 L15,54 L25,58 L35,46 L45,62 L55,38 L65,54 L75,40 L85,52 L95,36 L105,46 L115,32 L125,50 L135,26 L145,46 L155,30 L165,50 L175,24 L185,44 L200,30"
+                          fill="none" stroke-width="2"/>
                       </svg>
                     </div>
-                    <div class="x-axis-labels">
-                      <span>0</span>
-                      <span>50</span>
-                      <span>10m</span>
-                      <span>15m</span>
-                    </div>
+                    <div class="x-axis-labels"><span>0</span><span>5m</span><span>10m</span><span>15m</span></div>
                   </div>
 
-                  <!-- GPU 3 (Orange) -->
+                  <!-- GPU 3 -->
                   <div class="gpu-spark-box">
-                    <div class="gpu-box-title">GPU 3</div>
+                    <div class="gpu-box-title">GPU 3 · TFLOPS</div>
                     <div class="gpu-chart-wrap">
                       <div class="y-axis-labels">
-                        <span>150</span>
-                        <span>100</span>
-                        <span>50</span>
-                        <span>0</span>
+                        <span>150</span><span>100</span><span>50</span><span>0</span>
                       </div>
-                      <svg class="gpu-spark-svg" viewBox="0 0 200 90" preserveAspectRatio="none">
-                        <line x1="0" y1="20" x2="200" y2="20" stroke="#f1f5f9" stroke-width="1"/>
-                        <line x1="0" y1="50" x2="200" y2="50" stroke="#f1f5f9" stroke-width="1"/>
-                        <line x1="0" y1="80" x2="200" y2="80" stroke="#f1f5f9" stroke-width="1"/>
-                        <path class="spark-path spark-gpu3" id="spark-path-gpu3" d="M0,82 L15,75 L25,65 L35,78 L45,62 L55,75 L65,58 L75,68 L85,52 L95,64 L105,48 L115,58 L125,44 L135,62 L145,40 L155,56 L165,48 L175,35 L185,52 L200,45" fill="none" stroke="#ea580c" stroke-width="2"/>
+                      <svg class="gpu-spark-svg" viewBox="0 0 200 72" preserveAspectRatio="none">
+                        <line x1="0" y1="18" x2="200" y2="18" stroke="rgba(255,255,255,0.05)" stroke-width="1"/>
+                        <line x1="0" y1="40" x2="200" y2="40" stroke="rgba(255,255,255,0.05)" stroke-width="1"/>
+                        <line x1="0" y1="60" x2="200" y2="60" stroke="rgba(255,255,255,0.05)" stroke-width="1"/>
+                        <path class="spark-path spark-gpu3" id="spark-path-gpu3"
+                          d="M0,66 L15,60 L25,52 L35,62 L45,50 L55,60 L65,46 L75,54 L85,42 L95,52 L105,38 L115,46 L125,35 L135,50 L145,32 L155,44 L165,38 L175,28 L185,42 L200,36"
+                          fill="none" stroke-width="2"/>
                       </svg>
                     </div>
-                    <div class="x-axis-labels">
-                      <span>0</span>
-                      <span>50</span>
-                      <span>10m</span>
-                      <span>15m</span>
-                    </div>
+                    <div class="x-axis-labels"><span>0</span><span>5m</span><span>10m</span><span>15m</span></div>
                   </div>
 
                 </div>
 
-                <!-- GPU Memory Allocation (VRAM) Section -->
-                <div style="margin-top: 18px; border-top: 1px solid #f1f5f9; padding-top: 12px;">
-                  <h3 style="font-size: 13.5px; font-weight: 700; color: #1e293b; margin-bottom: 10px;">GPU Memory Allocation (VRAM)</h3>
-                  
+                <!-- VRAM Bars -->
+                <div style="margin-top: 14px; border-top: 1px solid rgba(255,255,255,0.05); padding-top: 12px;">
+                  <h3 style="font-size: 12px; font-weight: 700; color: var(--text-secondary); margin-bottom: 10px; text-transform: uppercase; letter-spacing: 0.5px;">GPU Memory — VRAM Utilisation</h3>
                   <div class="gpu-vram-grid">
-                    
-                    <!-- GPU 0: 16.1/24 GB, 67% (Blue) -->
                     <div class="vram-meter-box">
                       <div class="vram-meter-label">
-                        <span>GPU 0:</span>
-                        <span id="vram-val-0">16.1/24 GB, 67%</span>
+                        <span>GPU 0</span><span id="vram-val-0">16.1 / 24 GB — 67%</span>
                       </div>
                       <div class="vram-progress-track">
-                        <div class="vram-progress-fill" id="vram-bar-0" style="width: 67%; background-color: #1e40af;"></div>
+                        <div class="vram-progress-fill" id="vram-bar-0" style="width:67%; background:var(--gpu0);"></div>
                       </div>
-                      <div class="vram-badge">Active processes</div>
                     </div>
-
-                    <!-- GPU 1: 19.3/24 GB, 80% (Teal) -->
                     <div class="vram-meter-box">
                       <div class="vram-meter-label">
-                        <span>GPU 1:</span>
-                        <span id="vram-val-1">19.3/24 GB, 80%</span>
+                        <span>GPU 1</span><span id="vram-val-1">19.3 / 24 GB — 80%</span>
                       </div>
                       <div class="vram-progress-track">
-                        <div class="vram-progress-fill" id="vram-bar-1" style="width: 80%; background-color: #0891b2;"></div>
+                        <div class="vram-progress-fill" id="vram-bar-1" style="width:80%; background:var(--gpu1);"></div>
                       </div>
-                      <div class="vram-badge">Active processes</div>
                     </div>
-
-                    <!-- GPU 2: 21.8/24 GB, 91% (Green) -->
                     <div class="vram-meter-box">
                       <div class="vram-meter-label">
-                        <span>GPU 2:</span>
-                        <span id="vram-val-2">21.8/24 GB, 91%</span>
+                        <span>GPU 2</span><span id="vram-val-2">21.8 / 24 GB — 91%</span>
                       </div>
                       <div class="vram-progress-track">
-                        <div class="vram-progress-fill" id="vram-bar-2" style="width: 91%; background-color: #16a34a;"></div>
+                        <div class="vram-progress-fill" id="vram-bar-2" style="width:91%; background:var(--gpu2);"></div>
                       </div>
-                      <div class="vram-badge">Active processes</div>
                     </div>
-
-                    <!-- GPU 3: 12.5/24 GB, 52% (Orange) -->
                     <div class="vram-meter-box">
                       <div class="vram-meter-label">
-                        <span>GPU 3:</span>
-                        <span id="vram-val-3">12.5/24 GB, 52%</span>
+                        <span>GPU 3</span><span id="vram-val-3">12.5 / 24 GB — 52%</span>
                       </div>
                       <div class="vram-progress-track">
-                        <div class="vram-progress-fill" id="vram-bar-3" style="width: 52%; background-color: #ea580c;"></div>
+                        <div class="vram-progress-fill" id="vram-bar-3" style="width:52%; background:var(--gpu3);"></div>
                       </div>
-                      <div class="vram-badge">Active processes</div>
                     </div>
-
                   </div>
                 </div>
 
               </div>
 
-              <!-- Card 2: Reinforcement Learning Training Curve (PPO_CartPole_v3) -->
-              <div class="desktop-card" style="margin-top: 14px;">
+              <!-- RL Training Curve Card -->
+              <div class="desktop-card">
                 <div class="card-header-row">
-                  <h2 class="card-headline">Reinforcement Learning Training Curve (PPO_CartPole_v3)</h2>
-                  <div class="header-right-ctrl">
-                    <select class="ctrl-select">
-                      <option selected>Last 15 minutes</option>
-                      <option>Last 1 hour</option>
-                    </select>
+                  <h2 class="card-headline">RL Training Curve — PPO_CartPole_v3</h2>
+                  <div class="chart-legend-strip" style="margin-bottom:0;">
+                    <div class="legend-item">
+                      <span class="legend-line" style="background:var(--accent-blue);"></span>Average Reward
+                    </div>
+                    <div class="legend-item">
+                      <span class="legend-line" style="background:rgba(59,130,246,0.3);"></span>Variance Band
+                    </div>
                   </div>
                 </div>
 
-                <!-- Legend -->
-                <div class="chart-legend-strip">
-                  <div class="legend-item">
-                    <span class="legend-line" style="background-color: #1d4ed8;"></span>
-                    <span>Average Reward</span>
-                  </div>
-                  <div class="legend-item">
-                    <span class="legend-line" style="background-color: #86efac;"></span>
-                    <span>Variance</span>
-                  </div>
-                </div>
-
-                <!-- Training Curve SVG Chart Area -->
                 <div class="rl-chart-container">
                   <div class="rl-y-axis-labels">
-                    <span>200</span>
-                    <span>150</span>
-                    <span>100</span>
-                    <span>50</span>
-                    <span>0</span>
+                    <span>200</span><span>150</span><span>100</span><span>50</span><span>0</span>
                   </div>
-                  <div class="rl-y-axis-title">Average Reward</div>
-
+                  <div class="rl-y-axis-title">Avg Reward</div>
                   <div class="rl-chart-svg-box">
-                    <svg class="rl-curve-svg" viewBox="0 0 800 240" preserveAspectRatio="none">
-                      <!-- Grid horizontal lines -->
-                      <line x1="0" y1="40" x2="800" y2="40" stroke="#f1f5f9" stroke-dasharray="3 3"/>
-                      <line x1="0" y1="90" x2="800" y2="90" stroke="#f1f5f9" stroke-dasharray="3 3"/>
-                      <line x1="0" y1="140" x2="800" y2="140" stroke="#f1f5f9" stroke-dasharray="3 3"/>
-                      <line x1="0" y1="190" x2="800" y2="190" stroke="#f1f5f9" stroke-dasharray="3 3"/>
-                      <line x1="0" y1="230" x2="800" y2="230" stroke="#cbd5e1" stroke-width="1.5"/>
-
-                      <!-- Target threshold line (170 reward) -->
-                      <line x1="0" y1="65" x2="800" y2="65" stroke="#94a3b8" stroke-dasharray="4 4" stroke-width="1.2"/>
-
-                      <!-- Shaded Variance Envelope (Polygon) -->
-                      <path d="M 0,230 
-                               L 30,220 L 60,210 L 90,195 L 120,185 L 150,165 L 180,150 L 210,135 L 240,140 L 270,120 L 300,105 L 330,115 L 360,95 L 390,90 L 420,80 L 450,75 L 480,78 L 510,65 L 540,70 L 570,60 L 600,62 L 624,52 L 660,55 L 700,50 L 740,48 L 780,45 L 800,42
-                               L 800,60 L 780,62 L 740,68 L 700,70 L 660,78 L 624,72 L 600,82 L 570,85 L 540,92 L 510,95 L 480,105 L 450,110 L 420,115 L 390,128 L 360,135 L 330,148 L 300,152 L 270,165 L 240,175 L 210,185 L 180,195 L 150,210 L 120,220 L 90,225 L 0,230 Z" 
-                            fill="#dbeafe" opacity="0.6"/>
-
-                      <!-- RL Average Reward Curve (Blue) -->
-                      <path class="rl-line-path" id="rl-line-path" d="M 0,230 
-                               Q 15,225 30,222 
-                               L 45,215 L 55,218 L 70,205 L 85,200 L 95,208 L 110,192 L 125,185 L 135,190 L 150,172 L 165,165 L 175,170 L 190,155 L 205,145 L 220,158 L 235,138 L 250,130 L 265,142 L 280,122 L 295,115 L 310,128 L 325,108 L 340,120 L 355,102 L 370,110 L 385,95 L 400,90 L 415,102 L 430,85 L 445,80 L 460,92 L 475,78 L 490,72 L 505,82 L 520,70 L 535,68 L 550,78 L 565,64 L 580,62 L 595,72 L 610,58 L 624,56 L 640,62 L 655,54 L 670,58 L 685,50 L 700,52 L 715,48 L 730,52 L 745,46 L 760,48 L 775,44 L 800,42" 
-                            fill="none" stroke="#1d4ed8" stroke-width="2.4"/>
-
-                      <!-- Vertical inspection dashed cursor line at Step 195k (X=624) -->
-                      <line x1="624" y1="20" x2="624" y2="230" stroke="#94a3b8" stroke-dasharray="3 3" stroke-width="1.5"/>
-                      
-                      <!-- Tooltip Marker Dot -->
-                      <circle cx="624" cy="56" r="4.5" fill="#1d4ed8" stroke="#ffffff" stroke-width="2"/>
+                    <svg class="rl-curve-svg" viewBox="0 0 800 160" preserveAspectRatio="none">
+                      <line x1="0" y1="26" x2="800" y2="26" stroke="rgba(255,255,255,0.04)" stroke-dasharray="3 3"/>
+                      <line x1="0" y1="60" x2="800" y2="60" stroke="rgba(255,255,255,0.04)" stroke-dasharray="3 3"/>
+                      <line x1="0" y1="93" x2="800" y2="93" stroke="rgba(255,255,255,0.04)" stroke-dasharray="3 3"/>
+                      <line x1="0" y1="126" x2="800" y2="126" stroke="rgba(255,255,255,0.04)" stroke-dasharray="3 3"/>
+                      <line x1="0" y1="153" x2="800" y2="153" stroke="rgba(255,255,255,0.07)" stroke-width="1.5"/>
+                      <!-- Target threshold -->
+                      <line x1="0" y1="42" x2="800" y2="42" stroke="rgba(139,92,246,0.4)" stroke-dasharray="4 4" stroke-width="1"/>
+                      <!-- Variance envelope -->
+                      <path d="M0,153 L50,147 L100,138 L150,124 L200,110 L250,95 L300,82 L350,68 L400,56 L450,48 L500,42 L550,38 L600,36 L650,33 L700,31 L750,29 L800,27
+                               L800,40 L750,42 L700,44 L650,46 L600,50 L550,52 L500,56 L450,62 L400,70 L350,84 L300,97 L250,112 L200,127 L150,139 L100,150 L50,156 Z"
+                            fill="rgba(59,130,246,0.08)"/>
+                      <!-- Main reward line -->
+                      <path class="rl-line-path" id="rl-line-path"
+                        d="M0,153 Q20,150 40,147 L60,143 L80,140 L100,136 L120,130 L140,124 L160,120 L180,113 L200,107 L220,118 L240,103 L260,96 L280,108 L300,92 L320,85 L340,95 L360,78 L380,83 L400,68 L420,72 L440,61 L460,65 L480,55 L500,50 L520,54 L540,46 L560,43 L580,48 L600,40 L620,38 L640,42 L660,36 L680,40 L700,33 L720,35 L740,30 L760,32 L780,28 L800,27"
+                        fill="none" stroke="var(--accent-blue)" stroke-width="2.5"/>
+                      <!-- Cursor -->
+                      <line x1="620" y1="16" x2="620" y2="153" stroke="rgba(255,255,255,0.12)" stroke-dasharray="3 3" stroke-width="1.5"/>
+                      <circle cx="620" cy="38" r="4" fill="var(--accent-blue)" stroke="var(--bg-surface)" stroke-width="2"/>
                     </svg>
-
-                    <!-- Tooltip Box (Matching the Screenshot: "Step 195k \n Reward: 168.4") -->
-                    <div class="rl-chart-tooltip" style="left: calc(78% - 40px); top: 22px;">
+                    <div class="rl-chart-tooltip" style="left: calc(77.5% - 44px); top: 14px;">
                       <div class="tooltip-step">Step 195k</div>
                       <div class="tooltip-reward">Reward: 168.4</div>
                     </div>
                   </div>
                 </div>
-
-                <!-- X-Axis Labels -->
                 <div class="rl-x-axis-labels">
-                  <span>0</span>
-                  <span>50</span>
-                  <span>100</span>
-                  <span>150</span>
-                  <span>200</span>
-                  <span>250</span>
+                  <span>0</span><span>50k</span><span>100k</span><span>150k</span><span>200k</span><span>250k</span>
                 </div>
-                <div class="rl-x-axis-title">Training Steps (10k)</div>
-
+                <div class="rl-x-axis-title">Training Steps</div>
               </div>
 
             </div>
 
-            <!-- Right Inspector Sidebar Panel (Matching User's Screenshot) -->
+            <!-- Right: Inspector Panel -->
             <aside class="desktop-inspector" id="desktop-inspector">
 
-              <!-- Card 1: Current Run -->
+              <!-- Current Run -->
               <div class="inspector-card">
-                <div class="insp-label">Current Run:</div>
+                <div class="insp-label">Active Run</div>
                 <div class="insp-run-name" id="insp-run-name">PPO_CartPole_v3</div>
               </div>
 
-              <!-- Card 2: GPU Status -->
+              <!-- GPU Status -->
               <div class="inspector-card">
                 <div class="insp-status-header">
-                  <span class="insp-status-title">GPU Status: <span id="insp-gpu-status-text">4/4 Active</span></span>
+                  <span class="insp-status-title">GPU Status: <span id="insp-gpu-status-text">4 / 4 Active</span></span>
                   <span class="status-dot-green"></span>
                 </div>
-                <div class="insp-temps" id="insp-temps-text">(Temps: 62°C, 65°C, 67°C, 60°C)</div>
+                <div class="insp-temps" id="insp-temps-text">(62°C, 65°C, 67°C, 60°C)</div>
               </div>
 
-              <!-- Card 3: Processes -->
+              <!-- Processes -->
               <div class="inspector-card">
-                <div class="inspector-card-header">
-                  <span>Processes</span>
-                </div>
-                
+                <div class="inspector-card-header">Active Processes</div>
                 <table class="proc-table">
                   <thead>
                     <tr>
-                      <th style="text-align: left;">Processer</th>
-                      <th style="text-align: right;">Status</th>
+                      <th style="text-align:left;">Process</th>
+                      <th style="text-align:right;">Status</th>
                     </tr>
                   </thead>
                   <tbody id="proc-table-body">
                     <tr>
-                      <td>GPU 0 Rate 1</td>
-                      <td style="text-align: right; color: #1e293b; font-weight: 500;">4 Active</td>
+                      <td>GPU 0 — RL Policy</td>
+                      <td style="text-align:right; color:var(--accent-green); font-weight:600;">Active</td>
                     </tr>
                     <tr>
-                      <td>GPU 1 Rate 2</td>
-                      <td style="text-align: right; color: #1e293b; font-weight: 500;">4 Active</td>
+                      <td>GPU 1 — GEMM Shard</td>
+                      <td style="text-align:right; color:var(--accent-green); font-weight:600;">Active</td>
                     </tr>
                     <tr>
-                      <td>GPU 3 Rate 3</td>
-                      <td style="text-align: right; color: #1e293b; font-weight: 500;">Active</td>
+                      <td>GPU 2 — UVM Paging</td>
+                      <td style="text-align:right; color:var(--accent-green); font-weight:600;">Active</td>
+                    </tr>
+                    <tr>
+                      <td>GPU 3 — P2P Transfer</td>
+                      <td style="text-align:right; color:var(--accent-cyan); font-weight:600;">Syncing</td>
                     </tr>
                   </tbody>
                 </table>
               </div>
 
-              <!-- Card 4: Training Logs -->
-              <div class="inspector-card" style="flex: 1; display: flex; flex-direction: column;">
-                <div class="inspector-card-header">
-                  <span>Training Logs</span>
-                </div>
+              <!-- Live Logs -->
+              <div class="inspector-card" style="flex:1; display:flex; flex-direction:column;">
+                <div class="inspector-card-header">Live Runtime Logs</div>
                 <div class="training-logs-feed" id="training-logs-feed">
                   <div class="log-line">[Step 195.2k] PPO Entropy: 0.042</div>
                   <div class="log-line">[Gate 1] SLA verified in 0.11ms</div>
                   <div class="log-line">[NVLink] 4/4 Streams synced</div>
-                  <div class="log-line">[Paging] Zero-copy UVM @ 28.4GB/s</div>
-                  <div class="log-line">[Equilibrium] Thermal avg: 63.5°C</div>
+                  <div class="log-line">[Paging] Zero-copy UVM @ 28.4 GB/s</div>
+                  <div class="log-line">[Thermal] avg: 63.5°C</div>
                   <div class="log-line">[Step 195.3k] Reward: 168.4</div>
                 </div>
               </div>
@@ -436,106 +448,39 @@
 
         </div>
 
-        <!-- ==============================================================
-             PANE 2: INFERENCE STUDIO (Real Workload Dispatch on Port 8080)
-             ============================================================== -->
-        <div class="studio-pane" id="pane-inference">
-          <div class="integrated-studio-card">
-            
-            <div class="integrated-studio-header">
-              <div class="studio-header-left">
-                <div class="studio-header-title">Inference Runtime &amp; Workload Dispatch Studio</div>
-                <div class="studio-header-sub">
-                  Live kernel execution across heterogeneous GPUs • Running on <code>http://127.0.0.1:8080</code>
-                </div>
-              </div>
-
-              <div class="studio-header-actions">
-                <a href="http://127.0.0.1:8080" target="_blank" rel="noopener noreferrer" class="btn">
-                  <span>Open in Dedicated Window ↗</span>
-                </a>
-                <button class="btn btn-primary" id="btn-restart-inference" onclick="restartInferenceService()">
-                  <span>Reload Service</span>
-                </button>
-              </div>
-            </div>
-
-            <!-- Full-Height Embedded WebUI Iframe -->
-            <div class="studio-iframe-wrap">
-              <iframe id="iframe-inference" class="full-studio-iframe" src="about:blank"></iframe>
-            </div>
-
-          </div>
-        </div>
-
-        <!-- ==============================================================
-             PANE 3: TRAINING STUDIO (Real PPO RL Policy Studio on Port 8081)
-             ============================================================== -->
-        <div class="studio-pane" id="pane-training">
-          <div class="integrated-studio-card">
-            
-            <div class="integrated-studio-header">
-              <div class="studio-header-left">
-                <div class="studio-header-title">Reinforcement Learning Policy Training Studio</div>
-                <div class="studio-header-sub">
-                  Proximal Policy Optimization &amp; Curriculum Control • Running on <code>http://127.0.0.1:8081</code>
-                </div>
-              </div>
-
-              <div class="studio-header-actions">
-                <a href="http://127.0.0.1:8081" target="_blank" rel="noopener noreferrer" class="btn">
-                  <span>Open in Dedicated Window ↗</span>
-                </a>
-                <button class="btn btn-primary" id="btn-restart-training" onclick="restartTrainingService()">
-                  <span>Reload Service</span>
-                </button>
-              </div>
-            </div>
-
-            <!-- Full-Height Embedded WebUI Iframe -->
-            <div class="studio-iframe-wrap">
-              <iframe id="iframe-training" class="full-studio-iframe" src="about:blank"></iframe>
-            </div>
-
-          </div>
-        </div>
-
-        <!-- ==============================================================
-             PANE 4: CLUSTER FLEET TOPOLOGY
-             ============================================================== -->
+        <!-- ============================================================
+             PANE: CLUSTER FLEET TOPOLOGY
+             ============================================================ -->
         <div class="studio-pane" id="pane-cluster">
-          <div class="desktop-card">
-            
-            <div class="card-header-row">
-              <div>
-                <h2 class="card-headline">Cluster Fleet Swarm Topology</h2>
-                <p style="color: #64748b; font-size: 13px; margin-top: 4px;">
-                  Multi-node cluster discovered via <code>cluster.yaml</code> with live round-trip latency probing.
-                </p>
-              </div>
-              <button class="btn btn-primary" id="btn-probe-fleet-live" onclick="probeClusterFleetLive()">
-                Probe Fleet Latency
-              </button>
-            </div>
 
-            <div class="grid-3" style="margin: 14px 0 18px;">
-              <div class="desktop-subcard">
-                <div class="subcard-title">Coordinator Node</div>
-                <div class="subcard-value" style="color: #1e40af;">gpuhive1 (Master)</div>
-                <div class="subcard-desc">127.0.0.1:8085 • Local Swarm Lead</div>
-              </div>
-              <div class="desktop-subcard">
-                <div class="subcard-title">Fleet Round-Trip</div>
-                <div class="subcard-value" style="color: #16a34a;" id="fleet-avg-latency">&lt; 0.42 ms</div>
-                <div class="subcard-desc">Low Latency RDMA Interconnect</div>
-              </div>
-              <div class="desktop-subcard">
-                <div class="subcard-title">NVLink P2P Mesh</div>
-                <div class="subcard-value" style="color: #0891b2;">98.4% Efficiency</div>
-                <div class="subcard-desc">Zero-Copy Memory Paging Active</div>
-              </div>
+          <div class="pane-header">
+            <div>
+              <div class="pane-title">Cluster Fleet Topology</div>
+              <div class="pane-subtitle">Multi-node swarm discovered via <code>cluster.yaml</code> &nbsp;•&nbsp; Live round-trip latency probing</div>
             </div>
+            <button class="btn btn-primary" id="btn-probe-fleet-live" onclick="probeClusterFleetLive()">
+              <svg class="btn-icon-svg" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 14.5v-9l6 4.5-6 4.5z"/></svg>
+              Probe Fleet Latency
+            </button>
+          </div>
 
+          <!-- Summary stat row -->
+          <div class="stat-row">
+            <div class="stat-badge">
+              <div class="stat-badge-value" style="color:var(--accent-blue);">gpuhive1</div>
+              <div class="stat-badge-label">Coordinator Node</div>
+            </div>
+            <div class="stat-badge">
+              <div class="stat-badge-value" style="color:var(--accent-green);" id="fleet-avg-latency">&lt; 0.42 ms</div>
+              <div class="stat-badge-label">Fleet Avg Round-Trip</div>
+            </div>
+            <div class="stat-badge">
+              <div class="stat-badge-value" style="color:var(--accent-cyan);">98.4%</div>
+              <div class="stat-badge-label">NVLink P2P Efficiency</div>
+            </div>
+          </div>
+
+          <div class="desktop-card" style="padding:0; overflow:hidden;">
             <table class="data-table" id="cluster-nodes-table">
               <thead>
                 <tr>
@@ -555,7 +500,7 @@
                   <td>127.0.0.1</td>
                   <td>8085</td>
                   <td><span class="table-tag tag-blue">Coordinator</span></td>
-                  <td>4x NVIDIA GPUs</td>
+                  <td>4× NVIDIA GPUs</td>
                   <td>96.0 GB</td>
                   <td id="lat-gpuhive1">0.08 ms</td>
                   <td><span class="status-pill status-online">Online</span></td>
@@ -565,7 +510,7 @@
                   <td>192.168.1.100</td>
                   <td>8086</td>
                   <td><span class="table-tag">Worker Node</span></td>
-                  <td>2x NVIDIA RTX 4090</td>
+                  <td>2× NVIDIA RTX 4090</td>
                   <td>48.0 GB</td>
                   <td id="lat-gpuhive2">0.38 ms</td>
                   <td><span class="status-pill status-online">Online</span></td>
@@ -575,58 +520,51 @@
                   <td>192.168.1.101</td>
                   <td>8086</td>
                   <td><span class="table-tag">Worker Node</span></td>
-                  <td>4x NVIDIA A100</td>
+                  <td>4× NVIDIA A100</td>
                   <td>160.0 GB</td>
                   <td id="lat-gpuhive3">0.45 ms</td>
                   <td><span class="status-pill status-online">Online</span></td>
                 </tr>
               </tbody>
             </table>
-
           </div>
+
         </div>
 
-        <!-- ==============================================================
-             PANE 5: USER GUIDE
-             ============================================================== -->
+        <!-- ============================================================
+             PANE: USER GUIDE
+             ============================================================ -->
         <div class="studio-pane" id="pane-guide">
           <div class="guide-container">
-            
+
             <div class="guide-header">
-              <div>
-                <h2 style="font-size: 20px; font-weight: 700; color: #0f172a;">GPUHive In-App User Guide</h2>
-                <p style="color: #64748b; font-size: 13px; margin-top: 4px;">
-                  Architecture reference, dual-gate security guarantees, and command-line execution guide.
-                </p>
-              </div>
+              <div class="pane-title">In-App User Guide</div>
+              <div class="pane-subtitle">Architecture reference, dual-gate security guarantees, and CLI quick-reference.</div>
             </div>
 
-            <!-- Architecture -->
+            <!-- Three Planes -->
             <div class="guide-section">
               <div class="guide-section-title">
                 <span>The Three-Plane Execution Model</span>
                 <span class="guide-badge">Architecture</span>
               </div>
-              <p style="color: #475569; font-size: 13px; line-height: 1.6; margin-bottom: 12px;">
-                GPUHive delivers transparent multi-GPU execution through three decoupled architectural planes:
-              </p>
               <div class="grid-3">
                 <div class="desktop-subcard">
-                  <div class="subcard-title" style="color: #1e40af;">Plane 1: Decision Plane</div>
-                  <div style="font-size: 12px; line-height: 1.6; color: #475569; margin-top: 6px;">
-                    Continuous Dirichlet PPO model allocating tensor rows over GPU memory simplex. Emits verified schedule contracts.
+                  <div class="subcard-title" style="color:var(--accent-blue);">① Decision Plane</div>
+                  <div style="font-size:12px; line-height:1.7; color:var(--text-secondary); margin-top:6px;">
+                    PPO model with continuous Dirichlet action distribution. Allocates tensor rows across GPU memory simplex. Emits verified schedule contracts.
                   </div>
                 </div>
                 <div class="desktop-subcard">
-                  <div class="subcard-title" style="color: #16a34a;">Plane 2: Codegen Plane</div>
-                  <div style="font-size: 12px; line-height: 1.6; color: #475569; margin-top: 6px;">
-                    Static analysis and Gate 2 AST security validation. Sandboxes CUDA compilation and blocks prohibited syscalls.
+                  <div class="subcard-title" style="color:var(--accent-green);">② Codegen Plane</div>
+                  <div style="font-size:12px; line-height:1.7; color:var(--text-secondary); margin-top:6px;">
+                    Static analysis &amp; Gate 2 AST security validation. Sandboxes CUDA compilation and blocks prohibited syscalls before execution.
                   </div>
                 </div>
                 <div class="desktop-subcard">
-                  <div class="subcard-title" style="color: #0891b2;">Plane 3: Execution Plane</div>
-                  <div style="font-size: 12px; line-height: 1.6; color: #475569; margin-top: 6px;">
-                    High-throughput C++20 <code>libgpuhive_exec</code> runtime. Intercepts standard CUDA calls, manages Unified Virtual Memory (UVM) paging, and routes P2P NVLink streams.
+                  <div class="subcard-title" style="color:var(--accent-cyan);">③ Execution Plane</div>
+                  <div style="font-size:12px; line-height:1.7; color:var(--text-secondary); margin-top:6px;">
+                    High-throughput C++20 <code>libgpuhive_exec</code>. Intercepts CUDA calls, manages UVM paging and routes P2P NVLink streams.
                   </div>
                 </div>
               </div>
@@ -641,13 +579,13 @@
               <div class="grid-2">
                 <div class="desktop-subcard">
                   <div class="subcard-title">Gate 1: Contract &amp; Latency Fallback</div>
-                  <p style="font-size: 12px; color: #475569; margin-top: 6px; line-height: 1.5;">
-                    If RL policy uncertainty exceeds threshold or communication latency outweighs parallel gain, Gate 1 triggers deterministic heuristic fallback in <strong>&lt; 0.12 ms</strong>.
+                  <p style="font-size:12px; color:var(--text-secondary); margin-top:6px; line-height:1.6;">
+                    If RL policy uncertainty exceeds threshold or communication latency outweighs parallel gain, Gate 1 triggers deterministic heuristic fallback in <strong style="color:var(--text-primary);">&lt; 0.12 ms</strong>.
                   </p>
                 </div>
                 <div class="desktop-subcard">
                   <div class="subcard-title">Gate 2: AST Static Syscall Validator</div>
-                  <p style="font-size: 12px; color: #475569; margin-top: 6px; line-height: 1.5;">
+                  <p style="font-size:12px; color:var(--text-secondary); margin-top:6px; line-height:1.6;">
                     Scans all kernel sources via Clang AST tokenization. Prohibits network sockets (<code>sys/socket.h</code>), file deletions, and arbitrary syscalls before compilation.
                   </p>
                 </div>
@@ -657,19 +595,23 @@
             <!-- CLI Reference -->
             <div class="guide-section">
               <div class="guide-section-title">
-                <span>Command-Line &amp; Automation Reference</span>
+                <span>Command-Line Quick Reference</span>
                 <span class="guide-badge">Terminal</span>
               </div>
-              <div style="margin-bottom: 12px;">
-                <div style="font-size: 12px; font-weight: 600; color: #475569; margin-bottom: 4px;">Run any compiled CUDA binary transparently:</div>
-                <div class="code-snippet">
-                  <code>gpuhive-run ./examples/gemm_workload --matrix-size 16384</code>
+              <div style="display:flex; flex-direction:column; gap:10px;">
+                <div>
+                  <div style="font-size:11.5px; font-weight:600; color:var(--text-secondary); margin-bottom:5px;">Run any compiled CUDA binary transparently:</div>
+                  <div class="code-snippet">
+                    <code>gpuhive-run ./examples/gemm_workload --matrix-size 16384</code>
+                    <button class="btn btn-sm" onclick="copySnippet(this)">Copy</button>
+                  </div>
                 </div>
-              </div>
-              <div>
-                <div style="font-size: 12px; font-weight: 600; color: #475569; margin-bottom: 4px;">Launch policy training from terminal:</div>
-                <div class="code-snippet">
-                  <code>python3 -m gpuhive.decision.train --env multi-gpu-v0 --episodes 200</code>
+                <div>
+                  <div style="font-size:11.5px; font-weight:600; color:var(--text-secondary); margin-bottom:5px;">Launch RL policy training headless:</div>
+                  <div class="code-snippet">
+                    <code>python3 -m gpuhive.decision.train --env multi-gpu-v0 --episodes 200</code>
+                    <button class="btn btn-sm" onclick="copySnippet(this)">Copy</button>
+                  </div>
                 </div>
               </div>
             </div>

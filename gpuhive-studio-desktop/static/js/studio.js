@@ -4,12 +4,9 @@
  */
 
 let appState = {
-  mode: "installer", // "installer" or "studio"
-  installStep: 1,
-  totalInstallSteps: 4,
-  maxCompletedStep: 0,
+  mode: "studio",
   buildSuccess: false,
-  activeStudioTab: "overview",
+  activeStudioTab: "inference",  // <-- Default: open Inference Studio on launch
   workspaceRoot: "",
   environment: null,
   gpus: [],
@@ -23,7 +20,19 @@ let appState = {
 document.addEventListener("DOMContentLoaded", () => {
   initEventListeners();
   loadInitialStatus();
+  // Immediately select inference tab and load iframe
+  selectStudioTab("inference");
+  startWorkbenchTelemetry();
 });
+
+// Dismiss the loading overlay once the iframe has a real page
+window.hideOverlay = function(overlayId) {
+  const el = document.getElementById(overlayId);
+  if (el) {
+    el.style.opacity = "0";
+    setTimeout(() => { el.style.display = "none"; }, 400);
+  }
+};
 
 // ==========================================================================
 // Mode & Navigation Management
@@ -71,8 +80,8 @@ async function loadInitialStatus() {
 
     renderStatusUI();
 
-    // Directly initialize into Studio workspace
-    selectStudioTab(appState.activeStudioTab || "dashboard");
+    // Boot directly into Inference Studio
+    selectStudioTab(appState.activeStudioTab || "inference");
     startWorkbenchTelemetry();
     if (appState.services) {
       updateServicePills(appState.services);
