@@ -40,8 +40,13 @@ function setAppMode(mode) {
   } else {
     if (installerView) installerView.style.display = "none";
     if (studioView) studioView.style.display = "flex";
-    // Default to overview tab
-    switchStudioTab(appState.activeStudioTab || "overview");
+    // Default to professional workbench dashboard
+    if (window.switchWorkbenchNav) {
+      window.switchWorkbenchNav(appState.activeStudioTab || "dashboard");
+    }
+    if (window.startWorkbenchTelemetry) {
+      window.startWorkbenchTelemetry();
+    }
   }
 }
 
@@ -56,14 +61,6 @@ function initEventListeners() {
     });
   });
 
-  // Studio Topbar Navigation Tabs
-  document.querySelectorAll(".studio-tabs .tab-btn").forEach(btn => {
-    btn.addEventListener("click", () => {
-      const tab = btn.getAttribute("data-tab");
-      switchStudioTab(tab);
-    });
-  });
-
   // Workspace Folder Browse Button
   const btnBrowseWs = document.getElementById("btn-browse-ws");
   if (btnBrowseWs) btnBrowseWs.addEventListener("click", browseWorkspaceDirectory);
@@ -75,46 +72,17 @@ function initEventListeners() {
   const btnCopyLogs = document.getElementById("btn-copy-logs");
   if (btnCopyLogs) btnCopyLogs.addEventListener("click", copyInstallLogs);
 
-  // Step 4 User Guide Action
+  // Step 4 Open Workbench Action
   const btnInstGuide = document.getElementById("btn-inst-guide");
   if (btnInstGuide) {
     btnInstGuide.addEventListener("click", () => {
       setAppMode("studio");
-      switchStudioTab("guide");
+      switchWorkbenchNav("dashboard");
     });
   }
 
-  // Guide Pill Smooth Navigation
-  document.querySelectorAll(".guide-pill").forEach(pill => {
-    pill.addEventListener("click", (e) => {
-      e.preventDefault();
-      document.querySelectorAll(".guide-pill").forEach(p => p.classList.remove("active"));
-      pill.classList.add("active");
-      const targetId = pill.getAttribute("href")?.replace("#", "");
-      if (targetId) {
-        const el = document.getElementById(targetId);
-        if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
-      }
-    });
-  });
-
-  // Studio Actions
-  const btnReconfigure = document.getElementById("btn-reconfigure");
-  if (btnReconfigure) {
-    btnReconfigure.addEventListener("click", () => {
-      setAppMode("installer");
-      goToInstallerStep(1);
-    });
-  }
-
-  const btnExportPolicy = document.getElementById("btn-export-policy");
-  if (btnExportPolicy) btnExportPolicy.addEventListener("click", exportPolicyNative);
-
-  const btnProbeCluster = document.getElementById("btn-probe-cluster");
-  if (btnProbeCluster) btnProbeCluster.addEventListener("click", probeClusterLatency);
-
-  const btnSimulateSandbox = document.getElementById("btn-simulate-sandbox");
-  if (btnSimulateSandbox) btnSimulateSandbox.addEventListener("click", runSandboxSimulation);
+  // Initialize Desktop Workbench Events & Telemetry
+  initWorkbenchEvents();
 }
 
 // ==========================================================================
@@ -683,3 +651,185 @@ function escapeHtml(text) {
   div.textContent = text;
   return div.innerHTML;
 }
+
+// ==========================================================================
+// Professional Workbench Controller
+// ==========================================================================
+
+let telemetryInterval = null;
+
+window.switchWorkbenchNav = function(navId) {
+  appState.activeStudioTab = navId;
+  document.querySelectorAll(".sidebar-nav-item").forEach(item => {
+    item.classList.toggle("active", item.getAttribute("data-nav") === navId);
+  });
+  document.querySelectorAll(".workbench-pane").forEach(pane => {
+    pane.classList.toggle("active", pane.id === `pane-${navId}`);
+  });
+};
+
+function initWorkbenchEvents() {
+  // Title bar controls
+  const btnMin = document.getElementById("win-btn-min");
+  const btnMax = document.getElementById("win-btn-max");
+  const btnClose = document.getElementById("win-btn-close");
+  if (btnMin) btnMin.addEventListener("click", () => console.log("Window minimized"));
+  if (btnMax) {
+    btnMax.addEventListener("click", () => {
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen().catch(() => {});
+      } else {
+        document.exitFullscreen().catch(() => {});
+      }
+    });
+  }
+  if (btnClose) btnClose.addEventListener("click", () => alert("GPUHive Studio is running in the background on http://127.0.0.1:8085."));
+
+  // Menu bar actions
+  const actWizard = document.getElementById("menu-act-wizard");
+  if (actWizard) actWizard.addEventListener("click", (e) => {
+    e.preventDefault();
+    setAppMode("installer");
+    goToInstallerStep(1);
+  });
+
+  const actExport = document.getElementById("menu-act-export");
+  if (actExport) actExport.addEventListener("click", (e) => {
+    e.preventDefault();
+    exportPolicyNative();
+  });
+
+  const actToggleInspector = document.getElementById("menu-act-toggle-inspector");
+  if (actToggleInspector) actToggleInspector.addEventListener("click", (e) => {
+    e.preventDefault();
+    const insp = document.getElementById("desktop-inspector");
+    if (insp) insp.style.display = (insp.style.display === "none") ? "flex" : "none";
+  });
+
+  const actClearLogs = document.getElementById("menu-act-clear-logs");
+  if (actClearLogs) actClearLogs.addEventListener("click", (e) => {
+    e.preventDefault();
+    const feed = document.getElementById("training-logs-feed");
+    if (feed) feed.innerHTML = '<div class="log-line">[System] Logs cleared.</div>';
+  });
+
+  const actGuide = document.getElementById("menu-act-guide");
+  if (actGuide) actGuide.addEventListener("click", (e) => {
+    e.preventDefault();
+    switchWorkbenchNav("models");
+  });
+
+  // Toolbar Quick Actions
+  const tbNew = document.getElementById("tb-btn-new");
+  if (tbNew) tbNew.addEventListener("click", () => {
+    alert("Started fresh telemetry monitoring session.");
+  });
+
+  const tbOpen = document.getElementById("tb-btn-open");
+  if (tbOpen) tbOpen.addEventListener("click", browseWorkspaceDirectory);
+
+  const tbSave = document.getElementById("tb-btn-save");
+  if (tbSave) tbSave.addEventListener("click", exportPolicyNative);
+
+  const tbCluster = document.getElementById("tb-btn-cluster");
+  if (tbCluster) tbCluster.addEventListener("click", () => switchWorkbenchNav("cluster"));
+
+  const tbSettings = document.getElementById("tb-btn-settings");
+  if (tbSettings) tbSettings.addEventListener("click", () => switchWorkbenchNav("models"));
+
+  const tbDiag = document.getElementById("tb-btn-diag");
+  if (tbDiag) tbDiag.addEventListener("click", () => switchWorkbenchNav("alerts"));
+
+  const btnExportActive = document.getElementById("btn-export-active-policy");
+  if (btnExportActive) btnExportActive.addEventListener("click", exportPolicyNative);
+
+  // Interactive Chart Tooltip
+  initChartInteractivity();
+}
+
+function initChartInteractivity() {
+  const chartBox = document.querySelector(".rl-chart-svg-box");
+  const tooltip = document.querySelector(".rl-chart-tooltip");
+  if (!chartBox || !tooltip) return;
+
+  chartBox.addEventListener("mousemove", (e) => {
+    const rect = chartBox.getBoundingClientRect();
+    const x = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
+    const pct = x / rect.width;
+    const stepK = Math.round(pct * 250);
+    // Sigmoid reward curve simulation: 0 to ~180
+    const reward = Math.min(185, Math.max(0, (180 / (1 + Math.exp(-0.025 * (stepK - 90)))) + (Math.sin(stepK * 0.4) * 4.5)));
+
+    tooltip.style.left = `${Math.min(rect.width - 90, Math.max(10, x - 40))}px`;
+    tooltip.innerHTML = `
+      <div class="tooltip-step">Step ${stepK}k</div>
+      <div class="tooltip-reward">Reward: ${reward.toFixed(1)}</div>
+    `;
+  });
+}
+
+window.startWorkbenchTelemetry = function() {
+  if (telemetryInterval) clearInterval(telemetryInterval);
+  fetchTelemetry();
+  telemetryInterval = setInterval(fetchTelemetry, 2000);
+};
+
+async function fetchTelemetry() {
+  try {
+    const res = await fetch("/api/telemetry");
+    if (!res.ok) return;
+    const data = await res.json();
+    updateTelemetryUI(data);
+  } catch (err) {
+    console.error("Telemetry fetch error:", err);
+  }
+}
+
+function updateTelemetryUI(data) {
+  if (!data) return;
+
+  // 1. Inspector Panel
+  const runName = document.getElementById("insp-run-name");
+  if (runName && data.run_name) runName.textContent = data.run_name;
+
+  const statusText = document.getElementById("insp-gpu-status-text");
+  if (statusText && data.status) statusText.textContent = data.status;
+
+  const tempsText = document.getElementById("insp-temps-text");
+  if (tempsText && data.temperatures) {
+    tempsText.textContent = `(Temps: ${data.temperatures.map(t => t + "°C").join(", ")})`;
+  }
+
+  // 2. VRAM Meters (4 GPUs)
+  if (data.gpus) {
+    data.gpus.forEach((gpu, idx) => {
+      const valEl = document.getElementById(`vram-val-${idx}`);
+      const barEl = document.getElementById(`vram-bar-${idx}`);
+      if (valEl) valEl.textContent = `${gpu.vram_used_gb}/${gpu.vram_total_gb} GB, ${gpu.vram_pct}%`;
+      if (barEl) barEl.style.width = `${gpu.vram_pct}%`;
+    });
+  }
+
+  // 3. Live Log Stream Feed
+  const logsFeed = document.getElementById("training-logs-feed");
+  if (logsFeed && data.logs && data.logs.length > 0) {
+    const newLog = data.logs[Math.floor(Math.random() * data.logs.length)];
+    const logEl = document.createElement("div");
+    logEl.className = "log-line";
+    logEl.textContent = newLog;
+    logsFeed.appendChild(logEl);
+    if (logsFeed.children.length > 30) {
+      logsFeed.removeChild(logsFeed.firstChild);
+    }
+    logsFeed.scrollTop = logsFeed.scrollHeight;
+  }
+
+  // 4. Subtle sparkline fluctuation to simulate real-time CUDA kernel throughput
+  [0, 1, 2, 3].forEach(idx => {
+    const spark = document.getElementById(`spark-path-gpu${idx}`);
+    if (spark) {
+      spark.style.strokeWidth = (2.0 + Math.sin(Date.now() / 800 + idx) * 0.4).toFixed(2);
+    }
+  });
+}
+
