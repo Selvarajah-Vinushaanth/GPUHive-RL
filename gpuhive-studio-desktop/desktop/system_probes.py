@@ -175,7 +175,7 @@ def probe_local_gpus() -> List[Dict[str, Any]]:
     # 2. Try PyTorch CUDA if nvidia-smi didn't return devices
     if not gpus:
         try:
-            import torch
+            import torch  # type: ignore[import-not-found,import-untyped]
             if torch.cuda.is_available():
                 for i in range(torch.cuda.device_count()):
                     props = torch.cuda.get_device_properties(i)
@@ -268,7 +268,7 @@ def probe_cluster_fleet(workspace_root: Optional[str] = None) -> Dict[str, Any]:
         # Direct parsing fallback
         if config_path.is_file():
             try:
-                import yaml
+                import yaml  # type: ignore[import-not-found,import-untyped]
                 with open(config_path, "r", encoding="utf-8") as f:
                     cfg = yaml.safe_load(f)
                 raw_nodes = cfg.get("cluster", {}).get("nodes", [])

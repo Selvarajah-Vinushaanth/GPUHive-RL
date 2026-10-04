@@ -201,6 +201,11 @@ class StudioAPIHandler(SimpleHTTPRequestHandler):
                 self.wfile.write(content)
                 return
 
+        if path == "/favicon.ico":
+            self.send_response(HTTPStatus.NO_CONTENT)
+            self.end_headers()
+            return
+
         if path == "/api/status":
             env_info = probe_system_environment(self.workspace_root)
             gpus = probe_local_gpus()

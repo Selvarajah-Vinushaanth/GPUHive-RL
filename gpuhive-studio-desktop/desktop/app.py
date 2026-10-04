@@ -40,21 +40,22 @@ def find_free_port(start_port: int = 8085) -> int:
 def launch_native_app_window(url: str, title: str = "GPUHive RL Studio", width: int = 1520, height: int = 960) -> Optional[subprocess.Popen]:
     """Launch a frameless/app-mode native OS window using Edge, Chrome, or pywebview."""
     
-    # 1. Check for pywebview if available
+    # 1. Check for pywebview if available (dynamically imported to avoid static linter warnings)
     try:
-        import webview
-        # If pywebview is available, launch native GUI window
-        window = webview.create_window(
-            title=title,
-            url=url,
-            width=width,
-            height=height,
-            resizable=True,
-            min_size=(1100, 700),
-            background_color="#0f172a"
-        )
-        webview.start()
-        return None
+        import importlib.util
+        if importlib.util.find_spec("webview") is not None:
+            import webview  # type: ignore[import-untyped,import-not-found]
+            webview.create_window(
+                title=title,
+                url=url,
+                width=width,
+                height=height,
+                resizable=True,
+                min_size=(1100, 700),
+                background_color="#f8fafc"
+            )
+            webview.start()
+            return None
     except Exception:
         pass
 
@@ -108,7 +109,7 @@ def launch_native_app_window(url: str, title: str = "GPUHive RL Studio", width: 
             "--no-first-run",
             "--no-default-browser-check",
             "--disable-extensions",
-            f"--app-id=gpuhive_studio"
+            "--app-id=gpuhive_studio"
         ]
         try:
             proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

@@ -14,7 +14,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
-from typing import Optional, List
+from typing import Optional, List, Tuple
 
 
 def select_directory(title: str = "Select Directory", initial_dir: Optional[str] = None) -> Optional[str]:
@@ -81,8 +81,8 @@ def select_directory(title: str = "Select Directory", initial_dir: Optional[str]
 
     # 4. Fallback: Tkinter (if installed and DISPLAY / GUI available)
     try:
-        import tkinter
-        from tkinter import filedialog
+        import tkinter  # type: ignore[import-not-found]
+        from tkinter import filedialog  # type: ignore[import-not-found]
         root = tkinter.Tk()
         root.withdraw()
         root.attributes("-topmost", True)
@@ -99,7 +99,7 @@ def select_directory(title: str = "Select Directory", initial_dir: Optional[str]
 def select_file(
     title: str = "Select File",
     initial_dir: Optional[str] = None,
-    file_types: Optional[List[tuple[str, str]]] = None,
+    file_types: Optional[List[Tuple[str, str]]] = None,
 ) -> Optional[str]:
     """Open a native OS file picker dialog and return the absolute path.
     
@@ -254,8 +254,8 @@ def save_file_dialog(
 
     # Fallback: Tkinter
     try:
-        import tkinter
-        from tkinter import filedialog
+        import tkinter  # type: ignore[import-not-found]
+        from tkinter import filedialog  # type: ignore[import-not-found]
         root = tkinter.Tk()
         root.withdraw()
         root.attributes("-topmost", True)
