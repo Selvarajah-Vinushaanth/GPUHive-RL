@@ -1,0 +1,199 @@
+"""GPUHive Studio Desktop Application and Window Manager.
+
+Supports:
+- pywebview native window (if installed)
+- Native OS App window via Chrome / Edge / Chromium (--app mode)
+- Background service lifecycle management
+- Clean shutdown on exit
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import threading
+import time
+import webbrowser
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+from typing import Optional
+
+from .api_handler import StudioAPIHandler
+from .server_manager import BackgroundServerManager
+
+
+def find_free_port(start_port: int = 8085) -> int:
+    """Find a free TCP port starting from start_port."""
+    port = start_port
+    while port < 65535:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            if s.connect_ex(("127.0.0.1", port)) != 0:
+                return port
+        port += 1
+    return start_port
+
+
+def launch_native_app_window(url: str, title: str = "GPUHive RL Studio", width: int = 1520, height: int = 960) -> Optional[subprocess.Popen]:
+    """Launch a frameless/app-mode native OS window using Edge, Chrome, or pywebview."""
+    
+    # 1. Check for pywebview if available
+    try:
+        import webview
+        # If pywebview is available, launch native GUI window
+        window = webview.create_window(
+            title=title,
+            url=url,
+            width=width,
+            height=height,
+            resizable=True,
+            min_size=(1100, 700),
+            background_color="#0f172a"
+        )
+        webview.start()
+        return None
+    except Exception:
+        pass
+
+    # 2. Native OS App Window Mode via Chrome, Edge, Chromium, or Brave (Windows, macOS, Linux)
+    candidate_browsers = []
+    if sys.platform == "win32":
+        # Windows locations
+        msedge_paths = [
+            os.path.expandvars(r"%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe"),
+            os.path.expandvars(r"%ProgramFiles%\Microsoft\Edge\Application\msedge.exe"),
+            os.path.expandvars(r"%LocalAppData%\Microsoft\Edge\Application\msedge.exe"),
+        ]
+        chrome_paths = [
+            os.path.expandvars(r"%ProgramFiles%\Google\Chrome\Application\chrome.exe"),
+            os.path.expandvars(r"%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe"),
+            os.path.expandvars(r"%LocalAppData%\Google\Chrome\Application\chrome.exe"),
+        ]
+        candidate_browsers.extend([p for p in msedge_paths + chrome_paths if os.path.isfile(p)])
+    elif sys.platform == "darwin":
+        # macOS locations
+        mac_paths = [
+            "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+            "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+            "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
+            "/Applications/Chromium.app/Contents/MacOS/Chromium",
+            os.path.expanduser("~/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
+            os.path.expanduser("~/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"),
+        ]
+        candidate_browsers.extend([p for p in mac_paths if os.path.isfile(p)])
+    else:
+        # Linux locations
+        for b in ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge", "brave-browser"]:
+            which_b = shutil.which(b)
+            if which_b:
+                candidate_browsers.append(which_b)
+
+    # Launch browser in standalone desktop application window mode (--app)
+    if candidate_browsers:
+        browser_bin = candidate_browsers[0]
+        # Isolated profile directory in user cache so it doesn't collide with existing browser tabs
+        cache_dir = Path.home() / ".cache" / "gpuhive_studio_desktop"
+        if sys.platform == "win32":
+            cache_dir = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "GPUHiveStudio"
+        cache_dir.mkdir(parents=True, exist_ok=True)
+
+        cmd = [
+            browser_bin,
+            f"--app={url}",
+            f"--window-size={width},{height}",
+            f"--user-data-dir={cache_dir}",
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--disable-extensions",
+            f"--app-id=gpuhive_studio"
+        ]
+        try:
+            proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return proc
+        except Exception:
+            pass
+
+    # 3. Fallback: Open system default browser
+    webbrowser.open(url)
+    return None
+
+
+class StudioDesktopApp:
+    """Master Coordinator for GPUHive Studio Desktop."""
+
+    def __init__(self, workspace_root: Optional[str] = None, port: int = 8085):
+        self.workspace_root = str(Path(workspace_root).resolve()) if workspace_root else str(Path(__file__).parent.parent.parent.resolve())
+        self.port = find_free_port(port)
+        self.server_mgr = BackgroundServerManager(self.workspace_root)
+        self.http_server: Optional[ThreadingHTTPServer] = None
+        self.server_thread: Optional[threading.Thread] = None
+
+        # Configure API handler
+        StudioAPIHandler.workspace_root = self.workspace_root
+        StudioAPIHandler.server_mgr = self.server_mgr
+
+    def start_http_server(self):
+        """Start the Studio Hub API & Web Server."""
+        self.http_server = ThreadingHTTPServer(("127.0.0.1", self.port), StudioAPIHandler)
+        self.server_thread = threading.Thread(target=self.http_server.serve_forever, daemon=True)
+        self.server_thread.start()
+
+    def run(self, no_window: bool = False):
+        """Start servers and launch desktop application window."""
+        print("==================================================================")
+        print("           GPUHive Studio Desktop Application Launcher            ")
+        print("==================================================================")
+        print(f"  [+] Workspace Root : {self.workspace_root}")
+        print(f"  [+] Studio Hub URL : http://127.0.0.1:{self.port}")
+        print("==================================================================")
+
+        self.start_http_server()
+
+        # Start underlying visual studios in background
+        print("[*] Priming visual studios in background...")
+        self.server_mgr.start_training_studio(8081)
+        self.server_mgr.start_inference_studio(8080)
+
+        app_url = f"http://127.0.0.1:{self.port}"
+        print(f"[✓] Studio ready. Opening native window: {app_url}")
+
+        proc = None
+        if not no_window:
+            proc = launch_native_app_window(app_url, title="GPUHive RL Studio", width=1520, height=960)
+
+        print("[*] Studio is running. Press Ctrl+C in this terminal to exit.")
+
+        try:
+            if proc:
+                # Wait for window process to close
+                proc.wait()
+            else:
+                while True:
+                    time.sleep(1)
+        except KeyboardInterrupt:
+            pass
+        finally:
+            print("\n[*] Shutting down GPUHive Studio Desktop...")
+            if self.http_server:
+                self.http_server.shutdown()
+            self.server_mgr.shutdown_all()
+            print("[✓] All services stopped cleanly. Goodbye!")
+
+
+def main():
+    parser = argparse.ArgumentParser(description="GPUHive Studio Desktop Application")
+    parser.add_argument("--workspace", "-w", default=None, help="GPUHive repository root directory")
+    parser.add_argument("--port", "-p", type=int, default=8085, help="Port to serve Studio Hub (default: 8085)")
+    parser.add_argument("--no-window", action="store_true", help="Run server only without launching browser/window")
+    args = parser.parse_args()
+
+    app = StudioDesktopApp(workspace_root=args.workspace, port=args.port)
+    app.run(no_window=args.no_window)
+
+
+if __name__ == "__main__":
+    main()
+
