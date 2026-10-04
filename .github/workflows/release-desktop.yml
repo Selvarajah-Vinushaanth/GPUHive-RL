@@ -105,11 +105,51 @@ jobs:
           path: gpuhive-studio-desktop/dist-installer/*
 
   # ============================================================================
-  # 3. GITHUB RELEASE: Publish Installers to GitHub Releases
+  # 3. MACOS: Build GPUHiveStudio-macOS-Universal.zip
+  # ============================================================================
+  build-macos:
+    name: Build macOS Universal Bundle (.zip)
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install Python build dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install pyinstaller pillow gymnasium numpy requests jinja2
+
+      - name: Freeze Standalone Application via PyInstaller
+        working-directory: gpuhive-studio-desktop
+        run: |
+          python3 -m PyInstaller --noconfirm --clean gpuhive_studio.spec
+
+      - name: Package macOS Universal Archive
+        working-directory: gpuhive-studio-desktop
+        run: |
+          mkdir -p dist-installer
+          cd dist && zip -r ../dist-installer/GPUHiveStudio-macOS-Universal.zip GPUHiveStudio
+
+      - name: Upload macOS Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: GPUHiveStudio-macOS-Installer
+          path: gpuhive-studio-desktop/dist-installer/*
+
+  # ============================================================================
+  # 4. GITHUB RELEASE: Publish Installers to GitHub Releases
   # ============================================================================
   publish-release:
     name: Publish Standalone Installers to GitHub Releases
-    needs: [build-windows, build-linux]
+    needs: [build-windows, build-linux, build-macos]
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
     steps:
@@ -138,6 +178,7 @@ jobs:
             * **Windows (10 / 11 64-bit)**: `GPUHiveStudio-Setup-v1.3-x64.exe`
             * **Linux (Ubuntu / Debian / RHEL / Arch)**: `GPUHiveStudio-Setup-Linux-x86_64.run`
             * **Portable Linux Bundle**: `GPUHiveStudio-v1.3-linux-x86_64.tar.gz`
+            * **macOS (Apple Silicon & Intel)**: `GPUHiveStudio-macOS-Universal.zip`
             
             #### Features Included:
             * Standalone embedded runtime with pre-compiled native execution engine (`libgpuhive_exec`).
