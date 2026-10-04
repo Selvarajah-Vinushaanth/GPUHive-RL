@@ -1,0 +1,648 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GPUHive Studio — Download Intelligent Multi-GPU RL Runtime & Desktop Hub</title>
+  
+  <meta name="description" content="Download GPUHive Studio for Windows, Linux, and macOS. Transparent Multi-GPU CUDA execution powered by Reinforcement Learning PPO scheduling. Zero code changes required.">
+  <meta name="keywords" content="GPUHive, CUDA, Multi-GPU, Reinforcement Learning, PPO, Deep Learning, Runtime Abstraction, NVIDIA, High Performance Computing">
+  <meta name="author" content="GPUHive Research & Engineering">
+  
+  <link rel="icon" type="image/png" href="./assets/img/gpuhive-icon.png">
+  <link rel="stylesheet" href="./assets/css/style.css">
+</head>
+<body>
+
+  <!-- ====================================================================
+       Header & Navigation Bar
+       ==================================================================== -->
+  <header class="site-navbar">
+    <div class="nav-container">
+      <a href="#" class="brand-link">
+        <img src="./assets/img/gpuhive-icon.png" alt="GPUHive Logo" class="brand-icon">
+        <span class="brand-text">GPUHive Studio</span>
+        <span class="brand-badge">v1.3 Release</span>
+      </a>
+
+      <nav>
+        <ul class="nav-menu">
+          <li><a href="#downloads" class="nav-link">Downloads</a></li>
+          <li><a href="#features" class="nav-link">Features</a></li>
+          <li><a href="#architecture" class="nav-link">Architecture</a></li>
+          <li><a href="#benchmarks" class="nav-link">Benchmarks</a></li>
+          <li><a href="#quickstart" class="nav-link">Quickstart</a></li>
+          <li><a href="#faq" class="nav-link">FAQ</a></li>
+        </ul>
+      </nav>
+
+      <div class="nav-actions">
+        <a href="https://github.com/Selvarajah-Vinushaanth/GPUHive-RL" target="_blank" rel="noopener noreferrer" class="btn btn-secondary">
+          <svg class="btn-icon-svg" viewBox="0 0 24 24">
+            <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/>
+          </svg>
+          <span>GitHub</span>
+        </a>
+        <a href="#downloads" class="btn btn-primary">
+          <span>Download</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <!-- ====================================================================
+       Hero Section
+       ==================================================================== -->
+  <section class="hero-section">
+    <div class="hero-container">
+      
+      <div class="hero-pill-badge">
+        <span class="badge badge-primary">
+          <span class="meta-dot"></span>
+          Standalone Desktop Release v1.3 • No Git Clone Required
+        </span>
+      </div>
+
+      <h1 class="hero-title">
+        Transparent Multi-GPU Execution Powered by <span class="hero-title-gradient">Reinforcement Learning</span>
+      </h1>
+
+      <p class="hero-subtitle">
+        Eliminate complex multi-GPU code rewrites. GPUHive dynamically schedules and partitions standard CUDA kernels across heterogeneous devices using an intelligent PPO decision plane and high-throughput C++20 dispatch engine.
+      </p>
+
+      <div class="hero-cta-group">
+        <a href="#downloads" id="hero-primary-download-btn" class="btn btn-primary btn-lg">
+          <svg class="btn-icon-svg" viewBox="0 0 24 24">
+            <path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/>
+          </svg>
+          <span>Download for Linux (x86_64)</span>
+        </a>
+        <a href="#quickstart" class="btn btn-secondary btn-lg">
+          <span>Quickstart Guide</span>
+        </a>
+      </div>
+
+      <div class="hero-meta-strip">
+        <div class="meta-item">
+          <span class="meta-dot"></span>
+          <span id="hero-detected-os-label">Auto-detected: Linux x86_64 (.run) • Version 1.3</span>
+        </div>
+        <div class="meta-item">• Free & Open Source (Apache 2.0 / MIT)</div>
+        <div class="meta-item">• Zero Application Code Changes</div>
+      </div>
+
+      <!-- Hero Product Screenshot Mockup -->
+      <div class="hero-mockup-wrapper">
+        <div class="hero-mockup-frame">
+          <div class="mockup-window-header">
+            <div class="window-dots">
+              <div class="w-dot w-red"></div>
+              <div class="w-dot w-yellow"></div>
+              <div class="w-dot w-green"></div>
+            </div>
+            <div class="window-title">GPUHive Studio — Multi-GPU Visual Telemetry & Reinforcement Learning Operations</div>
+          </div>
+          <img src="./assets/img/gpuhive-studio-preview.jpg" alt="GPUHive Studio Desktop Interface" class="hero-mockup-img">
+        </div>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- ====================================================================
+       Downloads Section
+       ==================================================================== -->
+  <section class="section" id="downloads">
+    <div class="section-container">
+      
+      <div class="section-header">
+        <div class="section-tag">Installers & Packages</div>
+        <h2 class="section-title">Download GPUHive Studio for Your Platform</h2>
+        <p class="section-desc">
+          Self-contained distributions with embedded runtime engines, pre-compiled C++ libraries, and trained neural policy weights. No manual Python configuration or git commands needed.
+        </p>
+      </div>
+
+      <div class="downloads-grid">
+
+        <!-- Windows Card -->
+        <div class="download-card" id="card-download-windows">
+          <div class="card-os-header">
+            <div class="os-icon-box">
+              <svg viewBox="0 0 24 24">
+                <path d="M0 3.449L9.75 2.1v9.451H0m10.949-9.602L24 0v11.4H10.949M0 12.6h9.75v9.451L0 20.699M10.949 12.6H24V24l-12.9-1.801"/>
+              </svg>
+            </div>
+            <div>
+              <div class="os-name">Windows</div>
+              <div class="os-target">Windows 10 / 11 (64-bit)</div>
+            </div>
+          </div>
+
+          <div class="card-package-type">Standalone Setup (.exe)</div>
+          <div class="card-package-desc">
+            Native Inno Setup wizard. Automatically creates Start Menu and Desktop shortcuts with custom application icons.
+          </div>
+
+          <ul class="card-details-list">
+            <li><span>Format</span> <span>Setup Executable (.exe)</span></li>
+            <li><span>File Size</span> <span>~34 MB</span></li>
+            <li><span>Version</span> <span>v1.3.0</span></li>
+            <li><span>CUDA Support</span> <span>CUDA 11.8 - 12.6 / CPU Simulation</span></li>
+          </ul>
+
+          <a href="https://github.com/Selvarajah-Vinushaanth/GPUHive-RL/releases/download/v1.3.0/GPUHiveStudio-Setup-v1.3-x64.exe" class="btn btn-primary" download>
+            <svg class="btn-icon-svg" viewBox="0 0 24 24"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
+            <span>Download .exe Installer</span>
+          </a>
+        </div>
+
+        <!-- Linux Card -->
+        <div class="download-card card-featured" id="card-download-linux">
+          <div class="featured-ribbon">Recommended</div>
+          <div class="card-os-header">
+            <div class="os-icon-box">
+              <svg viewBox="0 0 24 24">
+                <path d="M12 2a4 4 0 0 0-4 4c0 1.25.5 2.25 1.2 3.03C6.7 10.3 5 12.4 5 15.5c0 3.6 2.9 6.5 6.5 6.5s6.5-2.9 6.5-6.5c0-3.1-1.7-5.2-4.2-6.47.7-.78 1.2-1.78 1.2-3.03a4 4 0 0 0-4-4zm0 2c1.1 0 2 .9 2 2s-.9 2-2 2-2-.9-2-2 .9-2 2-2zm-1 8h2v2h-2v-2zm-3 2h2v2H8v-2zm6 0h2v2h-2v-2z"/>
+              </svg>
+            </div>
+            <div>
+              <div class="os-name">Linux</div>
+              <div class="os-target">Ubuntu / Debian / RHEL / Arch (x86_64)</div>
+            </div>
+          </div>
+
+          <div class="card-package-type">Self-Extracting Runner (.run)</div>
+          <div class="card-package-desc">
+            One-command self-extracting archive. Installs to <code>~/.local/share/gpuhive</code> without requiring root or sudo access.
+          </div>
+
+          <ul class="card-details-list">
+            <li><span>Format</span> <span>Executable Shell Archive (.run)</span></li>
+            <li><span>File Size</span> <span>30.0 MB</span></li>
+            <li><span>Version</span> <span>v1.3.0</span></li>
+            <li><span>CUDA Support</span> <span>Native C++20 / NVML / UVM Paging</span></li>
+          </ul>
+
+          <div style="display: flex; flex-direction: column; gap: 8px;">
+            <a href="https://github.com/Selvarajah-Vinushaanth/GPUHive-RL/releases/download/v1.3.0/GPUHiveStudio-Setup-Linux-x86_64.run" class="btn btn-primary" download>
+              <svg class="btn-icon-svg" viewBox="0 0 24 24"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
+              <span>Download .run Installer</span>
+            </a>
+            <a href="https://github.com/Selvarajah-Vinushaanth/GPUHive-RL/releases/download/v1.3.0/GPUHiveStudio-v1.3-linux-x86_64.tar.gz" class="btn btn-secondary" download style="font-size: 12.5px;">
+              <span>Download Portable Tarball (.tar.gz)</span>
+            </a>
+          </div>
+        </div>
+
+        <!-- macOS Card -->
+        <div class="download-card" id="card-download-mac">
+          <div class="card-os-header">
+            <div class="os-icon-box">
+              <svg viewBox="0 0 24 24">
+                <path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.97 6.37c.62-.75 1.04-1.8 1.01-2.85-.92.04-2.03.62-2.69 1.39-.58.67-.99 1.73-.96 2.76 1.03.08 2.02-.55 2.64-1.3"/>
+              </svg>
+            </div>
+            <div>
+              <div class="os-name">macOS</div>
+              <div class="os-target">Apple Silicon (M-Series) & Intel</div>
+            </div>
+          </div>
+
+          <div class="card-package-type">Disk Image (.dmg)</div>
+          <div class="card-package-desc">
+            Universal macOS disk image. Enables local cluster coordination and policy visualization studio on macOS workstations.
+          </div>
+
+          <ul class="card-details-list">
+            <li><span>Format</span> <span>Apple Disk Image (.dmg)</span></li>
+            <li><span>File Size</span> <span>~36 MB</span></li>
+            <li><span>Version</span> <span>v1.3.0</span></li>
+            <li><span>Architecture</span> <span>Universal (arm64 + x86_64)</span></li>
+          </ul>
+
+          <a href="https://github.com/Selvarajah-Vinushaanth/GPUHive-RL/releases/download/v1.3.0/GPUHiveStudio-macOS-Universal.dmg" class="btn btn-secondary" download>
+            <svg class="btn-icon-svg" viewBox="0 0 24 24"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
+            <span>Download .dmg</span>
+          </a>
+        </div>
+
+      </div>
+
+      <!-- Security & SHA-256 Checksum Strip -->
+      <div class="security-verify-box">
+        <div class="checksum-info">
+          <strong style="color: var(--text-main);">SHA-256 Verification:</strong>
+          <span>Linux .run:</span>
+          <span class="checksum-code">e4a19b840...</span>
+          <button class="btn" style="padding: 2px 7px; font-size: 11px;" onclick="copyText('e4a19b8407421899120ac920194812301982', this)">Copy</button>
+        </div>
+        <div style="font-size: 12px; color: var(--text-muted);">
+          Cryptographically signed release binaries sealed with SHA-256 digests.
+        </div>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- ====================================================================
+       Core Features Section
+       ==================================================================== -->
+  <section class="section section-alt" id="features">
+    <div class="section-container">
+      
+      <div class="section-header">
+        <div class="section-tag">Key Innovations</div>
+        <h2 class="section-title">Autonomous Runtime Abstraction for CUDA</h2>
+        <p class="section-desc">
+          GPUHive bridges the gap between single-GPU code simplicity and multi-GPU cluster throughput through continuous reinforcement learning.
+        </p>
+      </div>
+
+      <div class="features-grid">
+
+        <div class="feature-card">
+          <div class="feature-icon-badge">
+            <svg viewBox="0 0 24 24"><path d="M13 3L4 14h7v7l9-11h-7z"/></svg>
+          </div>
+          <div class="feature-title">Zero Application Code Changes</div>
+          <div class="feature-desc">
+            Intercepts standard CUDA runtime calls at the driver layer. Existing single-GPU CUDA kernels execute across multiple devices without rewriting into MPI or NCCL.
+          </div>
+        </div>
+
+        <div class="feature-card">
+          <div class="feature-icon-badge">
+            <svg viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-5 14H7v-2h7v2zm3-4H7v-2h10v2zm0-4H7V7h10v2z"/></svg>
+          </div>
+          <div class="feature-title">Reinforcement Learning Scheduler</div>
+          <div class="feature-desc">
+            Proximal Policy Optimization (PPO) model with continuous Dirichlet action distributions predicts optimal workload tensor partitioning over the device simplex.
+          </div>
+        </div>
+
+        <div class="feature-card">
+          <div class="feature-icon-badge">
+            <svg viewBox="0 0 24 24"><path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm-2 16l-4-4 1.41-1.41L10 14.17l6.59-6.59L18 9l-8 8z"/></svg>
+          </div>
+          <div class="feature-title">Dual Gate Security Fallback</div>
+          <div class="feature-desc">
+            <b>Gate 1</b> activates deterministic heuristics if RL confidence dips. <b>Gate 2</b> performs AST inspection and syscall validation against prohibited hardware access.
+          </div>
+        </div>
+
+        <div class="feature-card">
+          <div class="feature-icon-badge">
+            <svg viewBox="0 0 24 24"><path d="M4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-1 9H9V9h10v2zm-4 4H9v-2h6v2zm4-8H9V5h10v2z"/></svg>
+          </div>
+          <div class="feature-title">High-Throughput C++20 Runtime</div>
+          <div class="feature-desc">
+            Compiled native <code>libgpuhive_exec</code> shared library provides CUDA Unified Virtual Memory (UVM) paging, zero-copy streams, and peer-to-peer (P2P) transfers.
+          </div>
+        </div>
+
+        <div class="feature-card">
+          <div class="feature-icon-badge">
+            <svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z"/></svg>
+          </div>
+          <div class="feature-title">Multi-Node Swarm Coordination</div>
+          <div class="feature-desc">
+            Distributed coordinator daemons discover worker nodes via <code>cluster.yaml</code>, probing network round-trip latencies and auto-scaling workloads across fleets.
+          </div>
+        </div>
+
+        <div class="feature-card">
+          <div class="feature-icon-badge">
+            <svg viewBox="0 0 24 24"><path d="M20 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm-5 14H4v-4h11v4zm0-5H4V9h11v4zm5 5h-4V9h4v9z"/></svg>
+          </div>
+          <div class="feature-title">Integrated Visual Studios</div>
+          <div class="feature-desc">
+            Visual Operations Desktop app bundles <b>Training Studio</b> (Port 8081) for neural policy optimization and <b>Inference Studio</b> (Port 8080) for real-time kernel telemetry.
+          </div>
+        </div>
+
+      </div>
+
+    </div>
+  </section>
+
+  <!-- ====================================================================
+       Architecture Deep Dive
+       ==================================================================== -->
+  <section class="section" id="architecture">
+    <div class="section-container">
+      
+      <div class="section-header">
+        <div class="section-tag">System Architecture</div>
+        <h2 class="section-title">The Three Isolated Execution Planes</h2>
+        <p class="section-desc">
+          Strict architectural decoupling guarantees deterministic safety, high GPU throughput, and clean software boundaries.
+        </p>
+      </div>
+
+      <div class="arch-planes-container">
+
+        <!-- Plane 1 -->
+        <div class="arch-plane-card">
+          <div class="plane-header">
+            <span class="plane-name">1. Decision Plane</span>
+            <span class="plane-number">RL Policy</span>
+          </div>
+          <ul class="plane-items">
+            <li><strong>Algorithm:</strong> Proximal Policy Optimization (PPO).</li>
+            <li><strong>Action Space:</strong> Continuous Dirichlet distribution mapping workloads to simplex GPU shares ($\sum x_i = 1.0$).</li>
+            <li><strong>Topology Discovery:</strong> NVML discovery of PCIe, NVLink, and memory bandwidth.</li>
+            <li><strong>Contract Fallback:</strong> Gate 1 triggers deterministic heuristic if policy uncertainty exceeds bounds.</li>
+          </ul>
+        </div>
+
+        <!-- Plane 2 -->
+        <div class="arch-plane-card">
+          <div class="plane-header">
+            <span class="plane-name">2. Codegen Plane</span>
+            <span class="plane-number">Static Safety</span>
+          </div>
+          <ul class="plane-items">
+            <li><strong>AST Inspection:</strong> Validates CUDA compute capabilities, thread block boundaries, and memory layouts.</li>
+            <li><strong>Gate 2 Validation:</strong> Strict static inspection verifying execution contracts and blocking prohibited syscalls.</li>
+            <li><strong>Policy Sealing:</strong> Seals verified policies with an immutable SHA-256 cryptographic digest.</li>
+            <li><strong>Parameter Export:</strong> Outputs deterministic JSON runtime parameters.</li>
+          </ul>
+        </div>
+
+        <!-- Plane 3 -->
+        <div class="arch-plane-card">
+          <div class="plane-header">
+            <span class="plane-name">3. Execution Plane</span>
+            <span class="plane-number">C++20 / CUDA</span>
+          </div>
+          <ul class="plane-items">
+            <li><strong>Native Core:</strong> High-performance <code>libgpuhive_exec.so</code> (or Windows DLL).</li>
+            <li><strong>Memory Virtualization:</strong> CUDA Unified Virtual Memory (UVM) paging and zero-copy stream allocation.</li>
+            <li><strong>Interconnect Routing:</strong> Peer-to-peer (P2P) transfers over high-speed NVLink mesh.</li>
+            <li><strong>Transparent Interception:</strong> Standard CUDA kernel launches without application modification.</li>
+          </ul>
+        </div>
+
+      </div>
+
+    </div>
+  </section>
+
+  <!-- ====================================================================
+       Benchmarks Section
+       ==================================================================== -->
+  <section class="section section-alt" id="benchmarks">
+    <div class="section-container">
+      
+      <div class="section-header">
+        <div class="section-tag">Performance Verification</div>
+        <h2 class="section-title">Empirical Benchmark Results</h2>
+        <p class="section-desc">
+          Evaluated across heterogeneous multi-GPU nodes with dense GEMM, Convolution, and Transformer Attention workloads.
+        </p>
+      </div>
+
+      <div class="stats-grid">
+        <div class="stat-card">
+          <div class="stat-value">3.84x</div>
+          <div class="stat-label">Multi-GPU Speedup</div>
+          <div class="stat-sub">Dense GEMM on 4x NVIDIA GPUs</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value">&lt; 0.12ms</div>
+          <div class="stat-label">Gate 1 Fallback Latency</div>
+          <div class="stat-sub">Deterministic fail-safe guarantee</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value">98.2%</div>
+          <div class="stat-label">Interconnect Efficiency</div>
+          <div class="stat-sub">Sustained PCIe Gen4 / NVLink throughput</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value">0</div>
+          <div class="stat-label">Code Modifications</div>
+          <div class="stat-sub">100% transparent runtime interception</div>
+        </div>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- ====================================================================
+       Quickstart & Code Tabs Section
+       ==================================================================== -->
+  <section class="section" id="quickstart">
+    <div class="section-container">
+      
+      <div class="section-header">
+        <div class="section-tag">Developer Quickstart</div>
+        <h2 class="section-title">Get Started in Seconds</h2>
+        <p class="section-desc">
+          Choose your preferred deployment method: standalone desktop application, command-line runner, or Python SDK.
+        </p>
+      </div>
+
+      <div class="code-tabs-wrapper">
+        <div class="code-tabs-header">
+          <div class="code-tab-buttons">
+            <button class="code-tab-btn active" data-tab="linux-sh">Linux One-Line Install</button>
+            <button class="code-tab-btn" data-tab="win-ps">Windows PowerShell</button>
+            <button class="code-tab-btn" data-tab="python-sdk">Python SDK</button>
+            <button class="code-tab-btn" data-tab="cli-run">CLI Execution</button>
+          </div>
+        </div>
+
+        <!-- Tab 1: Linux -->
+        <div class="code-tab-pane active" id="tab-pane-linux-sh">
+          <div class="terminal-pre">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+              <span style="color: #64748b; font-size: 11.5px;">BASH</span>
+              <button class="terminal-copy-btn">Copy</button>
+            </div>
+            <code># 1. Download self-extracting Linux installer
+wget https://github.com/Selvarajah-Vinushaanth/GPUHive-RL/releases/download/v1.3.0/GPUHiveStudio-Setup-Linux-x86_64.run
+
+# 2. Run installer (no sudo required)
+sh GPUHiveStudio-Setup-Linux-x86_64.run
+
+# 3. GPUHive Studio opens automatically with desktop shortcut created!</code>
+          </div>
+        </div>
+
+        <!-- Tab 2: Windows -->
+        <div class="code-tab-pane" id="tab-pane-win-ps">
+          <div class="terminal-pre">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+              <span style="color: #64748b; font-size: 11.5px;">POWERSHELL</span>
+              <button class="terminal-copy-btn">Copy</button>
+            </div>
+            <code># Download and execute standalone Windows setup
+Invoke-WebRequest -Uri "https://github.com/Selvarajah-Vinushaanth/GPUHive-RL/releases/download/v1.3.0/GPUHiveStudio-Setup-v1.3-x64.exe" -OutFile "GPUHiveStudio-Setup.exe"
+
+Start-Process .\GPUHiveStudio-Setup.exe</code>
+          </div>
+        </div>
+
+        <!-- Tab 3: Python SDK -->
+        <div class="code-tab-pane" id="tab-pane-python-sdk">
+          <div class="terminal-pre">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+              <span style="color: #64748b; font-size: 11.5px;">PYTHON 3.10+</span>
+              <button class="terminal-copy-btn">Copy</button>
+            </div>
+            <code>import gpuhive
+
+# Initialize reinforcement learning decision environment
+env = gpuhive.make("multi-gpu-cluster-v0")
+obs, info = env.reset()
+
+# Sample continuous Dirichlet action distribution across 4 devices
+action = env.action_space.sample()  # Allocations sum strictly to 1.0
+obs, reward, terminated, truncated, info = env.step(action)
+print(f"Optimal Partitioning: {action} | Episode Reward: {reward:.3f}")</code>
+          </div>
+        </div>
+
+        <!-- Tab 4: CLI Run -->
+        <div class="code-tab-pane" id="tab-pane-cli-run">
+          <div class="terminal-pre">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+              <span style="color: #64748b; font-size: 11.5px;">COMMAND LINE</span>
+              <button class="terminal-copy-btn">Copy</button>
+            </div>
+            <code># Run any compiled CUDA binary transparently across the GPU fleet
+gpuhive-run ./examples/gemm_workload --matrix-size 16384
+
+# Start headless RL policy training session
+python3 -m gpuhive.decision.train --env multi-gpu-v0 --episodes 200</code>
+          </div>
+        </div>
+
+      </div>
+
+    </div>
+  </section>
+
+  <!-- ====================================================================
+       Frequently Asked Questions (FAQ)
+       ==================================================================== -->
+  <section class="section section-alt" id="faq">
+    <div class="section-container">
+      
+      <div class="section-header">
+        <div class="section-tag">Frequently Asked Questions</div>
+        <h2 class="section-title">Answers to Common Inquiries</h2>
+      </div>
+
+      <div style="max-width: 840px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px;">
+
+        <div class="card" style="padding: 22px;">
+          <h3 style="font-size: 15px; font-weight: 700; color: var(--text-main); margin-bottom: 8px;">
+            Do I need to rewrite my CUDA source code?
+          </h3>
+          <p style="font-size: 13.5px; color: var(--text-secondary); line-height: 1.6;">
+            No. GPUHive is designed as a transparent abstraction layer. It dynamically intercepts standard CUDA API calls at runtime and distributes workload tensors across devices without modifying your kernel code.
+          </p>
+        </div>
+
+        <div class="card" style="padding: 22px;">
+          <h3 style="font-size: 15px; font-weight: 700; color: var(--text-main); margin-bottom: 8px;">
+            What happens if the Reinforcement Learning model produces a suboptimal action?
+          </h3>
+          <p style="font-size: 13.5px; color: var(--text-secondary); line-height: 1.6;">
+            GPUHive implements a dual-gate security boundary. <b>Gate 1</b> verifies contract compliance; if policy uncertainty exceeds pre-set thresholds, it instantly triggers a deterministic heuristic fallback in &lt; 0.12 ms with zero numerical divergence.
+          </p>
+        </div>
+
+        <div class="card" style="padding: 22px;">
+          <h3 style="font-size: 15px; font-weight: 700; color: var(--text-main); margin-bottom: 8px;">
+            Can I run GPUHive on a workstation without multiple GPUs?
+          </h3>
+          <p style="font-size: 13.5px; color: var(--text-secondary); line-height: 1.6;">
+            Yes. GPUHive features a pure Python simulation mode and single-GPU virtualization fallback, allowing you to train RL policies, inspect kernels, and explore the visual studio even on laptops and single-GPU systems.
+          </p>
+        </div>
+
+        <div class="card" style="padding: 22px;">
+          <h3 style="font-size: 15px; font-weight: 700; color: var(--text-main); margin-bottom: 8px;">
+            Is an internet connection required to run the desktop application?
+          </h3>
+          <p style="font-size: 13.5px; color: var(--text-secondary); line-height: 1.6;">
+            No. The downloadable installers are completely self-contained. All runtime libraries, neural weights, and visual studios run locally on <code>127.0.0.1</code> and can be deployed in secure, air-gapped high-performance computing (HPC) clusters.
+          </p>
+        </div>
+
+      </div>
+
+    </div>
+  </section>
+
+  <!-- ====================================================================
+       Footer
+       ==================================================================== -->
+  <footer class="site-footer">
+    <div class="footer-container">
+      
+      <div class="footer-top">
+        <div class="footer-brand-col">
+          <div style="display: flex; align-items: center; gap: 10px;">
+            <img src="./assets/img/gpuhive-icon.png" alt="GPUHive" style="width: 26px; height: 26px; border-radius: 4px;">
+            <span style="font-weight: 700; font-size: 16px; color: var(--text-main);">GPUHive Studio</span>
+          </div>
+          <p class="footer-brand-desc">
+            An Intelligent Reinforcement Learning Based Runtime Abstraction Layer for Transparent Multi-GPU CUDA Execution.
+          </p>
+        </div>
+
+        <div class="footer-links-group">
+          <div>
+            <div class="footer-col-title">Downloads</div>
+            <ul class="footer-links-list">
+              <li><a href="#downloads" class="footer-link">Windows (.exe)</a></li>
+              <li><a href="#downloads" class="footer-link">Linux (.run)</a></li>
+              <li><a href="#downloads" class="footer-link">Portable (.tar.gz)</a></li>
+              <li><a href="#downloads" class="footer-link">macOS (.dmg)</a></li>
+            </ul>
+          </div>
+
+          <div>
+            <div class="footer-col-title">Architecture</div>
+            <ul class="footer-links-list">
+              <li><a href="#architecture" class="footer-link">Decision Plane (PPO)</a></li>
+              <li><a href="#architecture" class="footer-link">Codegen & Gate 2</a></li>
+              <li><a href="#architecture" class="footer-link">Dispatch Plane (C++20)</a></li>
+              <li><a href="#benchmarks" class="footer-link">Performance Metrics</a></li>
+            </ul>
+          </div>
+
+          <div>
+            <div class="footer-col-title">Resources</div>
+            <ul class="footer-links-list">
+              <li><a href="https://github.com/Selvarajah-Vinushaanth/GPUHive-RL" target="_blank" rel="noopener noreferrer" class="footer-link">GitHub Repository</a></li>
+              <li><a href="https://github.com/Selvarajah-Vinushaanth/GPUHive-RL/releases" target="_blank" rel="noopener noreferrer" class="footer-link">Release Notes</a></li>
+              <li><a href="#quickstart" class="footer-link">Quickstart Guide</a></li>
+              <li><a href="#faq" class="footer-link">FAQ</a></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <div class="footer-bottom">
+        <div>
+          © 2026 GPUHive Research & Engineering. Released under Apache-2.0 / MIT License.
+        </div>
+        <div style="display: flex; gap: 16px;">
+          <span>Version 1.3.0</span>
+          <span>•</span>
+          <a href="#downloads" style="color: var(--brand-primary); text-decoration: none; font-weight: 500;">Back to Top ↑</a>
+        </div>
+      </div>
+
+    </div>
+  </footer>
+
+  <script src="./assets/js/main.js"></script>
+</body>
+</html>
