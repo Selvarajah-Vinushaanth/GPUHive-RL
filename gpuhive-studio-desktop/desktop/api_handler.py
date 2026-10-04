@@ -17,9 +17,21 @@ import platform
 import subprocess
 import threading
 
-from .file_dialogs import select_directory, select_file, save_file_dialog
-from .system_probes import probe_system_environment, probe_local_gpus, probe_cluster_fleet
-from .server_manager import BackgroundServerManager
+# Ensure package and parent directory are on sys.path for direct execution and IDE analyzers
+_CURRENT_DIR = Path(__file__).parent.resolve()
+_APP_DIR = _CURRENT_DIR.parent.resolve()
+for _p in [str(_APP_DIR), str(_CURRENT_DIR)]:
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+try:
+    from .file_dialogs import select_directory, select_file, save_file_dialog
+    from .system_probes import probe_system_environment, probe_local_gpus, probe_cluster_fleet
+    from .server_manager import BackgroundServerManager
+except (ImportError, ValueError):
+    from file_dialogs import select_directory, select_file, save_file_dialog  # type: ignore[import-not-found,no-redef]
+    from system_probes import probe_system_environment, probe_local_gpus, probe_cluster_fleet  # type: ignore[import-not-found,no-redef]
+    from server_manager import BackgroundServerManager  # type: ignore[import-not-found,no-redef]
 
 
 def create_os_shortcut(workspace_root: str) -> Dict[str, Any]:

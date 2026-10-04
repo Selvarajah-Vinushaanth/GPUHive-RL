@@ -34,3 +34,10 @@ members = [
 gpuhive = { workspace = true }
 gpuhive-runtime = { workspace = true }
 
+[tool.pyright]
+extraPaths = [
+    "gpuhive-studio-desktop",
+    "gpuhive-rl/src",
+    "gpuhive-runtime/src",
+]
+

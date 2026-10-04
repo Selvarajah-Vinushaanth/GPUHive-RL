@@ -1,0 +1,14 @@
+{
+  "include": [
+    "gpuhive-studio-desktop",
+    "gpuhive-rl",
+    "gpuhive-runtime"
+  ],
+  "extraPaths": [
+    "gpuhive-studio-desktop",
+    "gpuhive-rl/src",
+    "gpuhive-runtime/src"
+  ],
+  "reportMissingImports": "none",
+  "reportMissingTypeStubs": false
+}

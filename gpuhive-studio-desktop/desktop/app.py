@@ -22,8 +22,19 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from typing import Optional
 
-from .api_handler import StudioAPIHandler
-from .server_manager import BackgroundServerManager
+# Ensure package and parent directory are on sys.path for direct execution and IDE analyzers
+_CURRENT_DIR = Path(__file__).parent.resolve()
+_APP_DIR = _CURRENT_DIR.parent.resolve()
+for _p in [str(_APP_DIR), str(_CURRENT_DIR)]:
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+try:
+    from .api_handler import StudioAPIHandler
+    from .server_manager import BackgroundServerManager
+except (ImportError, ValueError):
+    from api_handler import StudioAPIHandler  # type: ignore[import-not-found,no-redef]
+    from server_manager import BackgroundServerManager  # type: ignore[import-not-found,no-redef]
 
 
 def find_free_port(start_port: int = 8085) -> int:
