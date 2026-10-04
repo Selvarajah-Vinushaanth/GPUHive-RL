@@ -248,24 +248,15 @@ class StudioDesktopApp:
             print(f"  [+] Studio Hub URL : http://127.0.0.1:{self.port}")
             print("==================================================================")
 
-        if not is_installed:
-            # Mode A: Installer Box (Compact, focused setup wizard window)
-            if not silent:
-                print("[*] Launching GPUHive Setup Wizard (Compact Setup Mode)...")
-            app_url = f"http://127.0.0.1:{self.port}#installer"
-            window_width = 720
-            window_height = 600
-            window_title = "GPUHive Setup"
-        else:
-            # Mode B: Master Studio Workspace (Full window with Training & Inference Studios)
-            if not silent:
-                print("[*] Starting GPUHive Master Studio Workspace...")
-            self.server_mgr.start_training_studio(8081)
-            self.server_mgr.start_inference_studio(8080)
-            app_url = f"http://127.0.0.1:{self.port}#studio"
-            window_width = 1480
-            window_height = 920
-            window_title = "GPUHive Studio"
+        # Master Studio Workspace (Full window with Training & Inference Studios)
+        if not silent:
+            print("[*] Starting GPUHive Master Studio Workspace...")
+        self.server_mgr.start_training_studio(8081)
+        self.server_mgr.start_inference_studio(8080)
+        app_url = f"http://127.0.0.1:{self.port}"
+        window_width = 1480
+        window_height = 920
+        window_title = "GPUHive Studio"
 
         if not silent:
             print(f"[OK] Application window ready: {app_url}")

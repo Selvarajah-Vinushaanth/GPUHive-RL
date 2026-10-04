@@ -30,65 +30,18 @@ document.addEventListener("DOMContentLoaded", () => {
 // ==========================================================================
 
 function setAppMode(mode) {
-  appState.mode = mode;
-  const installerView = document.getElementById("installer-view");
+  appState.mode = "studio";
   const studioView = document.getElementById("studio-view");
-
-  if (mode === "installer") {
-    if (installerView) installerView.style.display = "flex";
-    if (studioView) studioView.style.display = "none";
-  } else {
-    if (installerView) installerView.style.display = "none";
-    if (studioView) studioView.style.display = "flex";
-    // Default to clean essential dashboard
-    selectStudioTab(appState.activeStudioTab || "dashboard");
-    startWorkbenchTelemetry();
-    if (appState.services) {
-      updateServicePills(appState.services);
-    }
+  if (studioView) studioView.style.display = "flex";
+  selectStudioTab(appState.activeStudioTab || "dashboard");
+  startWorkbenchTelemetry();
+  if (appState.services) {
+    updateServicePills(appState.services);
   }
 }
 
 function initEventListeners() {
-  // Installer Stepper Clicks - strictly block skipping ahead
-  document.querySelectorAll(".inst-step").forEach(item => {
-    item.addEventListener("click", () => {
-      const step = parseInt(item.getAttribute("data-step"), 10);
-      if (step <= appState.maxCompletedStep + 1) {
-        goToInstallerStep(step);
-      }
-    });
-  });
-
-  // Workspace Folder Browse Button
-  const btnBrowseWs = document.getElementById("btn-browse-ws");
-  if (btnBrowseWs) btnBrowseWs.addEventListener("click", browseWorkspaceDirectory);
-
-  // Installer Engine Build Action
-  const btnStartInstall = document.getElementById("btn-start-install");
-  if (btnStartInstall) btnStartInstall.addEventListener("click", startAutomatedInstallation);
-
-  const btnCopyLogs = document.getElementById("btn-copy-logs");
-  if (btnCopyLogs) btnCopyLogs.addEventListener("click", copyInstallLogs);
-
-  // Step 4 Open Studio Actions
-  const btnInstOpen = document.getElementById("btn-inst-open-studio");
-  if (btnInstOpen) {
-    btnInstOpen.addEventListener("click", () => {
-      setAppMode("studio");
-      selectStudioTab("dashboard");
-    });
-  }
-
-  // Topbar essential actions
-  const topbarSetup = document.getElementById("topbar-btn-setup");
-  if (topbarSetup) {
-    topbarSetup.addEventListener("click", () => {
-      setAppMode("installer");
-      goToInstallerStep(1);
-    });
-  }
-
+  // Topbar essential action: Export Policy Model
   const topbarExport = document.getElementById("topbar-btn-export");
   if (topbarExport) {
     topbarExport.addEventListener("click", exportPolicyNative);
@@ -114,25 +67,15 @@ async function loadInitialStatus() {
     appState.services = data.services;
     appState.config = data.config || {};
     appState.workspaceRoot = data.environment?.workspace?.path || "";
-    appState.isInstalled = !!data.is_installed;
-
-    if (data.environment?.workspace?.has_native_lib) {
-      appState.maxCompletedStep = 3;
-      appState.buildSuccess = true;
-    }
+    appState.isInstalled = true;
 
     renderStatusUI();
 
-    // Check hash override or installation state
-    const hash = window.location.hash;
-    if (hash === "#installer") {
-      setAppMode("installer");
-      goToInstallerStep(1);
-    } else if (hash === "#studio" || appState.isInstalled) {
-      setAppMode("studio");
-    } else {
-      setAppMode("installer");
-      goToInstallerStep(1);
+    // Directly initialize into Studio workspace
+    selectStudioTab(appState.activeStudioTab || "dashboard");
+    startWorkbenchTelemetry();
+    if (appState.services) {
+      updateServicePills(appState.services);
     }
   } catch (err) {
     console.error("Failed to load status:", err);

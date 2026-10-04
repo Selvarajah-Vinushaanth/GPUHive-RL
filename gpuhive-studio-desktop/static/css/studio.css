@@ -217,7 +217,7 @@ body {
    ========================================================================== */
 
 #studio-view {
-  display: none;
+  display: flex;
   flex: 1;
   flex-direction: column;
   height: 100%;
@@ -1391,7 +1391,7 @@ body {
    ========================================================================== */
 
 .studio-app-container {
-  display: none;
+  display: flex;
   flex-direction: column;
   height: 100vh;
   width: 100vw;
