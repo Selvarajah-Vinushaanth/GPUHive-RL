@@ -5,17 +5,25 @@
 
 document.addEventListener("DOMContentLoaded", () => {
   detectUserOS();
+  adaptDownloadLinks();
   initCodeTabs();
   initCopyButtons();
 });
 
 // ============================================================================
-// 1. Operating System Auto-Detection
+// 1. Operating System Auto-Detection & Download Routing
 // ============================================================================
 
 const RELEASE_VERSION = "v1.3.0";
 const REPO_URL = "https://github.com/Selvarajah-Vinushaanth/GPUHive-RL";
-const DOWNLOAD_BASE = `${REPO_URL}/releases/download/${RELEASE_VERSION}`;
+const GITHUB_DOWNLOAD_BASE = `${REPO_URL}/releases/download/${RELEASE_VERSION}`;
+
+// Detect if running locally (localhost / 127.0.0.1 / file://)
+const isLocal = window.location.hostname === "localhost" || 
+                window.location.hostname === "127.0.0.1" || 
+                window.location.protocol === "file:";
+
+const DOWNLOAD_BASE = isLocal ? "./downloads" : GITHUB_DOWNLOAD_BASE;
 
 const DOWNLOAD_FILES = {
   windows: {
@@ -40,6 +48,17 @@ const DOWNLOAD_FILES = {
     sub: "Apple Silicon & Intel DMG (.dmg)",
   }
 };
+
+function adaptDownloadLinks() {
+  if (!isLocal) return;
+
+  // In local test mode, route all GitHub release download links to local ./downloads/
+  document.querySelectorAll('a[href*="/releases/download/"]').forEach(a => {
+    const filename = a.getAttribute("download") || a.href.split("/").pop();
+    a.href = `./downloads/${filename}`;
+  });
+}
+
 
 function detectUserOS() {
   const userAgent = window.navigator.userAgent.toLowerCase();

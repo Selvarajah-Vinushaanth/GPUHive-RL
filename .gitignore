@@ -71,4 +71,10 @@ studio_config.json
 gpuhive-studio-desktop/studio_config.json
 dist-installer/
 gpuhive-studio-desktop/dist-installer/
+website/downloads/
+docs/downloads/
+*.run
+*.exe
+*.dmg
+
 
