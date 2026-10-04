@@ -278,12 +278,9 @@ class StudioDesktopApp:
             print("[*] Studio is running in desktop mode.")
 
         try:
-            if proc:
-                # Wait for window process to close
-                proc.wait()
-            else:
-                while True:
-                    time.sleep(1)
+            # Keep server running persistently; if browser process exits, keep serving for background requests
+            while True:
+                time.sleep(1)
         except KeyboardInterrupt:
             pass
         finally:
