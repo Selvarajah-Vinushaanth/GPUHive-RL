@@ -40,12 +40,11 @@ function setAppMode(mode) {
   } else {
     if (installerView) installerView.style.display = "none";
     if (studioView) studioView.style.display = "flex";
-    // Default to professional workbench dashboard
-    if (window.switchWorkbenchNav) {
-      window.switchWorkbenchNav(appState.activeStudioTab || "dashboard");
-    }
-    if (window.startWorkbenchTelemetry) {
-      window.startWorkbenchTelemetry();
+    // Default to clean essential dashboard
+    selectStudioTab(appState.activeStudioTab || "dashboard");
+    startWorkbenchTelemetry();
+    if (appState.services) {
+      updateServicePills(appState.services);
     }
   }
 }
@@ -72,13 +71,27 @@ function initEventListeners() {
   const btnCopyLogs = document.getElementById("btn-copy-logs");
   if (btnCopyLogs) btnCopyLogs.addEventListener("click", copyInstallLogs);
 
-  // Step 4 Open Workbench Action
-  const btnInstGuide = document.getElementById("btn-inst-guide");
-  if (btnInstGuide) {
-    btnInstGuide.addEventListener("click", () => {
+  // Step 4 Open Studio Actions
+  const btnInstOpen = document.getElementById("btn-inst-open-studio");
+  if (btnInstOpen) {
+    btnInstOpen.addEventListener("click", () => {
       setAppMode("studio");
-      switchWorkbenchNav("dashboard");
+      selectStudioTab("dashboard");
     });
+  }
+
+  // Topbar essential actions
+  const topbarSetup = document.getElementById("topbar-btn-setup");
+  if (topbarSetup) {
+    topbarSetup.addEventListener("click", () => {
+      setAppMode("installer");
+      goToInstallerStep(1);
+    });
+  }
+
+  const topbarExport = document.getElementById("topbar-btn-export");
+  if (topbarExport) {
+    topbarExport.addEventListener("click", exportPolicyNative);
   }
 
   // Initialize Desktop Workbench Events & Telemetry
@@ -658,91 +671,162 @@ function escapeHtml(text) {
 
 let telemetryInterval = null;
 
-window.switchWorkbenchNav = function(navId) {
-  appState.activeStudioTab = navId;
-  document.querySelectorAll(".sidebar-nav-item").forEach(item => {
-    item.classList.toggle("active", item.getAttribute("data-nav") === navId);
+window.selectStudioTab = function(tabId) {
+  appState.activeStudioTab = tabId;
+
+  // 1. Update tab navigation buttons
+  document.querySelectorAll(".nav-tab-btn").forEach(btn => {
+    btn.classList.toggle("active", btn.getAttribute("data-tab") === tabId);
   });
-  document.querySelectorAll(".workbench-pane").forEach(pane => {
-    pane.classList.toggle("active", pane.id === `pane-${navId}`);
+
+  // 2. Update active panes
+  document.querySelectorAll(".studio-pane").forEach(pane => {
+    pane.classList.toggle("active", pane.id === `pane-${tabId}`);
   });
+
+  // 3. Tab-specific actions
+  if (tabId === "inference") {
+    const ifr = document.getElementById("iframe-inference");
+    if (ifr && (!ifr.src || ifr.src === "about:blank" || ifr.src.endsWith("blank"))) {
+      ifr.src = "http://127.0.0.1:8080";
+    }
+  } else if (tabId === "training") {
+    const ifr = document.getElementById("iframe-training");
+    if (ifr && (!ifr.src || ifr.src === "about:blank" || ifr.src.endsWith("blank"))) {
+      ifr.src = "http://127.0.0.1:8081";
+    }
+  } else if (tabId === "dashboard") {
+    startWorkbenchTelemetry();
+  } else if (tabId === "cluster") {
+    probeClusterFleetLive();
+  }
 };
 
-function initWorkbenchEvents() {
-  // Title bar controls
-  const btnMin = document.getElementById("win-btn-min");
-  const btnMax = document.getElementById("win-btn-max");
-  const btnClose = document.getElementById("win-btn-close");
-  if (btnMin) btnMin.addEventListener("click", () => console.log("Window minimized"));
-  if (btnMax) {
-    btnMax.addEventListener("click", () => {
-      if (!document.fullscreenElement) {
-        document.documentElement.requestFullscreen().catch(() => {});
-      } else {
-        document.exitFullscreen().catch(() => {});
-      }
-    });
+window.switchWorkbenchNav = window.selectStudioTab;
+
+async function restartInferenceService() {
+  const btn = document.getElementById("btn-restart-inference");
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "Reloading...";
   }
-  if (btnClose) btnClose.addEventListener("click", () => alert("GPUHive Studio is running in the background on http://127.0.0.1:8085."));
+  try {
+    await fetch("/api/services/launch", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ inference: true, training: false })
+    });
+    const ifr = document.getElementById("iframe-inference");
+    if (ifr) ifr.src = "http://127.0.0.1:8080?t=" + Date.now();
+    updateServicePills({ inference: true });
+  } catch (err) {
+    console.error("Failed to reload inference service:", err);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "Reload Service";
+    }
+  }
+}
 
-  // Menu bar actions
-  const actWizard = document.getElementById("menu-act-wizard");
-  if (actWizard) actWizard.addEventListener("click", (e) => {
-    e.preventDefault();
-    setAppMode("installer");
-    goToInstallerStep(1);
-  });
+async function restartTrainingService() {
+  const btn = document.getElementById("btn-restart-training");
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "Reloading...";
+  }
+  try {
+    await fetch("/api/services/launch", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ training: true, inference: false })
+    });
+    const ifr = document.getElementById("iframe-training");
+    if (ifr) ifr.src = "http://127.0.0.1:8081?t=" + Date.now();
+    updateServicePills({ training: true });
+  } catch (err) {
+    console.error("Failed to reload training service:", err);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "Reload Service";
+    }
+  }
+}
 
-  const actExport = document.getElementById("menu-act-export");
-  if (actExport) actExport.addEventListener("click", (e) => {
-    e.preventDefault();
-    exportPolicyNative();
-  });
+async function probeClusterFleetLive() {
+  const btn = document.getElementById("btn-probe-fleet-live");
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "Probing...";
+  }
+  try {
+    const res = await fetch("/api/probe/cluster", { method: "POST" });
+    if (res.ok) {
+      const cluster = await res.json();
+      appState.cluster = cluster;
+      renderClusterFleetTable(cluster);
+    }
+  } catch (err) {
+    console.error("Cluster live probe error:", err);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "Probe Fleet Latency";
+    }
+  }
+}
 
-  const actToggleInspector = document.getElementById("menu-act-toggle-inspector");
-  if (actToggleInspector) actToggleInspector.addEventListener("click", (e) => {
-    e.preventDefault();
-    const insp = document.getElementById("desktop-inspector");
-    if (insp) insp.style.display = (insp.style.display === "none") ? "flex" : "none";
-  });
+function renderClusterFleetTable(cluster) {
+  if (!cluster || !cluster.nodes) return;
+  const tbody = document.getElementById("cluster-fleet-rows");
+  if (!tbody) return;
 
-  const actClearLogs = document.getElementById("menu-act-clear-logs");
-  if (actClearLogs) actClearLogs.addEventListener("click", (e) => {
-    e.preventDefault();
-    const feed = document.getElementById("training-logs-feed");
-    if (feed) feed.innerHTML = '<div class="log-line">[System] Logs cleared.</div>';
-  });
+  tbody.innerHTML = cluster.nodes.map(n => `
+    <tr>
+      <td><strong>${escapeHtml(n.name)}</strong></td>
+      <td>${escapeHtml(n.host)}</td>
+      <td>${n.port}</td>
+      <td><span class="table-tag ${n.is_local ? 'tag-blue' : ''}">${n.is_local ? 'Coordinator' : 'Worker Node'}</span></td>
+      <td>${escapeHtml(n.accelerators || (n.is_local ? '4x NVIDIA GPUs' : 'NVIDIA GPU'))}</td>
+      <td>${n.vram_gb ? n.vram_gb.toFixed(1) + ' GB' : (n.is_local ? '96.0 GB' : '48.0 GB')}</td>
+      <td id="lat-${escapeHtml(n.name)}">${n.online ? `${n.ping_ms} ms` : 'Timeout'}</td>
+      <td><span class="status-pill ${n.online ? 'status-online' : 'status-offline'}">${n.online ? 'Online' : 'Offline'}</span></td>
+    </tr>
+  `).join("");
 
-  const actGuide = document.getElementById("menu-act-guide");
-  if (actGuide) actGuide.addEventListener("click", (e) => {
-    e.preventDefault();
-    switchWorkbenchNav("models");
-  });
+  const avgLat = document.getElementById("fleet-avg-latency");
+  if (avgLat) {
+    const onlineNodes = cluster.nodes.filter(n => n.online);
+    if (onlineNodes.length > 0) {
+      const avg = (onlineNodes.reduce((acc, cur) => acc + (cur.ping_ms || 0), 0) / onlineNodes.length).toFixed(2);
+      avgLat.textContent = `< ${avg} ms`;
+    }
+  }
+}
 
-  // Toolbar Quick Actions
-  const tbNew = document.getElementById("tb-btn-new");
-  if (tbNew) tbNew.addEventListener("click", () => {
-    alert("Started fresh telemetry monitoring session.");
-  });
+function updateServicePills(services) {
+  const pillTrain = document.getElementById("pill-service-training");
+  const pillInfer = document.getElementById("pill-service-inference");
 
-  const tbOpen = document.getElementById("tb-btn-open");
-  if (tbOpen) tbOpen.addEventListener("click", browseWorkspaceDirectory);
+  if (pillTrain) {
+    const isOnline = services?.training_studio?.online ?? services?.training ?? true;
+    const dot = pillTrain.querySelector(".service-dot");
+    if (dot) {
+      dot.className = isOnline ? "service-dot online" : "service-dot offline";
+    }
+  }
 
-  const tbSave = document.getElementById("tb-btn-save");
-  if (tbSave) tbSave.addEventListener("click", exportPolicyNative);
+  if (pillInfer) {
+    const isOnline = services?.inference_studio?.online ?? services?.inference ?? true;
+    const dot = pillInfer.querySelector(".service-dot");
+    if (dot) {
+      dot.className = isOnline ? "service-dot online" : "service-dot offline";
+    }
+  }
+}
 
-  const tbCluster = document.getElementById("tb-btn-cluster");
-  if (tbCluster) tbCluster.addEventListener("click", () => switchWorkbenchNav("cluster"));
-
-  const tbSettings = document.getElementById("tb-btn-settings");
-  if (tbSettings) tbSettings.addEventListener("click", () => switchWorkbenchNav("models"));
-
-  const tbDiag = document.getElementById("tb-btn-diag");
-  if (tbDiag) tbDiag.addEventListener("click", () => switchWorkbenchNav("alerts"));
-
-  const btnExportActive = document.getElementById("btn-export-active-policy");
-  if (btnExportActive) btnExportActive.addEventListener("click", exportPolicyNative);
-
+function initWorkbenchEvents() {
   // Interactive Chart Tooltip
   initChartInteractivity();
 }
