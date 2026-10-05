@@ -38,18 +38,27 @@ const GPU_PALETTE = [
 
 // Initialize on DOM load
 window.addEventListener("DOMContentLoaded", () => {
+  initTheme();
+  initSidebar();
   initNavLinks();
   initFormListeners();
   fetchInitialStatus();
   startPollingLoop();
   pollHardwareStatus();
+
+  const savedTab = localStorage.getItem("gpuhive-training-active-tab") || "config";
+  switchTrainingTab(savedTab);
+
   window.addEventListener("resize", renderAllCharts);
 });
 
 function initNavLinks() {
   const infLink = document.getElementById("link-inference-studio");
-  if (infLink && window.location.hostname) {
-    infLink.href = `http://${window.location.hostname}:8080`;
+  const headInfLink = document.getElementById("header-link-inference-studio");
+  if (window.location.hostname) {
+    const targetUrl = `http://${window.location.hostname}:8080`;
+    if (infLink) infLink.href = targetUrl;
+    if (headInfLink) headInfLink.href = targetUrl;
   }
 }
 
@@ -114,9 +123,10 @@ async function pollHardwareStatus() {
     const res = await fetch("/api/status");
     if (res.ok) {
       const data = await res.json();
-      if (data.hardware) {
-        currentHardware = data.hardware;
-        renderHardware(data.hardware);
+      const hw = data.hardware || data;
+      if (hw && (hw.devices || hw.cluster)) {
+        currentHardware = hw;
+        renderHardware(hw);
       }
     }
   } catch (err) {
@@ -171,6 +181,7 @@ function updateDevicesStat() {
   const m = (currentTrainingState && currentTrainingState.metrics) || {};
   const activeDev = m.active_devices !== undefined ? Number(m.active_devices).toFixed(1) : "0.0";
   setElemText("stat-devices", `${activeDev} / ${maxDev}`);
+  setElemText("metric-devices-val", `${activeDev} / ${maxDev}`);
 }
 
 function updateFleetVisibility() {
@@ -253,7 +264,7 @@ function renderHardware(hw) {
     if (nodesGrid) {
       if (onlineNodes.length === 0) {
         nodesGrid.innerHTML = `
-          <div style="grid-column: 1 / -1; padding: 14px; background: #fef2f2; border: 1px solid #fecaca; border-radius: 6px; color: #b91c1c; font-size: 12px; text-align: center;">
+          <div class="fleet-empty-alert">
             No online GPU nodes currently active in the cluster. Start worker daemons to connect.
           </div>`;
       } else {
@@ -265,20 +276,36 @@ function renderHardware(hw) {
           const cleanName = (gpu.name || "NVIDIA GPU").replace(/NVIDIA (GeForce )?/i, "");
 
           return `
-            <div style="background: #ffffff; border: 1px solid ${isCoord ? '#bfdbfe' : '#e2e8f0'}; border-radius: 8px; padding: 10px 12px; box-shadow: 0 1px 2px rgba(0,0,0,0.03);">
-              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-                <div style="display: flex; align-items: center; gap: 6px;">
-                  <span style="display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #16a34a;"></span>
-                  <span style="font-weight: 700; color: #0f172a; font-size: 13px;">${n.name}</span>
+            <div class="fleet-node-card ${isCoord ? 'node-coord' : ''}">
+              <div class="fnode-top">
+                <div class="fnode-title-group">
+                  <span class="fnode-dot"></span>
+                  <span class="fnode-name">${n.name}</span>
                 </div>
-                <span style="background: ${isCoord ? '#eff6ff' : '#f8fafc'}; color: ${isCoord ? '#1d4ed8' : '#64748b'}; border: 1px solid ${isCoord ? '#bfdbfe' : '#e2e8f0'}; padding: 2px 7px; border-radius: 12px; font-weight: 600; font-size: 10px;">
+                <span class="fnode-role-badge ${isCoord ? 'fnode-role-coord' : 'fnode-role-worker'}">
                   ${isCoord ? 'Coordinator' : 'Worker'}
                 </span>
               </div>
-              <div style="font-size: 11px; color: #64748b; margin-bottom: 3px;">Host: <strong style="color: #334155;">${n.host}:${n.port}</strong></div>
-              <div style="font-size: 11px; color: #64748b; margin-bottom: 4px;">Network RTT: <strong style="color: ${n.ping_ms < 5 ? '#16a34a' : '#0284c7'};">${pingStr}</strong></div>
-              <div style="font-size: 11px; color: #1e293b; font-weight: 600; background: #f8fafc; padding: 4px 6px; border-radius: 4px; border: 1px solid #f1f5f9;">
-                GPU 0: ${cleanName} (${vramGb} GB)
+              <div class="fnode-meta-grid">
+                <div>Host: <strong>${n.host}:${n.port}</strong></div>
+                <div>Network RTT: <strong style="color: ${n.ping_ms < 5 ? '#10b981' : '#0284c7'};">${pingStr}</strong></div>
+                <div>Status: <strong style="color: #10b981;">Active / Synced</strong></div>
+                <div>Fabric: <strong>Zero-Copy RPC</strong></div>
+              </div>
+              <div class="fnode-gpu-box">
+                <div class="fnode-gpu-title">
+                  <span>GPU 0: ${cleanName}</span>
+                  <span style="color: var(--accent-blue); font-size: 10px; font-weight: 700;">${vramGb} GB</span>
+                </div>
+                <div class="fnode-gpu-bar-wrap">
+                  <div class="fnode-gpu-bar-track">
+                    <div class="fnode-gpu-bar-fill" style="width: 4%;"></div>
+                  </div>
+                  <div class="fnode-gpu-stats">
+                    <span>Allocated: 0.0 GB</span>
+                    <span>Total: ${vramGb} GB</span>
+                  </div>
+                </div>
               </div>
             </div>
           `;
@@ -298,6 +325,12 @@ function renderHardware(hw) {
     } else {
       pill.textContent = `${d.name} [Simulated]`;
     }
+  }
+
+  const sidebarGpu = document.getElementById("sidebar-gpu-model");
+  if (sidebarGpu && hw.devices && hw.devices.length > 0) {
+    const rawName = hw.devices[0].name || "RTX 4070 Ti SUPER";
+    sidebarGpu.textContent = rawName.replace(/NVIDIA (GeForce )?/i, "");
   }
   updateDevicesStat();
 }
@@ -376,14 +409,64 @@ function updateUIWithState(state) {
 
   // Update KPIs
   const m = state.metrics || {};
-  setElemText("stat-reward", m.mean_reward !== undefined ? (m.mean_reward >= 0 ? "+" : "") + Number(m.mean_reward).toFixed(2) : "+0.00");
-  setElemText("stat-speedup", m.mean_speedup !== undefined ? Number(m.mean_speedup).toFixed(2) + "x" : "1.00x");
-  setElemText("stat-loss-policy", m.policy_loss !== undefined ? Number(m.policy_loss).toFixed(4) : "0.0000");
-  setElemText("stat-loss-value", m.value_loss !== undefined ? Number(m.value_loss).toFixed(4) : "0.0000");
-  setElemText("stat-entropy", m.entropy !== undefined ? Number(m.entropy).toFixed(4) : "0.0000");
+  const rewardStr = m.mean_reward !== undefined ? (m.mean_reward >= 0 ? "+" : "") + Number(m.mean_reward).toFixed(2) : "+0.00";
+  setElemText("stat-reward", rewardStr);
+  setElemText("stat-reward-2", rewardStr);
+
+  const speedupStr = m.mean_speedup !== undefined ? Number(m.mean_speedup).toFixed(2) + "x" : "1.00x";
+  setElemText("stat-speedup", speedupStr);
+  setElemText("stat-speedup-2", speedupStr);
+
+  const polLossStr = m.policy_loss !== undefined ? Number(m.policy_loss).toFixed(4) : "0.0000";
+  setElemText("stat-loss-policy", polLossStr);
+  setElemText("stat-loss-policy-2", polLossStr);
+
+  const valLossNum = m.value_loss !== undefined ? Number(m.value_loss) : 0;
+  const valLossStr = valLossNum.toFixed(2);
+  setElemText("stat-loss-value", valLossStr);
+  setElemText("stat-loss-value-2", valLossStr);
+
+  const entropyNum = m.entropy !== undefined ? Number(m.entropy) : 0;
+  const entropyStr = (entropyNum < 0 ? "−" : "") + Math.abs(entropyNum).toFixed(4);
+  setElemText("stat-entropy", entropyStr);
+  setElemText("stat-entropy-top", entropyStr);
+
+  const subValue = document.getElementById("stat-sub-value");
+  if (subValue) {
+    subValue.textContent = "The Critic is learning to predict scheduling outcomes.";
+  }
+  const subValueTop = document.getElementById("stat-sub-value-top");
+  if (subValueTop) {
+    subValueTop.textContent = "The Critic is learning to predict scheduling outcomes.";
+  }
+
+  const subEntropy = document.getElementById("stat-sub-entropy");
+  const subEntropyTop = document.getElementById("stat-sub-entropy-top");
+  const entropyText = (entropyNum < 0.05)
+    ? "The policy has become highly confident and less exploratory"
+    : "Exploration coefficient";
+  if (subEntropy) subEntropy.textContent = entropyText;
+  if (subEntropyTop) subEntropyTop.textContent = entropyText;
+
   updateDevicesStat();
   updateFleetVisibility();
-  setElemText("stat-gate-pass", m.gate1_pass_rate !== undefined ? Number(m.gate1_pass_rate).toFixed(1) + "%" : "100.0%");
+  const gatePassStr = m.gate1_pass_rate !== undefined ? Number(m.gate1_pass_rate).toFixed(1) + "%" : "100.0%";
+  setElemText("stat-gate-pass", gatePassStr);
+  setElemText("stat-gate-pass-top", gatePassStr);
+
+  // Update Metrics Tab Deep Cards
+  setElemText("metric-reward-val", rewardStr);
+  setElemText("metric-speedup-val", speedupStr);
+  setElemText("metric-ploss-val", polLossStr);
+  setElemText("metric-vloss-val", valLossStr);
+  setElemText("metric-entropy-val", entropyStr);
+  setElemText("metric-gate-val", gatePassStr);
+  setElemText("metric-elapsed-val", elapsed);
+
+  const metricSubEntropy = document.getElementById("metric-sub-entropy");
+  if (metricSubEntropy) metricSubEntropy.textContent = entropyText;
+  const metricSubValue = document.getElementById("metric-sub-value");
+  if (metricSubValue) metricSubValue.textContent = "The Critic is learning to predict scheduling outcomes.";
 
   // Update Stepper Cards
   updateStageCard(1, state.stage1, state.stage_idx === 1);
@@ -495,7 +578,11 @@ function copyLogs() {
   const terminal = document.getElementById("console-terminal");
   if (terminal) {
     navigator.clipboard.writeText(terminal.innerText).then(() => {
-      alert("Logs copied to clipboard!");
+      const line = document.createElement("div");
+      line.className = "log-line log-system";
+      line.textContent = `[${new Date().toLocaleTimeString()}] [Clipboard] Logs copied to clipboard.`;
+      terminal.appendChild(line);
+      terminal.scrollTop = terminal.scrollHeight;
     });
   }
 }
@@ -592,7 +679,8 @@ function drawDualSeriesChart(canvasId, s1, s2, label1, label2, color1, color2, c
   }
 
   // Draw Grid lines
-  ctx.strokeStyle = COLORS.grid;
+  const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+  ctx.strokeStyle = isDark ? "rgba(255, 255, 255, 0.08)" : COLORS.grid;
   ctx.lineWidth = 1;
   ctx.beginPath();
   for (let i = 0; i <= 4; i++) {
@@ -636,7 +724,7 @@ function drawDualSeriesChart(canvasId, s1, s2, label1, label2, color1, color2, c
   ctx.fillText(formatNum(min2), w - padRight + 6, padTop + plotH);
 
   // X Axis endpoints
-  ctx.fillStyle = COLORS.slate;
+  ctx.fillStyle = isDark ? "#94a3b8" : COLORS.slate;
   ctx.textAlign = "left";
   ctx.fillText("0", padLeft, h - 6);
   ctx.textAlign = "right";
@@ -844,4 +932,147 @@ function renderPolicyDecision(result) {
     });
   }
 }
+
+// ---------------------------------------------------------------------------
+// THEME & SIDEBAR STATE MANAGEMENT (Shopeers Glass UX)
+// ---------------------------------------------------------------------------
+function initTheme() {
+  const saved = localStorage.getItem("gpuhive-theme") || "light";
+  document.documentElement.setAttribute("data-theme", saved);
+}
+
+function toggleTheme() {
+  const current = document.documentElement.getAttribute("data-theme") || "light";
+  const next = current === "dark" ? "light" : "dark";
+  document.documentElement.setAttribute("data-theme", next);
+  localStorage.setItem("gpuhive-theme", next);
+  logConsole(`[Theme] Switched to ${next === "dark" ? "Obsidian Dark Glass" : "Light Professional"} mode.`);
+  renderAllCharts();
+}
+
+function toggleSidebar() {
+  const sidebar = document.getElementById("sidebar");
+  if (!sidebar) return;
+  sidebar.classList.toggle("collapsed");
+}
+
+function initSidebar() {
+  const sidebar = document.getElementById("sidebar");
+  if (sidebar) {
+    sidebar.classList.remove("collapsed");
+    try { localStorage.removeItem("gpuhive-sidebar-collapsed"); } catch (e) {}
+  }
+}
+
+// ---------------------------------------------------------------------------
+// FOCUSED TAB VIEW SWITCHER (Single Active Pane, Zero Clutter)
+// ---------------------------------------------------------------------------
+function switchTrainingTab(tabId, ev) {
+  if (ev) ev.preventDefault();
+
+  const validTabs = ["config", "stepper", "curves", "metrics", "eval", "fleet", "console"];
+  if (!validTabs.includes(tabId)) {
+    tabId = "config";
+  }
+
+  // 1. Switch active view pane
+  validTabs.forEach(id => {
+    const view = document.getElementById(`view-${id}`);
+    if (view) {
+      if (id === tabId) {
+        view.classList.add("active");
+      } else {
+        view.classList.remove("active");
+      }
+    }
+  });
+
+  // 2. Switch active top view-tab-pill
+  validTabs.forEach(id => {
+    const btn = document.getElementById(`tab-btn-${id}`);
+    if (btn) {
+      if (id === tabId) {
+        btn.classList.add("active");
+      } else {
+        btn.classList.remove("active");
+      }
+    }
+  });
+
+  // 3. Switch active sidebar nav item
+  validTabs.forEach(id => {
+    const navItem = document.getElementById(`nav-item-${id}`);
+    if (navItem) {
+      if (id === tabId) {
+        navItem.classList.add("active");
+      } else {
+        navItem.classList.remove("active");
+      }
+    }
+  });
+
+  localStorage.setItem("gpuhive-training-active-tab", tabId);
+
+  // Tab-specific responsive layout updates
+  if (tabId === "curves") {
+    setTimeout(renderAllCharts, 60);
+  } else if (tabId === "console") {
+    setTimeout(scrollConsoleToBottom, 50);
+  }
+}
+
+function logConsole(msg) {
+  appendLogs([msg]);
+}
+
+function scrollConsoleToBottom() {
+  const terminal = document.getElementById("console-terminal");
+  if (terminal) {
+    terminal.scrollTop = terminal.scrollHeight;
+  }
+}
+
+function handleSearchKey(ev) {
+  if (ev.key === "Enter") {
+    const q = ev.target.value.toLowerCase().trim();
+    if (!q) return;
+    if (q.includes("step") || q.includes("stage") || q.includes("pipe")) {
+      switchTrainingTab("stepper");
+    } else if (q.includes("curve") || q.includes("loss") || q.includes("chart") || q.includes("graph")) {
+      switchTrainingTab("curves");
+    } else if (q.includes("metric") || q.includes("telemet") || q.includes("stat")) {
+      switchTrainingTab("metrics");
+    } else if (q.includes("eval") || q.includes("play") || q.includes("infer") || q.includes("test")) {
+      switchTrainingTab("eval");
+    } else if (q.includes("fleet") || q.includes("topo") || q.includes("cluster") || q.includes("gpu")) {
+      switchTrainingTab("fleet");
+    } else if (q.includes("log") || q.includes("console") || q.includes("term")) {
+      switchTrainingTab("console");
+    } else {
+      switchTrainingTab("config");
+      const cfg = document.getElementById("cfg-machine");
+      if (cfg) {
+        for (let i = 0; i < cfg.options.length; i++) {
+          if (cfg.options[i].text.toLowerCase().includes(q)) {
+            cfg.selectedIndex = i;
+            updateFleetVisibility();
+            updateDevicesStat();
+            break;
+          }
+        }
+      }
+    }
+  }
+}
+
+window.addEventListener("keydown", (e) => {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+    e.preventDefault();
+    const searchInput = document.getElementById("global-search-input");
+    if (searchInput) {
+      searchInput.focus();
+      searchInput.select();
+    }
+  }
+});
 

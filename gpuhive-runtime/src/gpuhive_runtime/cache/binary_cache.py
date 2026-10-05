@@ -70,7 +70,7 @@ class BinaryCache:
                     self._save_index()
                     return p
                 except CodeGateSecurityError:
-                    del self._index[config_hash]
+                    self._index.pop(config_hash, None)
                     self._save_index()
 
         return None

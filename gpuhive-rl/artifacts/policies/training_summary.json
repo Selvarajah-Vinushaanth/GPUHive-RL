@@ -1,0 +1,280 @@
+{
+  "config": {
+    "out_dir": "/home/cse_g1/GPUHive-RL/gpuhive-rl/artifacts/policies",
+    "run_name": "run_1791214841",
+    "seed": 42,
+    "clone": true,
+    "clone_samples": 2048,
+    "clone_epochs": 10,
+    "clone_entropy_coef": 0.02,
+    "pretrain_steps": 4000,
+    "pretrain_machine": "cluster-fleet-3node",
+    "pretrain_envs": 4,
+    "domain_randomise": true,
+    "finetune_steps": 5,
+    "finetune_machine": "auto",
+    "finetune_backend": "auto",
+    "finetune_envs": 1,
+    "finetune_lr": 5e-05,
+    "ppo": {
+      "n_steps": 64,
+      "n_envs": 8,
+      "epochs": 6,
+      "batch_size": 128,
+      "lr": 0.0003,
+      "lr_final": 5e-05,
+      "gamma": 0.8,
+      "gae_lambda": 0.95,
+      "clip_range": 0.2,
+      "clip_range_final": 0.05,
+      "value_coef": 0.5,
+      "max_grad_norm": 0.5,
+      "target_kl": 0.25,
+      "normalise_advantages": true,
+      "seed": 0
+    },
+    "reward": {
+      "w_speed": 1.0,
+      "w_comm": 0.3,
+      "w_idle": 0.3,
+      "w_regression": 1.0,
+      "w_failure": 10.0,
+      "use_speed": true,
+      "use_comm": true,
+      "use_idle": true,
+      "use_regression": true,
+      "use_failure": true,
+      "speed_clip": 3.0,
+      "device_cost": 0.01,
+      "cache_bonus": 0.0
+    },
+    "policy": {
+      "hidden": [
+        128,
+        128
+      ],
+      "activation": "tanh",
+      "obs_dim": 298,
+      "max_devices": 8,
+      "entropy_participation": 0.01,
+      "entropy_allocation": 0.003,
+      "entropy_discrete": 0.008,
+      "participation_bias": 0.5,
+      "allocation_bias": 0.5413
+    },
+    "classes": [],
+    "ablate": [],
+    "episode_length": 32,
+    "algorithm": "ppo",
+    "eval_every": 0,
+    "verify": false
+  },
+  "stages": [
+    {
+      "name": "behaviour-cloning",
+      "steps": 2048,
+      "wall_seconds": 2.25
+    },
+    {
+      "name": "cost-model-pretraining",
+      "steps": 4096,
+      "wall_seconds": 2.63,
+      "final_reward": -0.592,
+      "final_speedup": 1.01,
+      "history": [
+        {
+          "step": 256,
+          "iteration": 1,
+          "reward": -0.155,
+          "speedup": 1.43,
+          "policy_loss": 23.6152,
+          "value_loss": 3.0527,
+          "entropy": 0.0175,
+          "devices": 2.55,
+          "single_rate": 12.9
+        },
+        {
+          "step": 512,
+          "iteration": 2,
+          "reward": -0.233,
+          "speedup": 1.38,
+          "policy_loss": 2.3191,
+          "value_loss": 2.9227,
+          "entropy": 0.018,
+          "devices": 2.42,
+          "single_rate": 19.5
+        },
+        {
+          "step": 768,
+          "iteration": 3,
+          "reward": -0.167,
+          "speedup": 1.32,
+          "policy_loss": 0.4908,
+          "value_loss": 2.1978,
+          "entropy": 0.0187,
+          "devices": 2.29,
+          "single_rate": 25.0
+        },
+        {
+          "step": 1024,
+          "iteration": 4,
+          "reward": -0.19,
+          "speedup": 1.35,
+          "policy_loss": 0.0182,
+          "value_loss": 2.7895,
+          "entropy": 0.0198,
+          "devices": 2.31,
+          "single_rate": 23.8
+        },
+        {
+          "step": 1280,
+          "iteration": 5,
+          "reward": -0.397,
+          "speedup": 1.23,
+          "policy_loss": 0.1157,
+          "value_loss": 4.2795,
+          "entropy": 0.0209,
+          "devices": 2.25,
+          "single_rate": 25.0
+        },
+        {
+          "step": 1536,
+          "iteration": 6,
+          "reward": -0.43,
+          "speedup": 1.13,
+          "policy_loss": 0.2395,
+          "value_loss": 4.4191,
+          "entropy": 0.0215,
+          "devices": 2.08,
+          "single_rate": 27.3
+        },
+        {
+          "step": 1792,
+          "iteration": 7,
+          "reward": -0.341,
+          "speedup": 1.16,
+          "policy_loss": 0.2547,
+          "value_loss": 2.9443,
+          "entropy": 0.0206,
+          "devices": 2.04,
+          "single_rate": 31.6
+        },
+        {
+          "step": 2048,
+          "iteration": 8,
+          "reward": -0.248,
+          "speedup": 1.2,
+          "policy_loss": 0.2464,
+          "value_loss": 2.2023,
+          "entropy": 0.021,
+          "devices": 2.11,
+          "single_rate": 31.2
+        },
+        {
+          "step": 2304,
+          "iteration": 9,
+          "reward": -0.282,
+          "speedup": 1.14,
+          "policy_loss": 0.2144,
+          "value_loss": 1.6719,
+          "entropy": 0.0206,
+          "devices": 2.09,
+          "single_rate": 32.8
+        },
+        {
+          "step": 2560,
+          "iteration": 10,
+          "reward": -0.329,
+          "speedup": 1.09,
+          "policy_loss": 0.2353,
+          "value_loss": 1.9143,
+          "entropy": 0.0208,
+          "devices": 1.98,
+          "single_rate": 34.4
+        },
+        {
+          "step": 2816,
+          "iteration": 11,
+          "reward": -0.353,
+          "speedup": 1.07,
+          "policy_loss": 0.1853,
+          "value_loss": 2.2691,
+          "entropy": 0.0205,
+          "devices": 1.95,
+          "single_rate": 39.1
+        },
+        {
+          "step": 3072,
+          "iteration": 12,
+          "reward": -0.296,
+          "speedup": 1.09,
+          "policy_loss": 0.1459,
+          "value_loss": 1.3737,
+          "entropy": 0.0211,
+          "devices": 1.97,
+          "single_rate": 38.7
+        },
+        {
+          "step": 3328,
+          "iteration": 13,
+          "reward": -0.346,
+          "speedup": 1.08,
+          "policy_loss": 0.1296,
+          "value_loss": 1.9955,
+          "entropy": 0.0205,
+          "devices": 2.03,
+          "single_rate": 34.0
+        },
+        {
+          "step": 3584,
+          "iteration": 14,
+          "reward": -0.507,
+          "speedup": 1.0,
+          "policy_loss": 0.1148,
+          "value_loss": 3.2625,
+          "entropy": 0.0214,
+          "devices": 1.88,
+          "single_rate": 40.6
+        },
+        {
+          "step": 3840,
+          "iteration": 15,
+          "reward": -0.49,
+          "speedup": 1.03,
+          "policy_loss": 0.1817,
+          "value_loss": 3.2728,
+          "entropy": 0.0216,
+          "devices": 1.96,
+          "single_rate": 37.9
+        },
+        {
+          "step": 4096,
+          "iteration": 16,
+          "reward": -0.592,
+          "speedup": 1.01,
+          "policy_loss": 0.2064,
+          "value_loss": 4.021,
+          "entropy": 0.0211,
+          "devices": 1.96,
+          "single_rate": 34.8
+        },
+        {
+          "step": 4160,
+          "iteration": 17,
+          "reward": -0.756,
+          "speedup": 1.51,
+          "policy_loss": -0.0006,
+          "value_loss": 4.7399,
+          "entropy": 0.011,
+          "devices": 1.0,
+          "single_rate": 100.0
+        }
+      ]
+    },
+    {
+      "name": "hardware-finetuning",
+      "steps": 5,
+      "wall_seconds": 31.04
+    }
+  ]
+}

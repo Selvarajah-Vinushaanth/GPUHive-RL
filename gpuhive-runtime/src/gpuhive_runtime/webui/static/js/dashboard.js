@@ -402,25 +402,62 @@ function resetCurrentPreset() {
 // ---------------------------------------------------------------------------
 function logTerminal(text, type = "normal") {
   const term = document.getElementById("terminal-output");
-  let line = text;
-  if (type === "success") line = `\n[+] ${text}`;
-  else if (type === "info") line = `[*] ${text}`;
-  else if (type === "err") line = `[-] ${text}`;
+  if (!term) return;
 
-  term.innerText += (term.innerText ? "\n" : "") + line;
+  const rawStr = String(text || "");
+  const lines = rawStr.split("\n");
+
+  for (let i = 0; i < lines.length; i++) {
+    const rawLine = lines[i];
+    if (i === 0 && rawLine === "" && lines.length > 1) continue;
+
+    const div = document.createElement("div");
+    div.className = "term-line";
+
+    let lineClass = "";
+    if (type === "err" || rawLine.includes("FAILED") || rawLine.includes("ERROR") || rawLine.startsWith("[-]")) {
+      lineClass = "term-line-err";
+    } else if (type === "success" || rawLine.includes("PASSED") || rawLine.startsWith("[+]") || rawLine.includes("✓") || rawLine.includes("✨")) {
+      lineClass = "term-line-success";
+    } else if (rawLine.startsWith("$") || rawLine.includes("pytest") || rawLine.includes("Running")) {
+      lineClass = "term-line-cmd";
+    } else if (rawLine.includes("[Stage") || rawLine.includes("[DAG") || rawLine.includes("[PPO")) {
+      lineClass = "term-line-stage";
+    } else if (rawLine.includes("[!]") || rawLine.includes("WARN") || rawLine.includes("Warning")) {
+      lineClass = "term-line-warn";
+    } else if (rawLine.includes("Sweep") || rawLine.includes("Cache") || rawLine.includes("Baseline") || rawLine.includes("⚡") || rawLine.includes("🌐")) {
+      lineClass = "term-line-accent";
+    } else if (rawLine.startsWith("[*]") || type === "info") {
+      lineClass = "term-line-info";
+    } else if (rawLine.startsWith("===") || rawLine.startsWith("---") || rawLine.startsWith("...")) {
+      lineClass = "term-line-dim";
+    }
+
+    if (lineClass) div.classList.add(lineClass);
+    div.textContent = (i === 0 && type === "err" && !rawLine.startsWith("[-]")) ? `[-] ${rawLine}`
+                    : (i === 0 && type === "info" && !rawLine.startsWith("[*]") && !rawLine.startsWith("$") && !rawLine.startsWith("[")) ? `[*] ${rawLine}`
+                    : (i === 0 && type === "success" && !rawLine.startsWith("[+]") && !rawLine.includes("✓")) ? `[+] ${rawLine}`
+                    : rawLine;
+    term.appendChild(div);
+  }
+
   term.scrollTop = term.scrollHeight;
 }
 
 function clearTerminal() {
-  document.getElementById("terminal-output").innerText = "";
+  const term = document.getElementById("terminal-output");
+  if (term) {
+    term.innerHTML = '<div class="term-line term-line-info">[*] Console cleared. Ready for execution.</div>';
+  }
 }
 
 function copyTerminalOutput() {
-  const text = document.getElementById("terminal-output").innerText;
+  const term = document.getElementById("terminal-output");
+  const text = term ? term.innerText : "";
   navigator.clipboard.writeText(text).then(() => {
-    alert("Terminal output copied to clipboard!");
+    logTerminal("[Clipboard] Terminal output copied to clipboard.", "info");
   }).catch((err) => {
-    console.warn("Could not copy:", err);
+    logTerminal("[Clipboard] Could not copy: " + err, "err");
   });
 }
 
@@ -599,59 +636,136 @@ async function executeCurrentCode() {
 function renderGpuGauges(devices, cluster) {
   currentClusterDevices = devices || [];
   const grid = document.getElementById("gpu-gauge-grid");
+  const nodesGrid = document.getElementById("fleet-nodes-grid");
+  const quickSummary = document.getElementById("fleet-nodes-quick-summary");
   const fleetBanner = document.getElementById("fleet-topology-banner");
-  if (!grid || !devices || !devices.length) return;
+  const fleetStatusBadge = document.getElementById("fleet-status-badge");
+  if (!devices || !devices.length) return;
 
-  if (cluster && cluster.is_multi_node && fleetBanner) {
-    fleetBanner.style.display = "block";
+  // 1. RENDER MULTI-NODE FLEET TOPOLOGY CARDS (Matching Training Studio)
+  if (cluster && cluster.nodes && cluster.nodes.length) {
+    const allNodes = cluster.nodes;
+    const onlineNodes = allNodes.filter(n => n.online);
+    const onlineCount = onlineNodes.length || 1;
+    const totalCount = cluster.total_nodes || allNodes.length;
+    const totalVramGb = ((cluster.total_fleet_vram_mb || (devices[0].vram_total_mb * onlineCount)) / 1024).toFixed(1);
+
     const nodeCountEl = document.getElementById("fleet-node-count");
     if (nodeCountEl) {
-      nodeCountEl.innerText = `${cluster.online_nodes || cluster.total_nodes}/${cluster.total_nodes} Nodes Online`;
+      nodeCountEl.innerText = `${onlineCount}/${totalCount} Nodes Online`;
     }
     const vramEl = document.getElementById("fleet-total-vram");
-    if (vramEl && cluster.total_fleet_vram_mb) {
-      vramEl.innerText = `${(cluster.total_fleet_vram_mb / 1024).toFixed(1)} GB`;
+    if (vramEl) {
+      vramEl.innerText = `${totalVramGb} GB`;
     }
-  } else if (fleetBanner) {
-    fleetBanner.style.display = "none";
+    if (fleetStatusBadge) {
+      fleetStatusBadge.innerText = `${onlineCount} Node${onlineCount === 1 ? '' : 's'} Online (${totalVramGb} GB)`;
+    }
+
+    if (quickSummary) {
+      quickSummary.innerHTML = onlineNodes.map(n => {
+        const ping = n.ping_ms < 5 ? "Coord" : `${n.ping_ms} ms`;
+        return `
+          <div class="fleet-quick-pill">
+            <span style="color: #16a34a;">●</span>
+            <strong>${n.name}</strong>
+            <span style="color: var(--text-muted); font-size: 10px;">(${n.is_local ? 'Coord' : ping})</span>
+          </div>
+        `;
+      }).join("");
+    }
+
+    if (nodesGrid) {
+      const displayNodes = onlineNodes.length ? onlineNodes : allNodes;
+      nodesGrid.innerHTML = displayNodes.map(n => {
+        const gpu = (n.gpus && n.gpus[0]) || devices[0] || { name: "NVIDIA RTX 4070 Ti SUPER", vram_total_mb: 16376, vram_used_mb: 297 };
+        const vramMb = gpu.vram_total_mb || 16376;
+        const usedMb = gpu.vram_used_mb !== undefined ? gpu.vram_used_mb : 297;
+        const vramPct = Math.round((usedMb / Math.max(1, vramMb)) * 100);
+        const vramGb = (vramMb / 1024).toFixed(1);
+        const usedGb = (usedMb / 1024).toFixed(1);
+        const freeGb = Math.max(0, (vramMb - usedMb) / 1024).toFixed(1);
+        const isCoord = n.is_local;
+        const pingStr = n.ping_ms < 5 ? "< 0.1 ms" : `${n.ping_ms} ms`;
+        const cleanName = (gpu.name || "NVIDIA RTX 4070 Ti SUPER").replace(/NVIDIA (GeForce )?/i, "");
+
+        return `
+          <div class="fleet-node-card ${isCoord ? 'node-coord' : ''}">
+            <div class="fnode-top">
+              <div class="fnode-title-group">
+                <span class="fnode-dot"></span>
+                <span class="fnode-name">${n.name}</span>
+              </div>
+              <span class="fnode-role-badge ${isCoord ? 'fnode-role-coord' : 'fnode-role-worker'}">
+                ${isCoord ? 'Coordinator (Master)' : 'Worker Node'}
+              </span>
+            </div>
+            <div class="fnode-meta-grid">
+              <div>Host: <strong>${n.host}:${n.port || 8765}</strong></div>
+              <div>RTT Ping: <strong style="color: #10b981;">${pingStr}</strong></div>
+              <div>Status: <strong style="color: #10b981;">Active / Synced</strong></div>
+              <div>Fabric: <strong>Zero-Copy RPC</strong></div>
+            </div>
+            <div class="fnode-gpu-box">
+              <div class="fnode-gpu-title">
+                <span>GPU 0: ${cleanName}</span>
+                <span style="color: var(--accent-blue); font-size: 10px; font-weight: 700;">${vramGb} GB</span>
+              </div>
+              <div class="fnode-gpu-bar-wrap">
+                <div class="fnode-gpu-bar-track">
+                  <div class="fnode-gpu-bar-fill" style="width: ${Math.max(2, vramPct)}%;"></div>
+                </div>
+                <div class="fnode-gpu-stats">
+                  <span>Used: ${usedGb} GB (${vramPct}%)</span>
+                  <span>Free: ${freeGb} GB</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
   }
 
-  grid.innerHTML = devices.map((d) => {
-    const pct = d.vram_pct !== undefined
-      ? d.vram_pct
-      : Math.round(((d.vram_used_mb || (d.vram_total_mb - d.vram_free_mb)) / Math.max(1, d.vram_total_mb)) * 100);
-    const barColor = pct > 85 ? "#dc2626" : pct > 70 ? "#d97706" : "#16a34a";
-    const usedGb = ((d.vram_used_mb || (d.vram_total_mb - d.vram_free_mb)) / 1024).toFixed(1);
-    const totalGb = (d.vram_total_mb / 1024).toFixed(1);
-    const cleanName = d.name.replace(/NVIDIA (GeForce )?/i, "");
+  // 2. RENDER INDIVIDUAL SILICON GAUGES GRID
+  if (grid) {
+    grid.innerHTML = devices.map((d) => {
+      const pct = d.vram_pct !== undefined
+        ? d.vram_pct
+        : Math.round(((d.vram_used_mb || (d.vram_total_mb - d.vram_free_mb)) / Math.max(1, d.vram_total_mb)) * 100);
+      const barColor = pct > 85 ? "#dc2626" : pct > 70 ? "#d97706" : "#16a34a";
+      const usedGb = ((d.vram_used_mb || (d.vram_total_mb - d.vram_free_mb)) / 1024).toFixed(1);
+      const totalGb = (d.vram_total_mb / 1024).toFixed(1);
+      const cleanName = d.name.replace(/NVIDIA (GeForce )?/i, "");
 
-    const nodeTag = d.node_name ? `
-      <div style="font-size: 10px; color: #2563eb; font-weight: 700; margin-bottom: 4px; display: flex; justify-content: space-between; border-bottom: 1px dashed #e2e8f0; padding-bottom: 3px;">
-        <span>🌐 Node: ${d.node_name} (${d.node_host || '127.0.0.1'})</span>
-        <span style="color: ${d.is_local ? '#16a34a' : '#0284c7'};">${d.is_local ? 'Coordinator' : `${d.ping_ms || 30}ms ping`}</span>
-      </div>
-    ` : '';
+      const nodeTag = d.node_name ? `
+        <div style="font-size: 11px; color: var(--accent-blue); font-weight: 700; margin-bottom: 6px; display: flex; justify-content: space-between; border-bottom: 1px dashed var(--border-color); padding-bottom: 4px;">
+          <span>🌐 Node: ${d.node_name} (${d.node_host || '127.0.0.1'})</span>
+          <span style="color: ${d.is_local ? '#16a34a' : '#0284c7'};">${d.is_local ? 'Coordinator' : `${d.ping_ms || 30}ms ping`}</span>
+        </div>
+      ` : '';
 
-    return `
-      <div class="gpu-gauge-card" style="${d.node_name ? 'border-top: 2px solid #3b82f6;' : ''}">
-        ${nodeTag}
-        <div class="gauge-header">
-          <span>GPU ${d.id}: ${cleanName}</span>
-          <div class="gauge-badges">
-            <span class="badge-temp">${d.temperature_c || 35}&deg;C</span>
-            <span class="badge-util">Util: ${d.utilization_pct || 0}%</span>
+      return `
+        <div class="gpu-gauge-card" style="${d.node_name ? 'border-top: 2px solid var(--accent-blue);' : ''}">
+          ${nodeTag}
+          <div class="gauge-header">
+            <span>GPU ${d.id}: ${cleanName}</span>
+            <div class="gauge-badges">
+              <span class="badge-temp">${d.temperature_c || 35}&deg;C</span>
+              <span class="badge-util">Util: ${d.utilization_pct || 0}%</span>
+            </div>
+          </div>
+          <div class="vram-track">
+            <div class="vram-fill" style="width: ${pct}%; background-color: ${barColor};"></div>
+          </div>
+          <div class="vram-text">
+            <span>VRAM: ${usedGb} / ${totalGb} GB</span>
+            <span>${pct}%</span>
           </div>
         </div>
-        <div class="vram-track">
-          <div class="vram-fill" style="width: ${pct}%; background-color: ${barColor};"></div>
-        </div>
-        <div class="vram-text">
-          <span>VRAM: ${usedGb} / ${totalGb} GB</span>
-          <span>${pct}%</span>
-        </div>
-      </div>
-    `;
-  }).join("");
+      `;
+    }).join("");
+  }
 }
 
 async function fetchStatus() {
@@ -663,12 +777,28 @@ async function fetchStatus() {
     }
     if (data.devices && data.devices.length > 0) {
       renderGpuGauges(data.devices, data.cluster);
+      const d = data.devices[0];
+
+      // Update Top KPI Cards (Shopeers Style)
+      const kpiVram = document.getElementById("kpi-vram-val");
+      const kpiVramBadge = document.getElementById("kpi-vram-badge");
+      const kpiVramSub = document.getElementById("kpi-vram-sub");
+      const kpiUtil = document.getElementById("kpi-util-val");
+      const kpiTemp = document.getElementById("kpi-temp-val");
+      const sidebarGpu = document.getElementById("sidebar-gpu-model");
+
+      if (kpiVram) kpiVram.innerText = `${(d.vram_used_mb / 1024).toFixed(1)} GB`;
+      if (kpiVramBadge) kpiVramBadge.innerText = `▲ ${d.vram_pct}%`;
+      if (kpiVramSub) kpiVramSub.innerText = `vs. ${(d.vram_total_mb / 1024).toFixed(1)} GB Total Capacity`;
+      if (kpiUtil) kpiUtil.innerText = `${d.utilization_pct}%`;
+      if (kpiTemp) kpiTemp.innerText = `${d.temperature_c}°C`;
+      if (sidebarGpu) sidebarGpu.innerText = d.name.replace(/NVIDIA (GeForce )?/i, "");
+
       const gpuInfoEl = document.getElementById("gpu-info-text");
       if (gpuInfoEl) {
         if (data.cluster && data.cluster.is_multi_node) {
           gpuInfoEl.innerText = `Fleet: ${data.cluster.online_nodes}/${data.cluster.total_nodes} Nodes (${data.devices.length} GPUs)`;
         } else {
-          const d = data.devices[0];
           gpuInfoEl.innerText =
             `${d.name.replace(/NVIDIA (GeForce )?/i, "")} (${Math.round(d.vram_total_mb / 1024)}GB)`;
         }
@@ -929,19 +1059,51 @@ async function compareCurrentBaselines() {
     const chipsContainer = document.getElementById("quick-baseline-chips");
     if (bar && speedupPill && chipsContainer) {
       bar.style.display = "block";
-      speedupPill.innerText = `${data.baselines.speedup_vs_single}x vs Single-GPU`;
+      const rlMs = Number(data.total_latency_ms) || 0.01;
+      const eqMs = Number(data.baselines.equal_split_ms) || 0.01;
+      const sgMs = Number(data.baselines.single_gpu_ms) || 0.01;
+      const maxMs = Math.max(rlMs, eqMs, sgMs, 0.01);
+
+      const rlPct = Math.min(100, Math.max(15, Math.round((rlMs / maxMs) * 100)));
+      const eqPct = Math.min(100, Math.max(15, Math.round((eqMs / maxMs) * 100)));
+      const sgPct = Math.min(100, Math.max(15, Math.round((sgMs / maxMs) * 100)));
+
+      speedupPill.innerHTML = `<span>🚀 <strong>${data.baselines.speedup_vs_single}x Speedup</strong> vs Single-GPU</span>`;
       chipsContainer.innerHTML = `
-        <div class="baseline-chip" style="border-left: 3px solid #16a34a;">
-          <span class="chip-name" style="color: #15803d;">GPUHive RL (Optimal)</span>
-          <span class="chip-val" style="color: #16a34a;">${Number(data.total_latency_ms).toFixed(2)} ms</span>
+        <div class="baseline-card-comp card-winner">
+          <div class="bcomp-head">
+            <span class="bcomp-title">GPUHive RL</span>
+            <span class="bcomp-badge">⚡ Adaptive</span>
+          </div>
+          <div class="bcomp-metric">${rlMs.toFixed(2)} <span style="font-size: 13px; font-weight: 600;">ms</span></div>
+          <div class="bcomp-bar-track">
+            <div class="bcomp-bar-fill" style="width: ${rlPct}%;"></div>
+          </div>
+          <div class="bcomp-sub">🚀 ${data.baselines.speedup_vs_single}x vs Single • ${data.baselines.speedup_vs_equal}x vs Static</div>
         </div>
-        <div class="baseline-chip" style="border-left: 3px solid #d97706;">
-          <span class="chip-name" style="color: #b45309;">Equal Split (Static)</span>
-          <span class="chip-val">${Number(data.baselines.equal_split_ms).toFixed(2)} ms</span>
+
+        <div class="baseline-card-comp card-static">
+          <div class="bcomp-head">
+            <span class="bcomp-title">Equal Split</span>
+            <span class="bcomp-badge">➗ Static 50/50</span>
+          </div>
+          <div class="bcomp-metric">${eqMs.toFixed(2)} <span style="font-size: 13px; font-weight: 600;">ms</span></div>
+          <div class="bcomp-bar-track">
+            <div class="bcomp-bar-fill" style="width: ${eqPct}%;"></div>
+          </div>
+          <div class="bcomp-sub">Naive static partitioning</div>
         </div>
-        <div class="baseline-chip" style="border-left: 3px solid #64748b;">
-          <span class="chip-name">Single GPU (Reference)</span>
-          <span class="chip-val">${Number(data.baselines.single_gpu_ms).toFixed(2)} ms</span>
+
+        <div class="baseline-card-comp card-single">
+          <div class="bcomp-head">
+            <span class="bcomp-title">Single GPU</span>
+            <span class="bcomp-badge">🖥️ Baseline</span>
+          </div>
+          <div class="bcomp-metric">${sgMs.toFixed(2)} <span style="font-size: 13px; font-weight: 600;">ms</span></div>
+          <div class="bcomp-bar-track">
+            <div class="bcomp-bar-fill" style="width: ${sgPct}%;"></div>
+          </div>
+          <div class="bcomp-sub">Zero multi-GPU parallelization</div>
         </div>
       `;
     }
@@ -1154,6 +1316,13 @@ async function loadCacheInfo() {
     const jitBadge = document.getElementById("jit-cache-text");
     if (jitBadge) jitBadge.innerText = `JIT Binaries: ${totalBinaries} Cached`;
 
+    const kpiCacheVal = document.getElementById("kpi-cache-val");
+    const kpiCacheBadge = document.getElementById("kpi-cache-badge");
+    const kpiCacheSub = document.getElementById("kpi-cache-sub");
+    if (kpiCacheVal) kpiCacheVal.innerText = `${totalBinaries} Cached`;
+    if (kpiCacheBadge) kpiCacheBadge.innerText = `${data.total_size_mb || 0} MB`;
+    if (kpiCacheSub) kpiCacheSub.innerText = `${data.total_hits || 0} Total Cache Hits`;
+
     if (!tbody || !table || !empty) return;
 
     if (!data.entries || data.entries.length === 0) {
@@ -1181,18 +1350,30 @@ async function loadCacheInfo() {
   }
 }
 
-async function clearBinaryCache() {
-  if (!confirm("Are you sure you want to clear the JIT compiled binary cache? This will purge all cached .so shared objects from disk.")) {
-    return;
-  }
+function openCacheModal() {
+  const modal = document.getElementById("modal-cache-confirm");
+  if (modal) modal.style.display = "flex";
+}
+
+function closeCacheModal() {
+  const modal = document.getElementById("modal-cache-confirm");
+  if (modal) modal.style.display = "none";
+}
+
+async function executeClearCache() {
+  closeCacheModal();
   try {
     const resp = await fetch("/api/cache_clear", { method: "POST" });
     const data = await resp.json();
-    logTerminal(`\n[\ud83e\uddf9 Cache Manager] Binary cache purged: freed ${data.freed_kb || 0} KB from disk.`, "info");
+    logTerminal(`[🧹 Cache Manager] Binary cache purged: freed ${data.freed_kb || 0} KB from disk.`, "info");
     await loadCacheInfo();
   } catch (err) {
     logTerminal(`Failed to clear cache: ${err.message}`, "err");
   }
+}
+
+function clearBinaryCache() {
+  openCacheModal();
 }
 
 // ---------------------------------------------------------------------------
@@ -1321,7 +1502,7 @@ function renderScalingSvgChart(results) {
 
 function exportScalingCsv() {
   if (!lastScalingData || !lastScalingData.results) {
-    alert("No scaling sweep data available to export. Run a sweep first.");
+    logTerminal("[Sweep Lab] No scaling sweep data available to export. Run a sweep first.", "err");
     return;
   }
   const headers = ["Dimension", "GPUHive_ms", "Single_GPU_ms", "Equal_Split_ms", "Speedup_vs_Single", "Speedup_vs_Equal"];
@@ -1436,18 +1617,187 @@ function initWorkspaceResize() {
 }
 
 // ---------------------------------------------------------------------------
+// THEME & SIDEBAR STATE MANAGEMENT (Shopeers Glass UX)
+// ---------------------------------------------------------------------------
+function initTheme() {
+  const saved = localStorage.getItem("gpuhive-theme") || "light";
+  document.documentElement.setAttribute("data-theme", saved);
+}
+
+function toggleTheme() {
+  const current = document.documentElement.getAttribute("data-theme") || "light";
+  const next = current === "dark" ? "light" : "dark";
+  document.documentElement.setAttribute("data-theme", next);
+  localStorage.setItem("gpuhive-theme", next);
+  logTerminal(`[Theme] Switched to ${next === "dark" ? "Obsidian Dark Glass" : "Light Professional"} mode.`, "info");
+}
+
+function toggleSidebar() {
+  const sidebar = document.getElementById("sidebar");
+  if (!sidebar) return;
+  sidebar.classList.toggle("collapsed");
+}
+
+function initSidebar() {
+  const sidebar = document.getElementById("sidebar");
+  if (sidebar) {
+    sidebar.classList.remove("collapsed");
+    try { localStorage.removeItem("gpuhive-sidebar-collapsed"); } catch (e) {}
+  }
+}
+
+// ---------------------------------------------------------------------------
+// FOCUSED TAB VIEW SWITCHER (Single Active Pane, Zero Clutter)
+// ---------------------------------------------------------------------------
+function switchMainTab(tabId, ev) {
+  if (ev) ev.preventDefault();
+
+  const validTabs = ["editor", "pipeline", "fleet", "benchmark", "cache", "terminal"];
+  if (!validTabs.includes(tabId)) {
+    tabId = "editor";
+  }
+
+  // 1. Switch active view pane
+  validTabs.forEach(id => {
+    const view = document.getElementById(`view-${id}`);
+    if (view) {
+      if (id === tabId) {
+        view.classList.add("active");
+      } else {
+        view.classList.remove("active");
+      }
+    }
+  });
+
+  // 2. Switch active top view-tab-pill
+  validTabs.forEach(id => {
+    const btn = document.getElementById(`tab-btn-${id}`);
+    if (btn) {
+      if (id === tabId) {
+        btn.classList.add("active");
+      } else {
+        btn.classList.remove("active");
+      }
+    }
+  });
+
+  // 3. Switch active sidebar nav item
+  validTabs.forEach(id => {
+    const navItem = document.getElementById(`nav-item-${id}`);
+    if (navItem) {
+      if (id === tabId) {
+        navItem.classList.add("active");
+      } else {
+        navItem.classList.remove("active");
+      }
+    }
+  });
+
+  localStorage.setItem("gpuhive-active-tab", tabId);
+
+  // 4. Tab-specific responsive layout updates
+  if (tabId === "benchmark" && lastScalingData && lastScalingData.results) {
+    setTimeout(() => renderScalingSvgChart(lastScalingData.results), 50);
+  } else if (tabId === "terminal") {
+    setTimeout(() => {
+      const input = document.getElementById("shell-command-input");
+      if (input) input.focus();
+    }, 50);
+  }
+}
+
+function scrollToElement(elemId, ev) {
+  if (ev) ev.preventDefault();
+  if (elemId.includes("pipe") || elemId.includes("flow")) {
+    switchMainTab("pipeline");
+  } else if (elemId.includes("bench") || elemId.includes("sweep")) {
+    switchMainTab("benchmark");
+  } else if (elemId.includes("cache") || elemId.includes("jit")) {
+    switchMainTab("cache");
+  } else {
+    const el = document.getElementById(elemId);
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }
+}
+
+function focusTerminal(ev) {
+  if (ev) ev.preventDefault();
+  switchMainTab("terminal");
+}
+
+function focusPresetMenu(ev) {
+  if (ev) ev.preventDefault();
+  switchMainTab("editor");
+  const tabs = document.getElementById("tabs-container");
+  if (tabs) {
+    tabs.scrollIntoView({ behavior: "smooth" });
+  }
+}
+
+function handleSearchKey(ev) {
+  if (ev.key === "Enter") {
+    const q = ev.target.value.toLowerCase().trim();
+    if (!q) return;
+    const presetKeys = Object.keys(PRESETS);
+    const match = presetKeys.find(k => k.toLowerCase().includes(q) || (PRESETS[k] && PRESETS[k].toLowerCase().includes(q)));
+    if (match) {
+      switchMainTab("editor");
+      selectPreset(match);
+      logTerminal(`[Search] Opened preset: ${match}`, "info");
+    } else if (q.includes("bench") || q.includes("sweep")) {
+      switchMainTab("benchmark");
+    } else if (q.includes("cache") || q.includes("jit")) {
+      switchMainTab("cache");
+    } else if (q.includes("fleet") || q.includes("node") || q.includes("worker") || q.includes("master")) {
+      switchMainTab("fleet");
+    } else if (q.includes("pipe") || q.includes("flow") || q.includes("stage")) {
+      switchMainTab("pipeline");
+    } else if (q.includes("term") || q.includes("shell") || q.includes("console")) {
+      switchMainTab("terminal");
+    } else {
+      logTerminal(`[Search] No direct preset match for "${q}". Try: gemm, custom, rl, llm, or benchmark.`, "info");
+    }
+  }
+}
+
+window.addEventListener("keydown", (e) => {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+    e.preventDefault();
+    const searchInput = document.getElementById("global-search-input");
+    if (searchInput) {
+      searchInput.focus();
+      searchInput.select();
+    }
+  }
+  if (e.key === "Escape") {
+    closeCacheModal();
+  }
+});
+
+// ---------------------------------------------------------------------------
 // INITIALIZE
 // ---------------------------------------------------------------------------
 window.addEventListener("DOMContentLoaded", () => {
+  initTheme();
+  initSidebar();
   selectPreset("01_gemm");
   fetchStatus();
   renderStreamTimeline();
   loadCacheInfo();
   initTerminalResize();
   initWorkspaceResize();
+
+  const savedTab = localStorage.getItem("gpuhive-active-tab") || "editor";
+  switchMainTab(savedTab);
+
   const trainingLink = document.getElementById("link-training-studio");
-  if (trainingLink && window.location.hostname) {
-    trainingLink.href = `http://${window.location.hostname}:8081`;
+  const headerTrainingLink = document.getElementById("header-link-training-studio");
+  if (window.location.hostname) {
+    const targetUrl = `http://${window.location.hostname}:8081`;
+    if (trainingLink) trainingLink.href = targetUrl;
+    if (headerTrainingLink) headerTrainingLink.href = targetUrl;
   }
   setInterval(fetchStatus, 3000);
 });

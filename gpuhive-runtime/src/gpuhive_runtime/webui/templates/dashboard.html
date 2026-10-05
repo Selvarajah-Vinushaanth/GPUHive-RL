@@ -1,483 +1,781 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>GPUHive Studio - Transparent Multi-GPU Execution &amp; Pipeline Visualizer</title>
+  <title>GPUHive Operations Studio - Transparent Multi-GPU Execution &amp; Pipeline Visualizer</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/css/dashboard.css">
 </head>
 <body>
 
-<div class="app-root">
-  <!-- TOP APPLICATION BAR -->
-  <header class="header">
-    <div class="header-left">
-      <div class="logo-badge">
-        <div class="logo-icon">H</div>
-        <span>GPUHive Studio</span>
+<div class="app-layout">
+  <!-- LEFT SIDEBAR NAVIGATION RAIL -->
+  <aside class="sidebar" id="sidebar">
+    <div class="sidebar-header">
+      <div class="brand-box">
+        <div class="brand-icon">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="12 2 2 7 12 12 22 7 12 2"></polygon>
+            <polyline points="2 17 12 22 22 17"></polyline>
+            <polyline points="2 12 12 17 22 12"></polyline>
+          </svg>
+        </div>
+        <div class="brand-title-wrap">
+          <span class="brand-title">GPUHive</span>
+          <span class="brand-badge">STUDIO</span>
+        </div>
       </div>
-      <span class="app-subtitle">Transparent Multi-GPU Runtime &amp; Intelligent Decision Plane Visualizer</span>
+      <button class="sidebar-toggle-btn" id="sidebar-toggle-btn" onclick="toggleSidebar()" title="Toggle Sidebar">
+        <span class="toggle-icon-collapse" title="Collapse sidebar">&lt;</span>
+        <span class="toggle-icon-expand" title="Expand sidebar">&gt;</span>
+      </button>
     </div>
-    <div class="header-right">
-      <div class="status-pill" id="header-cluster-pill">
-        <span class="status-dot"></span>
-        <span id="gpu-info-text">NVIDIA RTX 4070 Ti SUPER (16GB)</span>
-      </div>
-      <div class="status-pill"><span>CUDA 12.8</span></div>
-      <div class="status-pill"><span id="jit-cache-text">JIT Binaries: Loaded</span></div>
-      <a id="link-training-studio" href="http://localhost:8081" target="_blank" class="btn btn-secondary" style="text-decoration: none; padding: 4px 10px; font-size: 11px; display: inline-flex; align-items: center; gap: 6px; border-color: rgba(168, 85, 247, 0.4); color: #c084fc;" title="Open RL Training Studio">
-        <span>🧠 RL Training Studio (:8081)</span>
+
+    <div class="sidebar-nav">
+      <div class="nav-group-label">WORKSPACE TABS</div>
+      <a href="#editor" class="nav-item active" id="nav-item-editor" onclick="switchMainTab('editor', event)">
+        <svg class="nav-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="16 18 22 12 16 6"></polyline>
+          <polyline points="8 6 2 12 8 18"></polyline>
+        </svg>
+        <span class="nav-label">Code Studio</span>
+        <span class="nav-counter">7</span>
+      </a>
+
+      <a href="#pipeline" class="nav-item" id="nav-item-pipeline" onclick="switchMainTab('pipeline', event)">
+        <svg class="nav-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="10"></circle>
+          <polyline points="12 6 12 12 16 14"></polyline>
+        </svg>
+        <span class="nav-label">Pipeline Visualizer</span>
+      </a>
+
+      <a href="#fleet" class="nav-item" id="nav-item-fleet" onclick="switchMainTab('fleet', event)">
+        <svg class="nav-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="10"></circle>
+          <line x1="2" y1="12" x2="22" y2="12"></line>
+          <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
+        </svg>
+        <span class="nav-label">Cluster Fleet</span>
+      </a>
+
+      <a href="#benchmark" class="nav-item" id="nav-item-benchmark" onclick="switchMainTab('benchmark', event)">
+        <svg class="nav-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="18" y1="20" x2="18" y2="10"></line>
+          <line x1="12" y1="20" x2="12" y2="4"></line>
+          <line x1="6" y1="20" x2="6" y2="14"></line>
+        </svg>
+        <span class="nav-label">Benchmark Lab</span>
+      </a>
+
+      <a href="#cache" class="nav-item" id="nav-item-cache" onclick="switchMainTab('cache', event)">
+        <svg class="nav-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <ellipse cx="12" cy="5" rx="9" ry="3"></ellipse>
+          <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"></path>
+          <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"></path>
+        </svg>
+        <span class="nav-label">Binary Storage</span>
+      </a>
+
+      <a href="#terminal" class="nav-item" id="nav-item-terminal" onclick="switchMainTab('terminal', event)">
+        <svg class="nav-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="4 17 10 11 4 5"></polyline>
+          <line x1="12" y1="19" x2="20" y2="19"></line>
+        </svg>
+        <span class="nav-label">Terminal Console</span>
+      </a>
+
+      <div class="nav-group-label" style="margin-top: 14px;">EXTERNAL SUITE</div>
+      <a id="link-training-studio" href="http://localhost:8081" target="_blank" class="nav-item nav-item-special" title="Open GPUHive Reinforcement Learning Training Studio">
+        <span class="nav-special-dot">🧠</span>
+        <span class="nav-label">RL Training Studio</span>
+        <span class="nav-port-pill">:8081</span>
       </a>
     </div>
-  </header>
 
-  <!-- MAIN 2-PANE WORKSPACE -->
-  <main class="workspace">
-    <!-- LEFT PANE: CODE EDITOR -->
-    <section class="editor-pane">
-      <nav class="tabs-bar" id="tabs-container">
-        <button class="editor-tab active" data-preset="01_gemm" onclick="selectPreset('01_gemm')">
-          <span class="tab-py-icon">py</span>
-          <span>01_standard_gemm.py</span>
-        </button>
-        <button class="editor-tab" data-preset="02_custom" onclick="selectPreset('02_custom')">
-          <span class="tab-py-icon">py</span>
-          <span>02_custom_kernel.py</span>
-        </button>
-        <button class="editor-tab" data-preset="03_rl" onclick="selectPreset('03_rl')">
-          <span class="tab-py-icon">py</span>
-          <span>03_inspect_rl.py</span>
-        </button>
-        <button class="editor-tab" data-preset="04_llm" onclick="selectPreset('04_llm')">
-          <span class="tab-py-icon">py</span>
-          <span>04_llm_codegen.py</span>
-        </button>
-        <button class="editor-tab" data-preset="06_pytorch" onclick="selectPreset('06_pytorch')">
-          <span class="tab-py-icon">py</span>
-          <span>06_pytorch_interop.py</span>
-        </button>
-        <button class="editor-tab" data-preset="07_cluster" onclick="selectPreset('07_cluster')">
-          <span class="tab-py-icon">py</span>
-          <span>07_multi_node.py</span>
-        </button>
-        <button class="editor-tab" data-preset="scratchpad" onclick="selectPreset('scratchpad')">
-          <span class="tab-py-icon">py</span>
-          <span>scratchpad.py</span>
-        </button>
-      </nav>
-
-      <div class="editor-toolbar">
-        <div class="toolbar-left">
-          <button id="run-btn" class="btn btn-run" onclick="executeCurrentCode()">
-            <span>▶ Run on GPU</span>
-          </button>
-          <button id="compare-btn" class="btn btn-secondary" onclick="compareCurrentBaselines()" title="Compare current workload against Single-GPU &amp; Equal-Split baselines">
-            <span>⚡ Compare Baselines</span>
-          </button>
-          <button class="btn btn-secondary" onclick="resetCurrentPreset()">
-            <span>↺ Reset Code</span>
-          </button>
-          <button class="btn btn-secondary" onclick="clearTerminal()">
-            <span>Clear Output</span>
-          </button>
-
+    <!-- PROMOTED HARDWARE STATUS CARD (Shopeers Style) -->
+    <div class="sidebar-bottom-promo">
+      <div class="promo-card">
+        <div class="promo-icon-wrap">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="2" width="20" height="8" rx="2" ry="2"></rect>
+            <rect x="2" y="14" width="20" height="8" rx="2" ry="2"></rect>
+            <line x1="6" y1="6" x2="6.01" y2="6"></line>
+            <line x1="6" y1="18" x2="6.01" y2="18"></line>
+          </svg>
         </div>
-        <div class="toolbar-status">
-          <div class="status-running-spinner" id="run-spinner"></div>
-          <span id="run-status-text">Ready</span>
+        <div class="promo-content">
+          <div class="promo-title">Hardware Node</div>
+          <div class="promo-desc" id="sidebar-gpu-model">RTX 4070 Ti SUPER</div>
+          <div class="promo-specs">16GB VRAM &bull; CUDA 12.8</div>
+        </div>
+        <div class="promo-status-badge">
+          <span class="status-dot"></span> Online &bull; sm_89
         </div>
       </div>
-
-      <div class="editor-body">
-        <div class="line-gutter" id="line-gutter">1</div>
-        <textarea id="code-area" class="code-area" spellcheck="false" wrap="off"></textarea>
-      </div>
-    </section>
-
-    <!-- VERTICAL RESIZE HANDLE (DRAG LEFT / RIGHT) -->
-    <div id="workspace-resize-handle" class="workspace-splitter" title="Drag left/right to resize panes (Double-click to reset 50/50)">
-      <div class="splitter-grip"></div>
     </div>
+  </aside>
 
-    <!-- RIGHT PANE: PIPELINE VISUALIZER & OUTPUT -->
-    <section class="visualizer-pane">
-      <div class="pipeline-scroll-area">
-        <!-- LIVE GPU CLUSTER TELEMETRY -->
-        <div class="telemetry-section">
-          <div class="section-header">
-            <div style="display: flex; align-items: center; gap: 8px;">
-              <span class="status-dot"></span>
-              <span class="section-title">Live GPU Memory &amp; Hardware Telemetry</span>
-            </div>
-            <span class="telemetry-poll-badge">● Auto-polling 3s</span>
-          </div>
-          <!-- FLEET TOPOLOGY BANNER (Shown in Multi-Node Mode) -->
-          <div id="fleet-topology-banner" class="fleet-topology-banner" style="display: none; background: #ffffff; border: 1px solid #bfdbfe; border-radius: 8px; padding: 10px 14px; margin-bottom: 12px; box-shadow: 0 1px 2px rgba(37,99,235,0.05);">
-            <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
-              <div style="display: flex; align-items: center; gap: 10px;">
-                <span class="status-badge-lg" id="fleet-node-count" style="background: #dcfce7; color: #15803d; font-weight: 700; padding: 3px 8px; font-size: 11px;">3/3 Nodes Online</span>
-                <span style="font-size: 12px; color: #475569;">Fleet VRAM: <strong id="fleet-total-vram" style="color: #0f172a;">48.0 GB</strong></span>
-                <span style="font-size: 12px; color: #475569;">Fabric: <strong id="fleet-fabric" style="color: #0284c7;">LAN / Zero-Copy RPC</strong></span>
-              </div>
-              <span style="font-size: 11px; background: #eff6ff; color: #1d4ed8; padding: 2px 8px; border-radius: 12px; font-weight: 600;">Multi-Node Fleet Active</span>
-            </div>
-          </div>
-          <div class="gpu-gauge-grid" id="gpu-gauge-grid"></div>
+  <!-- MAIN VIEWPORT CONTAINER -->
+  <div class="main-viewport">
+    <!-- TOP APPLICATION HEADER (Shopeers Glass Header) -->
+    <header class="top-header">
+      <div class="header-left">
+        <div class="header-studio-pill">
+          <span class="studio-pulse-dot"></span>
+          <span class="studio-title-text">Inference &amp; Runtime Operations Studio</span>
+          <span class="studio-sub-badge">v1.2</span>
+        </div>
+      </div>
+
+      <div class="header-right">
+        <!-- Live Cluster Hardware Pill -->
+        <div class="status-pill status-pill-primary" id="header-cluster-pill" title="Hardware cluster node status">
+          <span class="status-dot"></span>
+          <span id="gpu-info-text">NVIDIA RTX 4070 Ti SUPER (16GB)</span>
         </div>
 
-        <!-- PIPELINE FLOW SECTION -->
-        <div>
-          <div class="section-header">
-            <span class="section-title">⚡ Transparent Execution Pipeline Journey</span>
-          </div>
-          <div class="section-subtitle">
-            Observe the real-time journey through GPUHive: Ingestion ➔ RL Policy ➔ Security Gates ➔ SHA-256 JIT ➔ Native CUDA Engine.
-          </div>
-
-          <div class="pipeline-grid">
-            <div class="pipeline-card" id="pipe-step-1">
-              <div class="step-badge">01</div>
-              <div class="step-body">
-                <div class="step-top">
-                  <span class="step-name">Task Ingestion &amp; Tensor Graph</span>
-                  <span class="step-status" id="status-step-1">IDLE</span>
-                </div>
-                <div class="step-desc">Intercepts submit() calls, parses input tensors, shapes, and dependency DAG.</div>
-                <div class="step-details">
-                  <span class="detail-pill">Input: <strong>Tensors Ingested</strong></span>
-                  <span class="detail-pill">Precision: <strong>float32</strong></span>
-                  <span class="detail-pill">Zero-Copy Memory: <strong>Active</strong></span>
-                </div>
-              </div>
-            </div>
-
-            <div class="pipeline-card" id="pipe-step-2">
-              <div class="step-badge">02</div>
-              <div class="step-body">
-                <div class="step-top">
-                  <span class="step-name">Plane 1: RL Scheduling Policy</span>
-                  <span class="step-status" id="status-step-2">IDLE</span>
-                </div>
-                <div class="step-desc">GNN/MCTS policy predicts optimal block partitioning, GPU allocation, and stream pipeline chunks.</div>
-                <div class="step-details">
-                  <span class="detail-pill">Policy: <strong>PPO + Dirichlet Head</strong></span>
-                  <span class="detail-pill">Decision Budget: <strong>&lt; 1.0 ms</strong></span>
-                  <span class="detail-pill">Contract: <strong>DecisionParams</strong></span>
-                </div>
-              </div>
-            </div>
-
-            <div class="pipeline-card" id="pipe-step-3">
-              <div class="step-badge">03</div>
-              <div class="step-body">
-                <div class="step-top">
-                  <span class="step-name">Gate 1: Hardware Topology Mask</span>
-                  <span class="step-status" id="status-step-3">IDLE</span>
-                </div>
-                <div class="step-desc">Enforces SM occupancy, shared memory constraints, NVLink/P2P routing, and VRAM budget.</div>
-                <div class="step-details">
-                  <span class="detail-pill">SM Check: <strong>Passed</strong></span>
-                  <span class="detail-pill">Arch Target: <strong>sm_89 (Ada Lovelace)</strong></span>
-                  <span class="detail-pill">OOM Mask: <strong>Enforced</strong></span>
-                </div>
-              </div>
-            </div>
-
-            <div class="pipeline-card" id="pipe-step-4">
-              <div class="step-badge">04</div>
-              <div class="step-body">
-                <div class="step-top">
-                  <span class="step-name">SHA-256 Binary Cache Lookup</span>
-                  <span class="step-status" id="status-step-4">IDLE</span>
-                </div>
-                <div class="step-desc">Computes SHA-256 kernel &amp; config digest to reuse precompiled native .so / cubin binaries.</div>
-                <div class="step-details">
-                  <span class="detail-pill">Digest: <strong id="pipe-cache-hash">Ready for query</strong></span>
-                  <span class="detail-pill">Zero JIT Overhead: <strong>Enabled</strong></span>
-                </div>
-              </div>
-            </div>
-
-            <div class="pipeline-card" id="pipe-step-5">
-              <div class="step-badge">05</div>
-              <div class="step-body">
-                <div class="step-top">
-                  <span class="step-name">Gate 2: AST Security Analysis</span>
-                  <span class="step-status" id="status-step-5">IDLE</span>
-                </div>
-                <div class="step-desc">Clang static AST analysis verifies memory safety, pointer bounds, and eliminates forbidden syscalls.</div>
-                <div class="step-details">
-                  <span class="detail-pill">Forbidden Syscalls: <strong>0 Found</strong></span>
-                  <span class="detail-pill">Max Block Threads: <strong>&le; 1024</strong></span>
-                  <span class="detail-pill">Binary Integrity: <strong>Verified</strong></span>
-                </div>
-              </div>
-            </div>
-
-            <div class="pipeline-card" id="pipe-step-6">
-              <div class="step-badge">06</div>
-              <div class="step-body">
-                <div class="step-top">
-                  <span class="step-name">Plane 2: Native CUDA Execution Engine</span>
-                  <span class="step-status" id="status-step-6">IDLE</span>
-                </div>
-                <div class="step-desc">Executes through libgpuhive_exec.so via asynchronous CUDA Streams &amp; NCCL P2P collectives.</div>
-                <div class="step-details">
-                  <span class="detail-pill">Backend: <strong>libgpuhive_exec.so</strong></span>
-                  <span class="detail-pill">Async Stream Concurrency: <strong>Active</strong></span>
-                </div>
-              </div>
-            </div>
-          </div>
+        <!-- CUDA Version Pill -->
+        <div class="status-pill" title="Installed CUDA Driver &amp; Runtime">
+          <span class="pill-tag">CUDA</span>
+          <span>12.8</span>
         </div>
 
-        <!-- FINAL ANSWER & RESULTS CARD -->
-        <div class="results-card" id="results-card">
-          <div class="results-banner">
-            <div class="results-title"><span>🎯 Final Execution Answer &amp; Verification</span></div>
-            <div class="results-actions">
-              <button class="btn btn-secondary" onclick="exportExecutionReport()" style="padding: 4px 10px; font-size: 11px;" title="Export complete execution & telemetry markdown report">
-                <span>📥 Export Report</span>
-              </button>
-              <span class="status-badge-lg" id="final-status-badge">Awaiting Execution</span>
-            </div>
-          </div>
-
-          <div class="metrics-row">
-            <div class="metric-tile">
-              <div class="metric-name">End-to-End Latency</div>
-              <div class="metric-val" id="res-total-lat">--</div>
-            </div>
-            <div class="metric-tile">
-              <div class="metric-name">Kernel Compute Time</div>
-              <div class="metric-val" id="res-kernel-lat">--</div>
-            </div>
-            <div class="metric-tile">
-              <div class="metric-name">Gate 2 AST Security</div>
-              <div class="metric-val" id="res-gate2" style="color: #15803d;">--</div>
-            </div>
-            <div class="metric-tile">
-              <div class="metric-name">Binary Cache Hash</div>
-              <div class="metric-val" id="res-cache" style="font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">--</div>
-            </div>
-          </div>
-
-          <div class="answer-preview-box">
-            <div class="answer-label">
-              <span>Computed Output Tensor Preview</span>
-              <span id="res-shape-badge" style="font-size: 10px; color: #0369a1;">Shape: --</span>
-            </div>
-            <div class="answer-content" id="res-preview-text">
-              Run any script or custom code on the left to see the computed tensor answers and output metrics here.
-            </div>
-          </div>
-
-          <!-- QUICK BASELINE COMPARISON BAR -->
-          <div id="quick-baseline-bar" class="quick-baseline-bar">
-            <div class="qb-head">
-              <span class="qb-label">1-Click Baseline Comparison</span>
-              <span id="quick-speedup-pill" class="quick-speedup-pill">--</span>
-            </div>
-            <div id="quick-baseline-chips" class="quick-baseline-chips"></div>
-          </div>
-
-          <!-- MULTI-NODE FLEET EXECUTION BREAKDOWN (Shown when Multi-Node execution occurs) -->
-          <div id="fleet-execution-breakdown" class="stream-timeline-card" style="display: none; border: 1px solid #bfdbfe; margin-bottom: 16px;">
-            <div class="stream-timeline-head" style="border-bottom: 1px solid #e2e8f0; padding-bottom: 8px;">
-              <div style="display: flex; align-items: center; gap: 8px;">
-                <span class="status-dot"></span>
-                <span class="stream-timeline-title" style="color: #1e40af;">🌐 Distributed Multi-Node Fleet Execution Breakdown</span>
-              </div>
-              <span id="fleet-diff-pill" style="font-size: 11px; background: #dcfce7; color: #15803d; padding: 2px 8px; border-radius: 12px; font-weight: 600;">Max Diff: 0.000 (PASSED)</span>
-            </div>
-            <div id="fleet-nodes-breakdown-container" style="padding: 10px 0;"></div>
-          </div>
-
-          <!-- CUDA STREAM GANTT TIMELINE -->
-          <div class="stream-timeline-card">
-            <div class="stream-timeline-head">
-              <span class="stream-timeline-title">⚡ Concurrent CUDA Streams &amp; Chunk Pipeline Timeline</span>
-              <div class="stream-timeline-legend">
-                <span class="legend-item"><span class="legend-swatch" style="background: #0284c7;"></span> Host-to-Device (H2D)</span>
-                <span class="legend-item"><span class="legend-swatch" style="background: #16a34a;"></span> Kernel Compute</span>
-                <span class="legend-item"><span class="legend-swatch" style="background: #d97706;"></span> P2P / D2H Sync</span>
-              </div>
-            </div>
-            <div id="timeline-streams-container">
-              <div class="timeline-empty">Execute code or run benchmark to visualize concurrent GPU stream pipelining.</div>
-            </div>
-          </div>
+        <!-- JIT Cache Stat Pill -->
+        <div class="status-pill" title="JIT Compiled SHA-256 Binary Cache Status">
+          <span id="jit-cache-text">JIT Binaries: Loaded</span>
         </div>
 
-        <!-- JIT BINARY CACHE MANAGER CARD -->
-        <div class="cache-manager-card" id="cache-manager-card">
-          <div class="cache-header">
-            <div class="cache-title-group">
-              <span class="cache-title">🗄️ JIT Binary Cache &amp; Kernel Storage</span>
-              <span class="cache-path-pill" id="cache-path-pill">~/.cache/gpuhive/binaries</span>
-            </div>
-            <div class="cache-actions">
-              <button class="btn btn-secondary" onclick="loadCacheInfo()" style="padding: 4px 10px; font-size: 11px;" title="Refresh cache catalog">
-                <span>🔄 Refresh</span>
-              </button>
-              <button class="btn btn-danger" onclick="clearBinaryCache()" style="padding: 4px 10px; font-size: 11px;" title="Purge compiled binaries from disk to force re-compilation">
-                <span>🧹 Clear Cache</span>
-              </button>
-            </div>
-          </div>
+        <!-- RL Training Studio Link Button -->
+        <a id="header-link-training-studio" href="http://localhost:8081" target="_blank" class="header-action-btn" title="Open RL Training Studio in new tab">
+          <span>🧠 Training Studio</span>
+        </a>
 
-          <div class="cache-metrics-row">
-            <div class="cache-stat-pill">
-              <span class="cache-stat-label">Binaries</span>
-              <span class="cache-stat-val" id="cache-count">--</span>
-            </div>
-            <div class="cache-stat-pill">
-              <span class="cache-stat-label">Disk Usage</span>
-              <span class="cache-stat-val" id="cache-size">--</span>
-            </div>
-            <div class="cache-stat-pill">
-              <span class="cache-stat-label">Total Cache Hits</span>
-              <span class="cache-stat-val" id="cache-hits" style="color: #16a34a;">--</span>
-            </div>
-            <div class="cache-stat-pill">
-              <span class="cache-stat-label">Lookup Overhead</span>
-              <span class="cache-stat-val" style="color: #0284c7;">&lt; 0.1 ms</span>
-            </div>
-          </div>
+        <!-- THEME TOGGLE BUTTON (Sun/Moon) -->
+        <button id="theme-toggle-btn" class="theme-toggle-btn" onclick="toggleTheme()" title="Toggle Light / Dark Mode">
+          <span class="theme-icon theme-icon-sun">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="5"></circle>
+              <line x1="12" y1="1" x2="12" y2="3"></line>
+              <line x1="12" y1="21" x2="12" y2="23"></line>
+              <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+              <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+              <line x1="1" y1="12" x2="3" y2="12"></line>
+              <line x1="21" y1="12" x2="23" y2="12"></line>
+              <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+              <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+            </svg>
+          </span>
+          <span class="theme-icon theme-icon-moon">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+            </svg>
+          </span>
+        </button>
 
-          <!-- Scrollable Catalog Table of Cached Binaries -->
-          <div class="cache-table-wrapper" id="cache-table-wrapper">
-            <div class="cache-table-empty" id="cache-table-empty">Loading binary cache catalog...</div>
-            <table class="cache-table" id="cache-table" style="display: none;">
-              <thead>
-                <tr>
-                  <th>Binary File</th>
-                  <th>Config SHA-256</th>
-                  <th>Size</th>
-                  <th>Hits</th>
-                  <th>Compiled At</th>
-                </tr>
-              </thead>
-              <tbody id="cache-table-body"></tbody>
-            </table>
-          </div>
+        <div class="user-avatar-pill" title="GPUHive Orchestrator Active Node">
+          <span>GH</span>
         </div>
+      </div>
+    </header>
 
-        <!-- BENCHMARK LAB FEATURE CARD -->
-        <div class="benchmark-card">
-          <div class="section-header">
-            <span class="section-title">📊 Benchmark Lab &mdash; RL Policy vs. Baselines</span>
-          </div>
-          <div class="section-subtitle">
-            Run a predefined workload directly through the native runtime and compare the RL-scheduled latency against naive single-GPU and equal-split baselines.
-          </div>
-          <div class="benchmark-controls">
-            <div class="form-field">
-              <label for="bench-workload">Workload</label>
-              <select id="bench-workload" class="form-select">
-                <option value="matmul">Matmul (GEMM)</option>
-                <option value="conv2d">Conv2D</option>
-                <option value="stencil">Stencil</option>
-                <option value="reduce">Reduce</option>
-                <option value="batched_infer">Batched Inference</option>
-              </select>
-            </div>
-            <div class="form-field">
-              <label for="bench-size">Problem Size</label>
-              <input id="bench-size" class="form-input" type="number" value="1024" min="64" max="4096" step="64" style="width: 110px;">
-            </div>
-            <button id="bench-run-btn" class="btn btn-benchmark" onclick="runBenchmark()">
-              <span>▶ Run Benchmark</span>
+    <!-- SHOPEERS-STYLE VIEW SWITCHER TABS (Clean clutter-free switcher) -->
+    <nav class="view-switcher-bar">
+      <div class="view-tabs-group">
+        <button class="view-tab-pill active" id="tab-btn-editor" onclick="switchMainTab('editor')">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="16 18 22 12 16 6"></polyline>
+            <polyline points="8 6 2 12 8 18"></polyline>
+          </svg>
+          <span>Code Studio</span>
+        </button>
+
+        <button class="view-tab-pill" id="tab-btn-pipeline" onclick="switchMainTab('pipeline')">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10"></circle>
+            <polyline points="12 6 12 12 16 14"></polyline>
+          </svg>
+          <span>Pipeline Visualizer</span>
+        </button>
+
+        <button class="view-tab-pill" id="tab-btn-fleet" onclick="switchMainTab('fleet')">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10"></circle>
+            <line x1="2" y1="12" x2="22" y2="12"></line>
+            <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
+          </svg>
+          <span>Cluster Fleet</span>
+        </button>
+
+        <button class="view-tab-pill" id="tab-btn-benchmark" onclick="switchMainTab('benchmark')">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="20" x2="18" y2="10"></line>
+            <line x1="12" y1="20" x2="12" y2="4"></line>
+            <line x1="6" y1="20" x2="6" y2="14"></line>
+          </svg>
+          <span>Benchmark Lab</span>
+        </button>
+
+        <button class="view-tab-pill" id="tab-btn-cache" onclick="switchMainTab('cache')">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <ellipse cx="12" cy="5" rx="9" ry="3"></ellipse>
+            <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"></path>
+            <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"></path>
+          </svg>
+          <span>Binary Storage</span>
+        </button>
+
+        <button class="view-tab-pill" id="tab-btn-terminal" onclick="switchMainTab('terminal')">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="4 17 10 11 4 5"></polyline>
+            <line x1="12" y1="19" x2="20" y2="19"></line>
+          </svg>
+          <span>Terminal Console</span>
+        </button>
+      </div>
+
+      <div class="view-actions-group">
+        <button id="quick-run-header-btn" class="btn btn-run" onclick="executeCurrentCode()" style="padding: 5px 12px; font-size: 11.5px;">
+          <span>▶ Run on GPU</span>
+        </button>
+      </div>
+    </nav>
+
+    <!-- FOCUSED FULL-WIDTH TAB CONTENT CONTAINER (Only active tab content shown) -->
+    <main class="focused-workspace-container">
+      
+      <!-- ==================================================================
+           TAB VIEW 1: CODE STUDIO (Full-width, distraction-free)
+           ================================================================== -->
+      <section class="tab-view active" id="view-editor">
+        <div class="editor-pane editor-pane-full">
+          <!-- TABS BAR -->
+          <nav class="tabs-bar" id="tabs-container">
+            <button class="editor-tab active" data-preset="01_gemm" onclick="selectPreset('01_gemm')">
+              <span class="tab-py-icon">py</span>
+              <span>01_standard_gemm.py</span>
             </button>
-            <button id="sweep-run-btn" class="btn btn-secondary" onclick="runScalingSweep()" style="padding: 6px 12px; font-size: 12px;" title="Execute dimension sweeps to plot scaling and speedup curve">
-              <span>📈 Scaling Sweep</span>
+            <button class="editor-tab" data-preset="02_custom" onclick="selectPreset('02_custom')">
+              <span class="tab-py-icon">py</span>
+              <span>02_custom_kernel.py</span>
             </button>
+            <button class="editor-tab" data-preset="03_rl" onclick="selectPreset('03_rl')">
+              <span class="tab-py-icon">py</span>
+              <span>03_inspect_rl.py</span>
+            </button>
+            <button class="editor-tab" data-preset="04_llm" onclick="selectPreset('04_llm')">
+              <span class="tab-py-icon">py</span>
+              <span>04_llm_codegen.py</span>
+            </button>
+            <button class="editor-tab" data-preset="06_pytorch" onclick="selectPreset('06_pytorch')">
+              <span class="tab-py-icon">py</span>
+              <span>06_pytorch_interop.py</span>
+            </button>
+            <button class="editor-tab" data-preset="07_cluster" onclick="selectPreset('07_cluster')">
+              <span class="tab-py-icon">py</span>
+              <span>07_multi_node.py</span>
+            </button>
+            <button class="editor-tab" data-preset="scratchpad" onclick="selectPreset('scratchpad')">
+              <span class="tab-py-icon">py</span>
+              <span>scratchpad.py</span>
+            </button>
+          </nav>
+
+          <!-- EDITOR ACTION TOOLBAR -->
+          <div class="editor-toolbar">
+            <div class="toolbar-left">
+              <button id="run-btn" class="btn btn-run" onclick="executeCurrentCode()">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor">
+                  <polygon points="5 3 19 12 5 21 5 3"></polygon>
+                </svg>
+                <span>Run on GPU</span>
+              </button>
+              <button id="compare-btn" class="btn btn-secondary" onclick="compareCurrentBaselines()" title="Compare current workload against Single-GPU &amp; Equal-Split baselines">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+                </svg>
+                <span>Compare Baselines</span>
+              </button>
+              <button class="btn btn-secondary" onclick="resetCurrentPreset()">
+                <span>↺ Reset Code</span>
+              </button>
+              <button class="btn btn-secondary" onclick="clearTerminal()">
+                <span>Clear Output</span>
+              </button>
+              <button class="btn btn-secondary" onclick="switchMainTab('pipeline')" style="color: var(--accent-blue);" title="Jump to full pipeline journey">
+                <span>View Pipeline ➔</span>
+              </button>
+            </div>
+            <div class="toolbar-status">
+              <div class="status-running-spinner" id="run-spinner"></div>
+              <span id="run-status-text">Ready</span>
+            </div>
           </div>
-          <div class="benchmark-results" id="benchmark-results">
-            <div class="speedup-banner" id="bench-speedup-banner">--</div>
+
+          <!-- CODE TEXTAREA & LINE GUTTER -->
+          <div class="editor-body">
+            <div class="line-gutter" id="line-gutter">1</div>
+            <textarea id="code-area" class="code-area" spellcheck="false" wrap="off"></textarea>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================================================================
+           TAB VIEW 2: PIPELINE VISUALIZER (Full-width, uncluttered)
+           ================================================================== -->
+      <section class="tab-view" id="view-pipeline">
+        <div class="visualizer-scroll-full">
+          <!-- 6-STAGE EXECUTION PIPELINE JOURNEY -->
+          <div id="pipeline-section">
+            <div class="section-header">
+              <span class="section-title">⚡ Transparent Execution Pipeline Journey</span>
+            </div>
+            <div class="section-subtitle">
+              Real-time journey through GPUHive: Ingestion ➔ RL Policy ➔ Security Gates ➔ SHA-256 JIT ➔ Native CUDA Engine.
+            </div>
+
+            <div class="pipeline-grid">
+              <div class="pipeline-card" id="pipe-step-1">
+                <div class="step-badge">01</div>
+                <div class="step-body">
+                  <div class="step-top">
+                    <span class="step-name">Task Ingestion &amp; Tensor Graph</span>
+                    <span class="step-status" id="status-step-1">IDLE</span>
+                  </div>
+                  <div class="step-desc">Intercepts submit() calls, parses input tensors, shapes, and dependency DAG.</div>
+                  <div class="step-details">
+                    <span class="detail-pill">Input: <strong>Tensors Ingested</strong></span>
+                    <span class="detail-pill">Precision: <strong>float32</strong></span>
+                    <span class="detail-pill">Zero-Copy Memory: <strong>Active</strong></span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="pipeline-card" id="pipe-step-2">
+                <div class="step-badge">02</div>
+                <div class="step-body">
+                  <div class="step-top">
+                    <span class="step-name">Plane 1: RL Scheduling Policy</span>
+                    <span class="step-status" id="status-step-2">IDLE</span>
+                  </div>
+                  <div class="step-desc">GNN/MCTS policy predicts optimal block partitioning, GPU allocation, and stream pipeline chunks.</div>
+                  <div class="step-details">
+                    <span class="detail-pill">Policy: <strong>PPO + Dirichlet Head</strong></span>
+                    <span class="detail-pill">Decision Budget: <strong>&lt; 1.0 ms</strong></span>
+                    <span class="detail-pill">Contract: <strong>DecisionParams</strong></span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="pipeline-card" id="pipe-step-3">
+                <div class="step-badge">03</div>
+                <div class="step-body">
+                  <div class="step-top">
+                    <span class="step-name">Gate 1: Hardware Topology Mask</span>
+                    <span class="step-status" id="status-step-3">IDLE</span>
+                  </div>
+                  <div class="step-desc">Enforces SM occupancy, shared memory constraints, NVLink/P2P routing, and VRAM budget.</div>
+                  <div class="step-details">
+                    <span class="detail-pill">SM Check: <strong>Passed</strong></span>
+                    <span class="detail-pill">Arch Target: <strong>sm_89 (Ada Lovelace)</strong></span>
+                    <span class="detail-pill">OOM Mask: <strong>Enforced</strong></span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="pipeline-card" id="pipe-step-4">
+                <div class="step-badge">04</div>
+                <div class="step-body">
+                  <div class="step-top">
+                    <span class="step-name">SHA-256 Binary Cache Lookup</span>
+                    <span class="step-status" id="status-step-4">IDLE</span>
+                  </div>
+                  <div class="step-desc">Computes SHA-256 kernel &amp; config digest to reuse precompiled native .so / cubin binaries.</div>
+                  <div class="step-details">
+                    <span class="detail-pill">Digest: <strong id="pipe-cache-hash">Ready for query</strong></span>
+                    <span class="detail-pill">Zero JIT Overhead: <strong>Enabled</strong></span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="pipeline-card" id="pipe-step-5">
+                <div class="step-badge">05</div>
+                <div class="step-body">
+                  <div class="step-top">
+                    <span class="step-name">Gate 2: AST Security Analysis</span>
+                    <span class="step-status" id="status-step-5">IDLE</span>
+                  </div>
+                  <div class="step-desc">Clang static AST analysis verifies memory safety, pointer bounds, and eliminates forbidden syscalls.</div>
+                  <div class="step-details">
+                    <span class="detail-pill">Forbidden Syscalls: <strong>0 Found</strong></span>
+                    <span class="detail-pill">Max Block Threads: <strong>&le; 1024</strong></span>
+                    <span class="detail-pill">Binary Integrity: <strong>Verified</strong></span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="pipeline-card" id="pipe-step-6">
+                <div class="step-badge">06</div>
+                <div class="step-body">
+                  <div class="step-top">
+                    <span class="step-name">Plane 2: Native CUDA Execution Engine</span>
+                    <span class="step-status" id="status-step-6">IDLE</span>
+                  </div>
+                  <div class="step-desc">Executes through libgpuhive_exec.so via asynchronous CUDA Streams &amp; NCCL P2P collectives.</div>
+                  <div class="step-details">
+                    <span class="detail-pill">Backend: <strong>libgpuhive_exec.so</strong></span>
+                    <span class="detail-pill">Async Stream Concurrency: <strong>Active</strong></span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- FINAL ANSWER & RESULTS CARD -->
+          <div class="results-card" id="results-card">
+            <div class="results-banner">
+              <div class="results-title">
+                <span>🎯 Final Execution Answer &amp; Verification</span>
+              </div>
+              <div class="results-actions">
+                <button class="btn btn-secondary" onclick="exportExecutionReport()" style="padding: 5px 12px; font-size: 11px;" title="Export complete execution &amp; telemetry markdown report">
+                  <span>📥 Export Report</span>
+                </button>
+                <span class="status-badge-lg" id="final-status-badge">Awaiting Execution</span>
+              </div>
+            </div>
+
             <div class="metrics-row">
               <div class="metric-tile">
-                <div class="metric-name">Compute Time</div>
-                <div class="metric-val" id="bench-compute">--</div>
+                <div class="metric-name">End-to-End Latency</div>
+                <div class="metric-val" id="res-total-lat">--</div>
               </div>
               <div class="metric-tile">
-                <div class="metric-name">Comm Time</div>
-                <div class="metric-val" id="bench-comm">--</div>
+                <div class="metric-name">Kernel Compute Time</div>
+                <div class="metric-val" id="res-kernel-lat">--</div>
               </div>
               <div class="metric-tile">
-                <div class="metric-name">Single-GPU Baseline</div>
-                <div class="metric-val" id="bench-single">--</div>
+                <div class="metric-name">Gate 2 AST Security</div>
+                <div class="metric-val" id="res-gate2" style="color: var(--accent-green);">--</div>
               </div>
               <div class="metric-tile">
-                <div class="metric-name">Equal-Split Baseline</div>
-                <div class="metric-val" id="bench-equal">--</div>
+                <div class="metric-name">Binary Cache Hash</div>
+                <div class="metric-val" id="res-cache" style="font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">--</div>
+              </div>
+            </div>
+
+            <div class="answer-preview-box">
+              <div class="answer-label">
+                <span>Computed Output Tensor Preview</span>
+                <span id="res-shape-badge" class="shape-badge">Shape: --</span>
+              </div>
+              <div class="answer-content" id="res-preview-text">
+Run any script or custom code on the left to see the computed tensor answers and output metrics here.
+              </div>
+            </div>
+
+            <!-- QUICK BASELINE COMPARISON BAR -->
+            <div id="quick-baseline-bar" class="quick-baseline-bar">
+              <div class="qb-head">
+                <div class="qb-label-wrap">
+                  <span style="font-size: 15px;">⚡</span>
+                  <span class="qb-label">1-Click Baseline Comparison &amp; Acceleration Analysis</span>
+                </div>
+                <span id="quick-speedup-pill" class="quick-speedup-pill">--</span>
+              </div>
+              <div id="quick-baseline-chips" class="quick-baseline-chips"></div>
+            </div>
+
+            <!-- MULTI-NODE FLEET EXECUTION BREAKDOWN -->
+            <div id="fleet-execution-breakdown" class="stream-timeline-card" style="display: none; margin-bottom: 16px;">
+              <div class="stream-timeline-head" style="border-bottom: 1px solid var(--border-color); padding-bottom: 8px;">
+                <div style="display: flex; align-items: center; gap: 8px;">
+                  <span class="status-dot"></span>
+                  <span class="stream-timeline-title" style="color: var(--accent-blue);">🌐 Distributed Multi-Node Fleet Execution Breakdown</span>
+                </div>
+                <span id="fleet-diff-pill" class="badge-passed">Max Diff: 0.000 (PASSED)</span>
+              </div>
+              <div id="fleet-nodes-breakdown-container" style="padding: 10px 0;"></div>
+            </div>
+
+            <!-- CUDA STREAM GANTT TIMELINE -->
+            <div class="stream-timeline-card">
+              <div class="stream-timeline-head">
+                <span class="stream-timeline-title">⚡ Concurrent CUDA Streams &amp; Chunk Pipeline Timeline</span>
+                <div class="stream-timeline-legend">
+                  <span class="legend-item"><span class="legend-swatch" style="background: var(--accent-cyan);"></span> Host-to-Device (H2D)</span>
+                  <span class="legend-item"><span class="legend-swatch" style="background: var(--accent-green);"></span> Kernel Compute</span>
+                  <span class="legend-item"><span class="legend-swatch" style="background: var(--accent-orange);"></span> P2P / D2H Sync</span>
+                </div>
+              </div>
+              <div id="timeline-streams-container">
+                <div class="timeline-empty">Execute code or run benchmark to visualize concurrent GPU stream pipelining.</div>
               </div>
             </div>
           </div>
+        </div>
+      </section>
 
-          <!-- SCALING SWEEP & THESIS GRAPH SECTION -->
-          <div class="scaling-sweep-section" id="scaling-sweep-section" style="display: none;">
-            <div class="scaling-sweep-head">
-              <div>
-                <span class="scaling-sweep-title">📈 Automated Performance Scaling &amp; Speedup Graph</span>
-                <span style="font-size: 11px; color: #64748b; margin-left: 8px;">Multi-GPU scaling curves across problem dimensions</span>
+      <!-- ==================================================================
+           TAB VIEW: CLUSTER FLEET (Dedicated Master & Worker Node Telemetry)
+           ================================================================== -->
+      <section class="tab-view" id="view-fleet">
+        <div class="visualizer-scroll-full">
+          <div class="telemetry-section" id="telemetry-section">
+            <div class="section-header" id="fleet-topology-header">
+              <div class="section-title-wrap">
+                <span class="section-icon" style="font-size: 16px;">🌐</span>
+                <span class="section-title">Multi-Node Fleet Topology &amp; Hardware Telemetry</span>
               </div>
-              <div class="scaling-sweep-actions">
-                <button id="sweep-export-btn" class="btn btn-secondary" onclick="exportScalingCsv()" style="padding: 4px 10px; font-size: 11px;" title="Export sweep data as CSV for publication figures">
-                  <span>📥 Export CSV</span>
+              <div style="display: flex; align-items: center; gap: 10px;">
+                <span class="fleet-badge-accent" id="fleet-status-badge">Fleet Active</span>
+                <span class="telemetry-poll-badge">● Auto-polling 3s</span>
+              </div>
+            </div>
+
+            <!-- FLEET TOPOLOGY BANNER (Master Coordinator & Workers) -->
+            <div id="fleet-topology-banner" class="fleet-topology-banner">
+              <div class="fleet-topology-inner">
+                <div class="fleet-topology-left">
+                  <span class="status-badge-lg" id="fleet-node-count">1/3 Nodes Online</span>
+                  <span class="fleet-meta">Fleet VRAM: <strong id="fleet-total-vram">16.0 GB</strong></span>
+                  <span class="fleet-meta">Fabric: <strong id="fleet-fabric">LAN / Zero-Copy RPC</strong></span>
+                </div>
+                <div id="fleet-nodes-quick-summary" class="fleet-quick-summary"></div>
+              </div>
+            </div>
+
+            <div class="section-subtitle" style="margin: 14px 0 8px 0; font-size: 11.5px; color: var(--text-muted);">
+              Distributed GPU cluster topology discovered via <code>cluster.yaml</code> / native device probing:
+            </div>
+
+            <!-- MULTI-NODE FLEET CARDS GRID (Matching Training Studio) -->
+            <div id="fleet-nodes-grid" class="fleet-nodes-grid"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================================================================
+           TAB VIEW 3: BENCHMARK LAB (Full-width)
+           ================================================================== -->
+      <section class="tab-view" id="view-benchmark">
+        <div class="visualizer-scroll-full">
+          <div class="benchmark-card" id="benchmark-section">
+            <div class="section-header">
+              <span class="section-title">📊 Benchmark Lab &mdash; RL Policy vs. Baselines</span>
+            </div>
+            <div class="section-subtitle">
+              Run predefined workloads directly through the native runtime and compare the RL-scheduled latency against naive single-GPU and equal-split baselines.
+            </div>
+            <div class="benchmark-controls">
+              <div class="form-field">
+                <label for="bench-workload">Workload</label>
+                <select id="bench-workload" class="form-select">
+                  <option value="matmul">Matmul (GEMM)</option>
+                  <option value="conv2d">Conv2D</option>
+                  <option value="stencil">Stencil</option>
+                  <option value="reduce">Reduce</option>
+                  <option value="batched_infer">Batched Inference</option>
+                </select>
+              </div>
+              <div class="form-field">
+                <label for="bench-size">Problem Size</label>
+                <input id="bench-size" class="form-input" type="number" value="1024" min="64" max="4096" step="64" style="width: 110px;">
+              </div>
+              <button id="bench-run-btn" class="btn btn-benchmark" onclick="runBenchmark()">
+                <span>▶ Run Benchmark</span>
+              </button>
+              <button id="sweep-run-btn" class="btn btn-secondary" onclick="runScalingSweep()" style="padding: 7px 14px; font-size: 12px;" title="Execute dimension sweeps to plot scaling and speedup curve">
+                <span>📈 Scaling Sweep</span>
+              </button>
+            </div>
+            <div class="benchmark-results" id="benchmark-results">
+              <div class="speedup-banner" id="bench-speedup-banner">--</div>
+              <div class="metrics-row">
+                <div class="metric-tile">
+                  <div class="metric-name">Compute Time</div>
+                  <div class="metric-val" id="bench-compute">--</div>
+                </div>
+                <div class="metric-tile">
+                  <div class="metric-name">Comm Time</div>
+                  <div class="metric-val" id="bench-comm">--</div>
+                </div>
+                <div class="metric-tile">
+                  <div class="metric-name">Single-GPU Baseline</div>
+                  <div class="metric-val" id="bench-single">--</div>
+                </div>
+                <div class="metric-tile">
+                  <div class="metric-name">Equal-Split Baseline</div>
+                  <div class="metric-val" id="bench-equal">--</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- SCALING SWEEP & THESIS GRAPH SECTION -->
+            <div class="scaling-sweep-section" id="scaling-sweep-section" style="display: none;">
+              <div class="scaling-sweep-head">
+                <div>
+                  <span class="scaling-sweep-title">📈 Automated Performance Scaling &amp; Speedup Graph</span>
+                  <span class="scaling-sweep-sub">Multi-GPU scaling curves across problem dimensions</span>
+                </div>
+                <div class="scaling-sweep-actions">
+                  <button id="sweep-export-btn" class="btn btn-secondary" onclick="exportScalingCsv()" style="padding: 5px 12px; font-size: 11px;" title="Export sweep data as CSV for publication figures">
+                    <span>📥 Export CSV</span>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Interactive SVG Chart Box (Shopeers Line Chart Style) -->
+              <div class="scaling-chart-box" id="scaling-chart-box">
+                <div class="chart-legend">
+                  <span class="legend-item"><span class="legend-swatch" style="background: var(--accent-green); border-radius: 50%;"></span> GPUHive (RL PPO Policy)</span>
+                  <span class="legend-item"><span class="legend-swatch" style="background: var(--accent-blue); border-radius: 50%;"></span> Single-GPU Baseline</span>
+                  <span class="legend-item"><span class="legend-swatch" style="background: var(--accent-orange); border-radius: 2px; border-bottom: 2px dashed #92400e;"></span> Equal-Split Baseline</span>
+                </div>
+                <div class="chart-svg-container" id="chart-svg-container"></div>
+                <div class="chart-data-table-container">
+                  <table class="chart-data-table" id="chart-data-table">
+                    <thead>
+                      <tr>
+                        <th>Dimension</th>
+                        <th>GPUHive (RL)</th>
+                        <th>Single-GPU</th>
+                        <th>Equal-Split</th>
+                        <th>Speedup vs Single</th>
+                        <th>Speedup vs Equal</th>
+                      </tr>
+                    </thead>
+                    <tbody id="chart-data-tbody"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================================================================
+           TAB VIEW 4: BINARY STORAGE (Full-width)
+           ================================================================== -->
+      <section class="tab-view" id="view-cache">
+        <div class="visualizer-scroll-full">
+          <div class="cache-manager-card" id="cache-manager-card">
+            <div class="cache-header">
+              <div class="cache-title-group">
+                <span class="cache-title">🗄️ JIT Binary Cache &amp; Kernel Storage</span>
+                <span class="cache-path-pill" id="cache-path-pill">~/.cache/gpuhive/binaries</span>
+              </div>
+              <div class="cache-actions">
+                <button class="btn btn-secondary" onclick="loadCacheInfo()" style="padding: 5px 12px; font-size: 11px;" title="Refresh cache catalog">
+                  <span>🔄 Refresh</span>
+                </button>
+                <button class="btn btn-danger" onclick="clearBinaryCache()" style="padding: 5px 12px; font-size: 11px;" title="Purge compiled binaries from disk to force re-compilation">
+                  <span>🧹 Clear Cache</span>
                 </button>
               </div>
             </div>
 
-            <!-- Interactive SVG Chart Box -->
-            <div class="scaling-chart-box" id="scaling-chart-box">
-              <div class="chart-legend">
-                <span class="legend-item"><span class="legend-swatch" style="background: #16a34a; border-radius: 50%;"></span> GPUHive (RL PPO Policy)</span>
-                <span class="legend-item"><span class="legend-swatch" style="background: #0284c7; border-radius: 50%;"></span> Single-GPU Baseline</span>
-                <span class="legend-item"><span class="legend-swatch" style="background: #d97706; border-radius: 2px; border-bottom: 2px dashed #92400e;"></span> Equal-Split Baseline (Dashed)</span>
+            <div class="cache-metrics-row">
+              <div class="cache-stat-pill">
+                <span class="cache-stat-label">Binaries</span>
+                <span class="cache-stat-val" id="cache-count">--</span>
               </div>
-              <div class="chart-svg-container" id="chart-svg-container"></div>
-              <div class="chart-data-table-container">
-                <table class="chart-data-table" id="chart-data-table">
-                  <thead>
-                    <tr>
-                      <th>Dimension</th>
-                      <th>GPUHive (RL)</th>
-                      <th>Single-GPU</th>
-                      <th>Equal-Split</th>
-                      <th>Speedup vs Single</th>
-                      <th>Speedup vs Equal</th>
-                    </tr>
-                  </thead>
-                  <tbody id="chart-data-tbody"></tbody>
-                </table>
+              <div class="cache-stat-pill">
+                <span class="cache-stat-label">Disk Usage</span>
+                <span class="cache-stat-val" id="cache-size">--</span>
               </div>
+              <div class="cache-stat-pill">
+                <span class="cache-stat-label">Total Cache Hits</span>
+                <span class="cache-stat-val" id="cache-hits" style="color: var(--accent-green);">--</span>
+              </div>
+              <div class="cache-stat-pill">
+                <span class="cache-stat-label">Lookup Overhead</span>
+                <span class="cache-stat-val" style="color: var(--accent-blue);">&lt; 0.1 ms</span>
+              </div>
+            </div>
+
+            <!-- Scrollable Catalog Table of Cached Binaries -->
+            <div class="cache-table-wrapper" id="cache-table-wrapper">
+              <div class="cache-table-empty" id="cache-table-empty">Loading binary cache catalog...</div>
+              <table class="cache-table" id="cache-table" style="display: none;">
+                <thead>
+                  <tr>
+                    <th>Binary File</th>
+                    <th>Config SHA-256</th>
+                    <th>Size</th>
+                    <th>Hits</th>
+                    <th>Compiled At</th>
+                  </tr>
+                </thead>
+                <tbody id="cache-table-body"></tbody>
+              </table>
             </div>
           </div>
         </div>
-      </div>
+      </section>
 
-      <!-- BOTTOM TERMINAL PANE -->
-      <div class="terminal-resize-handle" id="terminal-resize-handle"></div>
-      <div class="terminal-panel" id="terminal-panel">
-        <div class="terminal-header">
-          <span>Terminal Output Console</span>
-          <div class="terminal-actions">
-            <span id="term-exec-time" style="color: #64748b;">Idle</span>
-            <button class="term-btn" onclick="copyTerminalOutput()">Copy</button>
-            <button class="term-btn" onclick="clearTerminal()">Clear</button>
+      <!-- ==================================================================
+           TAB VIEW 5: TERMINAL CONSOLE (Full-height, dedicated view)
+           ================================================================== -->
+      <section class="tab-view" id="view-terminal">
+        <div class="terminal-panel terminal-panel-full" id="terminal-panel">
+          <div class="terminal-header">
+            <div class="terminal-title-wrap">
+              <span class="terminal-dot"></span>
+              <span>Terminal Output Console &amp; Shell</span>
+            </div>
+            <div class="terminal-actions">
+              <span id="term-exec-time" class="terminal-status-time">Idle</span>
+              <button class="term-btn" onclick="copyTerminalOutput()">Copy</button>
+              <button class="term-btn" onclick="clearTerminal()">Clear</button>
+            </div>
+          </div>
+          <div class="terminal-output" id="terminal-output">
+            <div class="term-line term-line-info">[*] GPUHive Operations &amp; Inference Studio Initialized.</div>
+            <div class="term-line term-line-dim">Press "▶ Run on GPU" to execute active kernel or type shell commands below (e.g. pytest gpuhive-rl/tests/ -q).</div>
+          </div>
+          <div class="shell-bar">
+            <span class="shell-prompt">$</span>
+            <input id="shell-command-input" class="shell-input" type="text" placeholder="Quick shell: e.g. pytest tests/test_baselines.py -q" onkeydown="if(event.key==='Enter'){runShellCommand();}">
+            <button class="term-btn term-btn-run" onclick="runShellCommand()">Run &crarr;</button>
           </div>
         </div>
-        <div class="terminal-output" id="terminal-output">GPUHive Operations Studio Initialized.
-Press "▶ Run on GPU" to execute the active script and inspect real-time pipeline behavior.</div>
-        <div class="shell-bar">
-          <span class="shell-prompt">$</span>
-          <input id="shell-command-input" class="shell-input" type="text" placeholder="Quick shell: e.g. pytest tests/test_baselines.py -q" onkeydown="if(event.key==='Enter'){runShellCommand();}">
-          <button class="term-btn" onclick="runShellCommand()" style="color:#15803d;">Run &crarr;</button>
+      </section>
+
+    </main>
+
+    <!-- BEAUTIFUL CUSTOM JIT CACHE CLEAR CONFIRMATION MODAL -->
+    <div id="modal-cache-confirm" class="modal-backdrop" style="display: none;" onclick="if(event.target===this)closeCacheModal();">
+      <div class="modal-dialog-glass">
+        <div class="modal-dialog-top">
+          <div class="modal-icon-warn">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+              <line x1="12" y1="9" x2="12" y2="13"></line>
+              <line x1="12" y1="17" x2="12.01" y2="17"></line>
+            </svg>
+          </div>
+          <div class="modal-text-content">
+            <h3 class="modal-title">Purge JIT Binary Cache?</h3>
+            <p class="modal-desc">This action will delete all compiled shared object (.so) binaries and JIT artifacts from disk. Next execution will trigger fresh native CUDA compilation.</p>
+          </div>
+        </div>
+        <div class="modal-actions-row">
+          <button class="btn btn-secondary" onclick="closeCacheModal()">Cancel</button>
+          <button class="btn btn-danger-purge" id="btn-modal-confirm-purge" onclick="executeClearCache()">
+            <span>🗑️ Confirm Purge</span>
+          </button>
         </div>
       </div>
-    </section>
-  </main>
+    </div>
+
+    <!-- Hidden compatibility elements to guarantee zero script errors -->
+    <div id="workspace-resize-handle" style="display: none;"><div class="splitter-grip"></div></div>
+    <div id="terminal-resize-handle" style="display: none;"></div>
+  </div>
 </div>
 
 <script src="/static/js/dashboard.js"></script>

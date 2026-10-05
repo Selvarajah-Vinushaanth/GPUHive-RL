@@ -306,24 +306,23 @@ class GPUHiveDashboardHandler(BaseHTTPRequestHandler):
         is_safe = False
         try:
             target.relative_to(STATIC_ROOT.resolve())
-            is_safe = True
+            if target.is_file():
+                is_safe = True
         except ValueError:
-            self.send_error(403, "Forbidden")
-            return
-        if not target.is_file():
-            self.send_error(404, "Not found")
-            return
             pass
 
         if not is_safe or not target.is_file():
-            from gpuhive.webui.training_dashboard import STATIC_DIR as RL_STATIC_DIR
-            target = (RL_STATIC_DIR / rel_path).resolve()
             try:
-                target.relative_to(RL_STATIC_DIR.resolve())
-            except ValueError:
-                self.send_error(403, "Forbidden")
-                return
-            if not target.is_file():
+                from gpuhive.webui.training_dashboard import STATIC_DIR as RL_STATIC_DIR
+                target_rl = (RL_STATIC_DIR / rel_path).resolve()
+                target_rl.relative_to(RL_STATIC_DIR.resolve())
+                if target_rl.is_file():
+                    target = target_rl
+                    is_safe = True
+                else:
+                    self.send_error(404, "Not found")
+                    return
+            except Exception:
                 self.send_error(404, "Not found")
                 return
 
