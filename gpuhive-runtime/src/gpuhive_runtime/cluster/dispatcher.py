@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import time
 import json
+import threading
+import http.client
 import urllib.request
 import urllib.error
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -174,12 +176,67 @@ class DistributedDispatcher:
                 "payload": payload,
             })
 
-        # 4. Dispatch tasks simultaneously (remote workers launched first so network transit overlaps with master compute)
+        # 4. Synchronized Multi-Node Dispatch:
+        # Remote payloads are streamed over the network first. As soon as all remote worker payloads
+        # are written to their respective sockets (meaning workers have received the data and are entering
+        # kernel execution), Master unblocks and launches its GPU computation in parallel.
+        # This guarantees simultaneous GPU kernel execution across Master and all Worker nodes.
         t_dispatch_start = time.perf_counter()
         results: List[Optional[np.ndarray]] = [None] * num_nodes
         node_latencies: Dict[str, float] = {}
 
-        def _execute_node_task(task: Dict[str, Any]) -> Tuple[int, np.ndarray, Dict[str, Any]]:
+        remote_tasks = [t for t in node_tasks if not t["node"].is_local]
+        local_tasks = [t for t in node_tasks if t["node"].is_local]
+
+        remote_upload_events: Dict[str, threading.Event] = {
+            t["node"].name: threading.Event() for t in remote_tasks
+        }
+        remote_errors: List[Exception] = []
+
+        def _execute_remote_task(task: Dict[str, Any]) -> Tuple[int, np.ndarray, Dict[str, Any]]:
+            idx = task["idx"]
+            node = task["node"]
+            count = task["count"]
+            ev = remote_upload_events[node.name]
+            if count <= 0:
+                ev.set()
+                empty_shape = list(primary_arr.shape)
+                empty_shape[split_axis] = 0
+                return idx, np.zeros(empty_shape, dtype=primary_arr.dtype), {}
+
+            node_t0 = time.perf_counter()
+            conn = None
+            try:
+                conn = http.client.HTTPConnection(node.host, node.port, timeout=120.0)
+                conn.putrequest("POST", "/api/execute")
+                conn.putheader("Content-Type", "application/octet-stream")
+                conn.putheader("Content-Length", str(len(task["payload"])))
+                conn.putheader("User-Agent", "GPUHive-Coordinator")
+                conn.endheaders()
+                conn.send(task["payload"])
+                # Signal that this worker's payload has been fully transmitted
+                ev.set()
+
+                resp = conn.getresponse()
+                if resp.status != 200:
+                    raw_body = resp.read().decode("utf-8", errors="replace")
+                    raise RuntimeError(f"Remote worker {node.name} returned HTTP {resp.status}: {raw_body}")
+                body = resp.read()
+                out_tensors, out_meta = TensorProtocol.deserialize_tensors(body)
+                node_latencies[node.name] = (time.perf_counter() - node_t0) * 1000.0
+                return idx, out_tensors.get("output"), out_meta.get("metrics", {})
+            except Exception as e:
+                ev.set()
+                remote_errors.append(e)
+                raise RuntimeError(f"Remote worker {node.name} ({node.host}) failed: {e}") from None
+            finally:
+                if conn:
+                    try:
+                        conn.close()
+                    except Exception:
+                        pass
+
+        def _execute_local_task(task: Dict[str, Any]) -> Tuple[int, np.ndarray, Dict[str, Any]]:
             idx = task["idx"]
             node = task["node"]
             count = task["count"]
@@ -188,56 +245,40 @@ class DistributedDispatcher:
                 empty_shape[split_axis] = 0
                 return idx, np.zeros(empty_shape, dtype=primary_arr.dtype), {}
 
+            # Wait for all remote workers to complete payload transmission before entering local GPU compute
+            for n_name, ev in remote_upload_events.items():
+                ev.wait(timeout=60.0)
+
+            if remote_errors:
+                raise RuntimeError(f"Aborting local task: remote worker transfer failed ({remote_errors[0]})")
+
             node_t0 = time.perf_counter()
-            if node.is_local:
-                from gpuhive_runtime.api.submit import get_default_orchestrator
-                local_inputs = dict(task["node_tensors"])
-                local_inputs.update(task["node_params"])
-                res, metrics = get_default_orchestrator().submit(
-                    workload, local_inputs, decision_override=task["node_decision"]
-                )
-                node_latencies[node.name] = (time.perf_counter() - node_t0) * 1000.0
-                return idx, res, metrics
-            else:
-                req = urllib.request.Request(
-                    f"{node.url}/api/execute",
-                    data=task["payload"],
-                    headers={"Content-Type": "application/octet-stream", "User-Agent": "GPUHive-Coordinator"}
-                )
-                try:
-                    with urllib.request.urlopen(req, timeout=60.0) as resp:
-                        if resp.status != 200:
-                            raise RuntimeError(f"Remote node {node.name} returned HTTP {resp.status}")
-                        body = resp.read()
-                        out_tensors, out_meta = TensorProtocol.deserialize_tensors(body)
-                        node_latencies[node.name] = (time.perf_counter() - node_t0) * 1000.0
-                        return idx, out_tensors.get("output"), out_meta.get("metrics", {})
-                except urllib.error.HTTPError as http_err:
-                    try:
-                        raw_body = http_err.read().decode("utf-8")
-                        err_payload = json.loads(raw_body)
-                        err_msg = err_payload.get("error", raw_body)
-                        err_tb = err_payload.get("traceback", "")
-                        raise RuntimeError(f"Remote worker {node.name} ({node.host}) failed: {err_msg}\n{err_tb}") from None
-                    except Exception:
-                        raise RuntimeError(f"Remote worker {node.name} ({node.host}) failed with HTTP {http_err.code}: {http_err.reason}") from None
-                except Exception as e:
-                    raise RuntimeError(f"Failed to communicate with worker {node.name} ({node.host}): {e}") from None
+            from gpuhive_runtime.api.submit import get_default_orchestrator
+            local_inputs = dict(task["node_tensors"])
+            local_inputs.update(task["node_params"])
+            res, metrics = get_default_orchestrator().submit(
+                workload, local_inputs, decision_override=task["node_decision"]
+            )
+            node_latencies[node.name] = (time.perf_counter() - node_t0) * 1000.0
+            return idx, res, metrics
 
         worker_metrics_list = []
-        # Launch remote worker RPCs first to fire HTTP streams immediately, and execute master node in parallel
-        remote_tasks = [t for t in node_tasks if not t["node"].is_local]
-        local_tasks = [t for t in node_tasks if t["node"].is_local]
         ordered_tasks = remote_tasks + local_tasks
 
         with ThreadPoolExecutor(max_workers=max(num_nodes, 4)) as pool:
-            futures = [pool.submit(_execute_node_task, t) for t in ordered_tasks]
+            futures = []
+            for t in ordered_tasks:
+                if t["node"].is_local:
+                    futures.append(pool.submit(_execute_local_task, t))
+                else:
+                    futures.append(pool.submit(_execute_remote_task, t))
+
             for fut in as_completed(futures):
                 idx, res_tensor, w_metrics = fut.result()
                 results[idx] = res_tensor
                 n_name = online_nodes[idx].name
                 lat = node_latencies.get(n_name, 0.0)
-                print(f"    ✓ Node {idx} ({n_name}): local GPU slice finished in {lat:.2f} ms")
+                print(f"    ✓ Node {idx} ({n_name}): GPU compute finished in {lat:.2f} ms")
                 if w_metrics:
                     worker_metrics_list.append(w_metrics)
 
@@ -362,11 +403,61 @@ class DistributedDispatcher:
                 "payload": payload,
             })
 
+        # 4. Synchronized Multi-Node Dispatch for Custom Kernel:
         t_dispatch_start = time.perf_counter()
         results: List[Optional[np.ndarray]] = [None] * num_nodes
         node_latencies: Dict[str, float] = {}
 
-        def _execute_custom_task(task: Dict[str, Any]) -> Tuple[int, np.ndarray, Dict[str, Any]]:
+        remote_tasks = [t for t in node_tasks if not t["node"].is_local]
+        local_tasks = [t for t in node_tasks if t["node"].is_local]
+
+        remote_upload_events: Dict[str, threading.Event] = {
+            t["node"].name: threading.Event() for t in remote_tasks
+        }
+        remote_errors: List[Exception] = []
+
+        def _execute_custom_remote_task(task: Dict[str, Any]) -> Tuple[int, np.ndarray, Dict[str, Any]]:
+            idx = task["idx"]
+            node = task["node"]
+            count = task["count"]
+            ev = remote_upload_events[node.name]
+            if count <= 0:
+                ev.set()
+                empty_shape = (0,) + output_shape[1:]
+                return idx, np.zeros(empty_shape, dtype=primary_arr.dtype), {}
+
+            node_t0 = time.perf_counter()
+            conn = None
+            try:
+                conn = http.client.HTTPConnection(node.host, node.port, timeout=120.0)
+                conn.putrequest("POST", "/api/execute")
+                conn.putheader("Content-Type", "application/octet-stream")
+                conn.putheader("Content-Length", str(len(task["payload"])))
+                conn.putheader("User-Agent", "GPUHive-Coordinator")
+                conn.endheaders()
+                conn.send(task["payload"])
+                ev.set()
+
+                resp = conn.getresponse()
+                if resp.status != 200:
+                    raw_body = resp.read().decode("utf-8", errors="replace")
+                    raise RuntimeError(f"Remote worker {node.name} returned HTTP {resp.status}: {raw_body}")
+                body = resp.read()
+                out_tensors, out_meta = TensorProtocol.deserialize_tensors(body)
+                node_latencies[node.name] = (time.perf_counter() - node_t0) * 1000.0
+                return idx, out_tensors.get("output"), out_meta.get("metrics", {})
+            except Exception as e:
+                ev.set()
+                remote_errors.append(e)
+                raise RuntimeError(f"Remote worker {node.name} ({node.host}) failed: {e}") from None
+            finally:
+                if conn:
+                    try:
+                        conn.close()
+                    except Exception:
+                        pass
+
+        def _execute_custom_local_task(task: Dict[str, Any]) -> Tuple[int, np.ndarray, Dict[str, Any]]:
             idx = task["idx"]
             node = task["node"]
             count = task["count"]
@@ -374,54 +465,35 @@ class DistributedDispatcher:
                 empty_shape = (0,) + output_shape[1:]
                 return idx, np.zeros(empty_shape, dtype=primary_arr.dtype), {}
 
+            for n_name, ev in remote_upload_events.items():
+                ev.wait(timeout=60.0)
+
+            if remote_errors:
+                raise RuntimeError(f"Aborting custom task: remote worker transfer failed ({remote_errors[0]})")
+
             node_t0 = time.perf_counter()
-            if node.is_local:
-                from gpuhive_runtime.api.submit import get_default_orchestrator
-                res, metrics = get_default_orchestrator().submit_custom(
-                    kernel_code=kernel_code,
-                    inputs=task["node_inputs"],
-                    output_shape=(count,) + output_shape[1:],
-                    merge=merge,
-                    decision_override=task["node_decision"],
-                )
-                node_latencies[node.name] = (time.perf_counter() - node_t0) * 1000.0
-                return idx, res, metrics
-            else:
-                req = urllib.request.Request(
-                    f"{node.url}/api/execute",
-                    data=task["payload"],
-                    headers={"Content-Type": "application/octet-stream", "User-Agent": "GPUHive-Coordinator"},
-                )
-                try:
-                    with urllib.request.urlopen(req, timeout=60.0) as resp:
-                        if resp.status != 200:
-                            raise RuntimeError(f"Remote node {node.name} returned HTTP {resp.status}")
-                        body = resp.read()
-                        out_tensors, out_meta = TensorProtocol.deserialize_tensors(body)
-                        node_latencies[node.name] = (time.perf_counter() - node_t0) * 1000.0
-                        return idx, out_tensors.get("output"), out_meta.get("metrics", {})
-                except urllib.error.HTTPError as http_err:
-                    err_text = ""
-                    try:
-                        err_text = http_err.read().decode("utf-8", errors="replace")
-                        err_payload = json.loads(err_text)
-                        err_text = err_payload.get("error", err_text)
-                        if "traceback" in err_payload and err_payload["traceback"]:
-                            err_text += f"\n{err_payload['traceback']}"
-                    except Exception:
-                        pass
-                    msg = err_text.strip() if err_text.strip() else f"HTTP {http_err.code}: {http_err.reason}"
-                    raise RuntimeError(f"Remote worker {node.name} ({node.host}) failed: {msg}") from None
-                except Exception as e:
-                    raise RuntimeError(f"Failed to communicate with worker {node.name} ({node.host}): {e}") from None
+            from gpuhive_runtime.api.submit import get_default_orchestrator
+            res, metrics = get_default_orchestrator().submit_custom(
+                kernel_code=kernel_code,
+                inputs=task["node_inputs"],
+                output_shape=(count,) + output_shape[1:],
+                merge=merge,
+                decision_override=task["node_decision"],
+            )
+            node_latencies[node.name] = (time.perf_counter() - node_t0) * 1000.0
+            return idx, res, metrics
 
         worker_metrics_list = []
-        remote_tasks = [t for t in node_tasks if not t["node"].is_local]
-        local_tasks = [t for t in node_tasks if t["node"].is_local]
         ordered_tasks = remote_tasks + local_tasks
 
         with ThreadPoolExecutor(max_workers=max(num_nodes, 4)) as pool:
-            futures = [pool.submit(_execute_custom_task, t) for t in ordered_tasks]
+            futures = []
+            for t in ordered_tasks:
+                if t["node"].is_local:
+                    futures.append(pool.submit(_execute_custom_local_task, t))
+                else:
+                    futures.append(pool.submit(_execute_custom_remote_task, t))
+
             for fut in as_completed(futures):
                 idx, res_tensor, w_metrics = fut.result()
                 results[idx] = res_tensor
