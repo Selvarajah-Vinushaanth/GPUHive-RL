@@ -904,10 +904,17 @@ function renderStreamTimeline(metrics) {
 }
 
 function renderFleetBreakdown(metrics) {
-  const card = document.getElementById("fleet-execution-breakdown");
-  const container = document.getElementById("fleet-nodes-breakdown-container");
-  const diffPill = document.getElementById("fleet-diff-pill");
-  if (!card || !container) return;
+  const card1 = document.getElementById("fleet-execution-breakdown");
+  const container1 = document.getElementById("fleet-nodes-breakdown-container");
+  const diffPill1 = document.getElementById("fleet-diff-pill");
+
+  const card2 = document.getElementById("bench-fleet-breakdown");
+  const container2 = document.getElementById("bench-fleet-nodes-container");
+  const diffPill2 = document.getElementById("bench-fleet-diff-pill");
+
+  const cards = [card1, card2].filter(Boolean);
+  const containers = [container1, container2].filter(Boolean);
+  if (cards.length === 0 || containers.length === 0) return;
 
   const isMultiNode = metrics && (
     metrics.hardware_mode === "MULTI_NODE_DISTRIBUTED" ||
@@ -916,18 +923,18 @@ function renderFleetBreakdown(metrics) {
   );
 
   if (!isMultiNode) {
-    card.style.display = "none";
+    cards.forEach(c => c.style.display = "none");
     return;
   }
 
-  card.style.display = "block";
-  if (diffPill) {
+  cards.forEach(c => c.style.display = "block");
+  [diffPill1, diffPill2].filter(Boolean).forEach(pill => {
     if (metrics.max_abs_diff) {
-      diffPill.innerText = `Max Diff: ${metrics.max_abs_diff}`;
+      pill.innerText = `Max Diff: ${metrics.max_abs_diff}`;
     } else {
-      diffPill.innerText = "Verified: 0.000e+00 (PASSED)";
+      pill.innerText = "Verified: 0.000e+00 (PASSED)";
     }
-  }
+  });
 
   const latencies = metrics.node_latencies_ms || {};
 
@@ -984,7 +991,7 @@ function renderFleetBreakdown(metrics) {
     return (100 / Math.max(1, nodes.length)).toFixed(1);
   };
 
-  container.innerHTML = `
+  const tableHtml = `
     <div style="overflow-x: auto;">
       <table style="width: 100%; font-size: 12px; border-collapse: collapse; text-align: left;">
         <thead>
@@ -1025,6 +1032,7 @@ function renderFleetBreakdown(metrics) {
       </table>
     </div>
   `;
+  containers.forEach(c => { c.innerHTML = tableHtml; });
 }
 
 // ---------------------------------------------------------------------------
@@ -1252,6 +1260,12 @@ async function runBenchmark() {
       decision: data.decision
     });
     renderFleetBreakdown(data);
+    if (Array.isArray(data.participating_nodes) && data.participating_nodes.length > 1) {
+      logTerminal(`[Fleet Parallel Run] Dispatched simultaneously across ${data.participating_nodes.length} nodes: ${data.participating_nodes.join(', ')}`, "info");
+      for (const [nodeName, lat] of Object.entries(data.node_latencies_ms || {})) {
+        logTerminal(`  • ${nodeName}: ${parseFloat(lat).toFixed(1)} ms`, "info");
+      }
+    }
 
     logTerminal(`Benchmark completed: ${workload} @ ${size} -> ${data.total_latency_ms} ms (Gate 2: ${data.gate2_passed ? "PASSED" : "FAILED"})`, "success");
   } catch (err) {

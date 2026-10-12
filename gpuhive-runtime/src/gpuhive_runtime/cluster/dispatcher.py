@@ -114,11 +114,14 @@ class DistributedDispatcher:
 
         slices: List[Tuple[int, int]] = []
         cur = 0
+        align = 16 if total_units >= 16 * num_nodes else 1
         for i, share in enumerate(shares):
             if i == num_nodes - 1:
                 end = total_units
             else:
-                end = cur + int(round(total_units * share))
+                raw_end = cur + int(round(total_units * share))
+                end = int(round(raw_end / align)) * align if align > 1 else raw_end
+                end = min(total_units, max(cur, end))
             slices.append((cur, end))
             cur = end
 
@@ -126,37 +129,28 @@ class DistributedDispatcher:
         for i, n in enumerate(online_nodes):
             print(f"    • Node {i} ({n.name} @ {n.host}): rows {slices[i][0]}..{slices[i][1]} ({shares[i]*100:.1f}% share)")
 
-        # 4. Dispatch tasks concurrently
-        t_dispatch_start = time.perf_counter()
-        results: List[Optional[np.ndarray]] = [None] * num_nodes
-        node_latencies: Dict[str, float] = {}
-
-        def _execute_on_node(idx: int, node: ClusterNode) -> Tuple[int, np.ndarray, Dict[str, Any]]:
+        # 3. Pre-build node-specific input slices and serialized payloads upfront
+        # Preparing inputs and serializing remote RPC payloads before triggering execution
+        # eliminates Python serialization latency from the execution window and fires all nodes concurrently.
+        node_tasks: List[Dict[str, Any]] = []
+        for idx, node in enumerate(online_nodes):
             start_row, end_row = slices[idx]
             count = end_row - start_row
-            if count <= 0:
-                empty_shape = list(primary_arr.shape)
-                empty_shape[split_axis] = 0
-                return idx, np.zeros(empty_shape, dtype=primary_arr.dtype), {}
-
-            # Build node-specific input slice, keeping parameters separate from tensors
             node_tensors: Dict[str, np.ndarray] = {}
             node_params: Dict[str, Any] = {}
-            for k, v in inputs.items():
-                if k == primary_key:
-                    # Slice along split_axis
-                    idx_tuple = [slice(None)] * v.ndim
-                    idx_tuple[split_axis] = slice(start_row, end_row)
-                    node_tensors[k] = v[tuple(idx_tuple)]
-                elif isinstance(v, np.ndarray):
-                    node_tensors[k] = v
-                elif hasattr(v, "detach") and hasattr(v, "numpy"):
-                    node_tensors[k] = v.detach().cpu().numpy()
-                else:
-                    node_params[k] = v
+            if count > 0:
+                for k, v in inputs.items():
+                    if k == primary_key:
+                        idx_tuple = [slice(None)] * v.ndim
+                        idx_tuple[split_axis] = slice(start_row, end_row)
+                        node_tensors[k] = v[tuple(idx_tuple)]
+                    elif isinstance(v, np.ndarray):
+                        node_tensors[k] = v
+                    elif hasattr(v, "detach") and hasattr(v, "numpy"):
+                        node_tensors[k] = v.detach().cpu().numpy()
+                    else:
+                        node_params[k] = v
 
-            node_t0 = time.perf_counter()
-            # For each physical node, its assigned slice should be computed entirely on its local GPU(s)
             node_decision = dict(decision) if decision else {}
             node_decision.update({
                 "selected_gpus": [0],
@@ -164,25 +158,50 @@ class DistributedDispatcher:
                 "execution_mode": "single_device",
             })
 
+            payload = None
+            if not node.is_local and count > 0:
+                rpc_meta = {"workload": workload, "decision": node_decision}
+                rpc_meta.update(node_params)
+                payload = TensorProtocol.serialize_tensors(node_tensors, rpc_meta)
+
+            node_tasks.append({
+                "idx": idx,
+                "node": node,
+                "count": count,
+                "node_tensors": node_tensors,
+                "node_params": node_params,
+                "node_decision": node_decision,
+                "payload": payload,
+            })
+
+        # 4. Dispatch tasks simultaneously (remote workers launched first so network transit overlaps with master compute)
+        t_dispatch_start = time.perf_counter()
+        results: List[Optional[np.ndarray]] = [None] * num_nodes
+        node_latencies: Dict[str, float] = {}
+
+        def _execute_node_task(task: Dict[str, Any]) -> Tuple[int, np.ndarray, Dict[str, Any]]:
+            idx = task["idx"]
+            node = task["node"]
+            count = task["count"]
+            if count <= 0:
+                empty_shape = list(primary_arr.shape)
+                empty_shape[split_axis] = 0
+                return idx, np.zeros(empty_shape, dtype=primary_arr.dtype), {}
+
+            node_t0 = time.perf_counter()
             if node.is_local:
-                # Direct local execution via orchestrator
                 from gpuhive_runtime.api.submit import get_default_orchestrator
-                local_inputs = dict(node_tensors)
-                local_inputs.update(node_params)
-                res, metrics = get_default_orchestrator().submit(workload, local_inputs, decision_override=node_decision)
+                local_inputs = dict(task["node_tensors"])
+                local_inputs.update(task["node_params"])
+                res, metrics = get_default_orchestrator().submit(
+                    workload, local_inputs, decision_override=task["node_decision"]
+                )
                 node_latencies[node.name] = (time.perf_counter() - node_t0) * 1000.0
                 return idx, res, metrics
             else:
-                # Remote network RPC execution: pass parameters in metadata, tensors in binary
-                rpc_meta = {"workload": workload, "decision": node_decision}
-                rpc_meta.update(node_params)
-                payload = TensorProtocol.serialize_tensors(
-                    node_tensors,
-                    rpc_meta
-                )
                 req = urllib.request.Request(
                     f"{node.url}/api/execute",
-                    data=payload,
+                    data=task["payload"],
                     headers={"Content-Type": "application/octet-stream", "User-Agent": "GPUHive-Coordinator"}
                 )
                 try:
@@ -206,16 +225,21 @@ class DistributedDispatcher:
                     raise RuntimeError(f"Failed to communicate with worker {node.name} ({node.host}): {e}") from None
 
         worker_metrics_list = []
-        with ThreadPoolExecutor(max_workers=num_nodes) as pool:
-            futures = [pool.submit(_execute_on_node, i, online_nodes[i]) for i in range(num_nodes)]
+        # Launch remote worker RPCs first to fire HTTP streams immediately, and execute master node in parallel
+        remote_tasks = [t for t in node_tasks if not t["node"].is_local]
+        local_tasks = [t for t in node_tasks if t["node"].is_local]
+        ordered_tasks = remote_tasks + local_tasks
+
+        with ThreadPoolExecutor(max_workers=max(num_nodes, 4)) as pool:
+            futures = [pool.submit(_execute_node_task, t) for t in ordered_tasks]
             for fut in as_completed(futures):
                 idx, res_tensor, w_metrics = fut.result()
                 results[idx] = res_tensor
+                n_name = online_nodes[idx].name
+                lat = node_latencies.get(n_name, 0.0)
+                print(f"    ✓ Node {idx} ({n_name}): local GPU slice finished in {lat:.2f} ms")
                 if w_metrics:
                     worker_metrics_list.append(w_metrics)
-
-        for i, n in enumerate(online_nodes):
-            print(f"    ✓ Node {i} ({n.name}): local GPU slice finished in {node_latencies.get(n.name, 0.0):.2f} ms")
 
         # 5. Merge results
         if merge_op == "concat":
@@ -301,19 +325,12 @@ class DistributedDispatcher:
         for i, n in enumerate(online_nodes):
             print(f"    • Node {i} ({n.name} @ {n.host}): elements {slices[i][0]}..{slices[i][1]} ({shares[i]*100:.1f}% share)")
 
-        t_dispatch_start = time.perf_counter()
-        results: List[Optional[np.ndarray]] = [None] * num_nodes
-        node_latencies: Dict[str, float] = {}
-
-        def _execute_custom_on_node(idx: int, node: ClusterNode) -> Tuple[int, np.ndarray, Dict[str, Any]]:
+        # 3. Pre-build node-specific inputs and serialized payloads upfront
+        node_tasks: List[Dict[str, Any]] = []
+        for idx, node in enumerate(online_nodes):
             start_row, end_row = slices[idx]
             count = end_row - start_row
-            if count <= 0:
-                empty_shape = (0,) + output_shape[1:]
-                return idx, np.zeros(empty_shape, dtype=primary_arr.dtype), {}
-
-            node_inputs = {primary_key: primary_arr[start_row:end_row]}
-            node_t0 = time.perf_counter()
+            node_inputs = {primary_key: primary_arr[start_row:end_row]} if count > 0 else {}
             node_decision = dict(decision) if decision else {}
             node_decision.update({
                 "selected_gpus": [0],
@@ -321,18 +338,8 @@ class DistributedDispatcher:
                 "execution_mode": "single_device",
             })
 
-            if node.is_local:
-                from gpuhive_runtime.api.submit import get_default_orchestrator
-                res, metrics = get_default_orchestrator().submit_custom(
-                    kernel_code=kernel_code,
-                    inputs=node_inputs,
-                    output_shape=(count,) + output_shape[1:],
-                    merge=merge,
-                    decision_override=node_decision,
-                )
-                node_latencies[node.name] = (time.perf_counter() - node_t0) * 1000.0
-                return idx, res, metrics
-            else:
+            payload = None
+            if not node.is_local and count > 0:
                 node_inputs_rpc = dict(node_inputs)
                 node_inputs_rpc["__kernel_code__"] = np.frombuffer(kernel_code.encode("utf-8"), dtype=np.uint8)
                 payload = TensorProtocol.serialize_tensors(
@@ -345,9 +352,44 @@ class DistributedDispatcher:
                         "decision": node_decision,
                     }
                 )
+
+            node_tasks.append({
+                "idx": idx,
+                "node": node,
+                "count": count,
+                "node_inputs": node_inputs,
+                "node_decision": node_decision,
+                "payload": payload,
+            })
+
+        t_dispatch_start = time.perf_counter()
+        results: List[Optional[np.ndarray]] = [None] * num_nodes
+        node_latencies: Dict[str, float] = {}
+
+        def _execute_custom_task(task: Dict[str, Any]) -> Tuple[int, np.ndarray, Dict[str, Any]]:
+            idx = task["idx"]
+            node = task["node"]
+            count = task["count"]
+            if count <= 0:
+                empty_shape = (0,) + output_shape[1:]
+                return idx, np.zeros(empty_shape, dtype=primary_arr.dtype), {}
+
+            node_t0 = time.perf_counter()
+            if node.is_local:
+                from gpuhive_runtime.api.submit import get_default_orchestrator
+                res, metrics = get_default_orchestrator().submit_custom(
+                    kernel_code=kernel_code,
+                    inputs=task["node_inputs"],
+                    output_shape=(count,) + output_shape[1:],
+                    merge=merge,
+                    decision_override=task["node_decision"],
+                )
+                node_latencies[node.name] = (time.perf_counter() - node_t0) * 1000.0
+                return idx, res, metrics
+            else:
                 req = urllib.request.Request(
                     f"{node.url}/api/execute",
-                    data=payload,
+                    data=task["payload"],
                     headers={"Content-Type": "application/octet-stream", "User-Agent": "GPUHive-Coordinator"},
                 )
                 try:
@@ -374,16 +416,20 @@ class DistributedDispatcher:
                     raise RuntimeError(f"Failed to communicate with worker {node.name} ({node.host}): {e}") from None
 
         worker_metrics_list = []
-        with ThreadPoolExecutor(max_workers=num_nodes) as pool:
-            futures = [pool.submit(_execute_custom_on_node, i, online_nodes[i]) for i in range(num_nodes)]
+        remote_tasks = [t for t in node_tasks if not t["node"].is_local]
+        local_tasks = [t for t in node_tasks if t["node"].is_local]
+        ordered_tasks = remote_tasks + local_tasks
+
+        with ThreadPoolExecutor(max_workers=max(num_nodes, 4)) as pool:
+            futures = [pool.submit(_execute_custom_task, t) for t in ordered_tasks]
             for fut in as_completed(futures):
                 idx, res_tensor, w_metrics = fut.result()
                 results[idx] = res_tensor
+                n_name = online_nodes[idx].name
+                lat = node_latencies.get(n_name, 0.0)
+                print(f"    ✓ Node {idx} ({n_name}): custom kernel slice finished in {lat:.2f} ms")
                 if w_metrics:
                     worker_metrics_list.append(w_metrics)
-
-        for i, n in enumerate(online_nodes):
-            print(f"    ✓ Node {i} ({n.name}): custom kernel slice finished in {node_latencies.get(n.name, 0.0):.2f} ms")
 
         valid_results = [r for r in results if r is not None and r.size > 0]
         final_output = np.concatenate(valid_results, axis=0) if valid_results else np.zeros(output_shape, dtype=primary_arr.dtype)

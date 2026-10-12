@@ -614,6 +614,18 @@ Run any script or custom code on the left to see the computed tensor answers and
               </div>
             </div>
 
+            <!-- MULTI-NODE FLEET BENCHMARK BREAKDOWN -->
+            <div id="bench-fleet-breakdown" class="stream-timeline-card" style="display: none; margin-top: 14px; margin-bottom: 16px;">
+              <div class="stream-timeline-head" style="border-bottom: 1px solid var(--border-color); padding-bottom: 8px;">
+                <div style="display: flex; align-items: center; gap: 8px;">
+                  <span class="status-dot"></span>
+                  <span class="stream-timeline-title" style="color: var(--accent-blue);">🌐 Distributed Multi-Node Fleet Parallel Execution</span>
+                </div>
+                <span id="bench-fleet-diff-pill" class="badge-passed">Parallel Cluster Run</span>
+              </div>
+              <div id="bench-fleet-nodes-container" style="padding: 10px 0;"></div>
+            </div>
+
             <!-- SCALING SWEEP & THESIS GRAPH SECTION -->
             <div class="scaling-sweep-section" id="scaling-sweep-section" style="display: none;">
               <div class="scaling-sweep-head">

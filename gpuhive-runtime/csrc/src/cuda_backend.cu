@@ -29,8 +29,6 @@ __global__ void matmul_tiled_kernel(
 
     int row = by * 16 + ty;
     int col = bx * 16 + tx;
-
-    if (row >= num_rows || col >= N) return;
     int global_row = row_start + row;
 
     float acc = 0.0f;
@@ -38,7 +36,7 @@ __global__ void matmul_tiled_kernel(
 
     for (int t = 0; t < num_tiles; ++t) {
         int tiled_k_a = t * 16 + tx;
-        if (tiled_k_a < K && global_row < M) {
+        if (tiled_k_a < K && row < num_rows && global_row < M) {
             s_a[ty][tx] = A[global_row * K + tiled_k_a];
         } else {
             s_a[ty][tx] = 0.0f;
@@ -61,7 +59,9 @@ __global__ void matmul_tiled_kernel(
         __syncthreads();
     }
 
-    C[global_row * N + col] = acc;
+    if (row < num_rows && global_row < M && col < N) {
+        C[global_row * N + col] = acc;
+    }
 }
 
 // 2D Convolution CUDA kernel

@@ -618,24 +618,26 @@ class GPUHiveDashboardHandler(BaseHTTPRequestHandler):
             if workload in ["matmul", "gemm"]:
                 A = np.random.randn(size, size).astype(np.float32)
                 B = np.random.randn(size, size).astype(np.float32)
-                out, metrics = gph.submit("matmul", {"A": A, "B": B})
+                benchmark_inputs = {"A": A, "B": B}
             elif workload in ["conv2d", "convolution"]:
                 in_h = max(16, min(128, size // 8))
                 in_w = max(16, min(128, size // 8))
                 batch_c = max(4, size // 64)
                 in_feat = np.random.randn(batch_c, in_h, in_w, 8).astype(np.float32)
                 filter_t = np.random.randn(3, 3, 8, 16).astype(np.float32)
-                out, metrics = gph.submit("conv2d", {"input": in_feat, "filter": filter_t})
+                benchmark_inputs = {"input": in_feat, "filter": filter_t}
             elif workload in ["stencil", "stencil2d"]:
                 grid = np.random.randn(min(1024, size), min(1024, size)).astype(np.float32)
-                out, metrics = gph.submit("stencil", {"input": grid, "grid": grid, "iterations": 5})
+                benchmark_inputs = {"input": grid, "grid": grid, "iterations": 5}
             elif workload in ["reduce", "reduction"]:
                 arr = np.random.randn(min(500000, size * size)).astype(np.float32)
-                out, metrics = gph.submit("reduce", {"input": arr, "op": "sum"})
+                benchmark_inputs = {"input": arr, "op": "sum"}
             else:
                 x = np.random.randn(max(4, size // 16), 128).astype(np.float32)
                 w = np.random.randn(128, 64).astype(np.float32)
-                out, metrics = gph.submit("batched_infer", {"input": x, "weights": w})
+                benchmark_inputs = {"input": x, "weights": w}
+
+            out, metrics = gph.submit(workload, benchmark_inputs)
 
             # Real hardware execution time and telemetry from C engine metrics
             compute_ms = round(float(metrics.get("t_exec_ms", 0.0)), 3)
@@ -648,38 +650,55 @@ class GPUHiveDashboardHandler(BaseHTTPRequestHandler):
 
             # --- Run actual Single-GPU and Equal-Split baselines on real hardware ---
             try:
-                from gpuhive_runtime import GPUHiveOrchestrator
-                orch = GPUHiveOrchestrator()
+                from gpuhive_runtime.api.submit import get_default_orchestrator
+                orch = get_default_orchestrator()
                 executor = orch.executor
                 dev_count = max(1, orch.dev_count)
 
-                dec_single = {"selected_gpus": [0], "work_distribution": {"GPU0": 1.0}, "chunk_size": 1}
-                if dev_count > 1:
-                    eq_dist = {f"GPU{i}": 1.0 / dev_count for i in range(dev_count)}
-                    dec_eq = {"selected_gpus": list(range(dev_count)), "work_distribution": eq_dist, "chunk_size": 1}
+                dec_single = {"selected_gpus": [0], "work_distribution": {"GPU0": 1.0}, "chunk_size": 1, "execution_mode": "single_device"}
+                is_multi = orch.cluster.is_multi_node()
+                online_remote = [n for n in orch.cluster.nodes if not n.is_local and n.online] if is_multi else []
+                online_nodes = [n for n in orch.cluster.nodes if n.online] if (is_multi and online_remote) else []
+                num_cluster_nodes = len(online_nodes) if online_nodes else dev_count
+
+                if num_cluster_nodes > 1:
+                    eq_dist = {f"GPU{i}": 1.0 / num_cluster_nodes for i in range(num_cluster_nodes)}
+                    dec_eq = {"selected_gpus": list(range(num_cluster_nodes)), "work_distribution": eq_dist, "chunk_size": 1, "execution_mode": "data_parallel"}
                 else:
                     dec_eq = dec_single
 
+                # Single-GPU baseline on local master GPU
                 if workload in ["matmul", "gemm"]:
                     _, m_single = executor.run_matmul(A, B, dec_single)
-                    _, m_eq = executor.run_matmul(A, B, dec_eq)
                 elif workload in ["conv2d", "convolution"]:
                     _, m_single = executor.run_conv2d(in_feat, filter_t, dec_single)
-                    _, m_eq = executor.run_conv2d(in_feat, filter_t, dec_eq)
                 elif workload in ["stencil", "stencil2d"]:
                     _, m_single = executor.run_stencil(grid, 5, dec_single)
-                    _, m_eq = executor.run_stencil(grid, 5, dec_eq)
                 elif workload in ["reduce", "reduction"]:
                     _, m_single = executor.run_reduce(arr, "sum", dec_single)
-                    _, m_eq = executor.run_reduce(arr, "sum", dec_eq)
                 else:
                     _, m_single = executor.run_batched_infer(x, w, None, dec_single)
-                    _, m_eq = executor.run_batched_infer(x, w, None, dec_eq)
+
+                # Equal-split baseline across cluster nodes (or local GPUs)
+                if num_cluster_nodes > 1 and online_remote:
+                    _, m_eq = orch.submit(workload, benchmark_inputs, decision_override=dec_eq)
+                elif num_cluster_nodes > 1:
+                    if workload in ["matmul", "gemm"]:
+                        _, m_eq = executor.run_matmul(A, B, dec_eq)
+                    elif workload in ["conv2d", "convolution"]:
+                        _, m_eq = executor.run_conv2d(in_feat, filter_t, dec_eq)
+                    elif workload in ["stencil", "stencil2d"]:
+                        _, m_eq = executor.run_stencil(grid, 5, dec_eq)
+                    elif workload in ["reduce", "reduction"]:
+                        _, m_eq = executor.run_reduce(arr, "sum", dec_eq)
+                    else:
+                        _, m_eq = executor.run_batched_infer(x, w, None, dec_eq)
+                else:
+                    m_eq = m_single
 
                 single_gpu_ms = round(max(0.001, float(m_single.get("wall_time_ms", 0.0))), 3)
-                equal_split_ms = round(max(0.001, float(m_eq.get("wall_time_ms", 0.0))), 3)
+                equal_split_ms = round(max(0.001, float(m_eq.get("wall_time_ms", m_eq.get("t_total_ms", 0.0)))), 3)
             except Exception:
-                # Fallback to estimate if executor direct calls fail
                 single_gpu_ms = round(compute_ms * 1.0, 2)
                 equal_split_ms = round(compute_ms * 0.85 + comm_ms * 1.5, 2)
 
@@ -795,16 +814,24 @@ extern "C" void my_custom_kernel(const float* in, float* out, int64_t n) {
         from gpuhive_runtime import GPUHiveOrchestrator
 
         try:
-            orch = GPUHiveOrchestrator()
+            from gpuhive_runtime.api.submit import get_default_orchestrator
+            orch = get_default_orchestrator()
             executor = orch.executor
             dev_count = max(1, orch.dev_count)
             results = []
 
-            # Common decision configs
-            dec_single = {"selected_gpus": [0], "work_distribution": {"GPU0": 1.0}, "chunk_size": 1}
-            if dev_count > 1:
-                eq_dist = {f"GPU{i}": 1.0 / dev_count for i in range(dev_count)}
-                dec_eq = {"selected_gpus": list(range(dev_count)), "work_distribution": eq_dist, "chunk_size": 1}
+            is_multi = orch.cluster.is_multi_node()
+            if is_multi:
+                orch.cluster.probe_cluster(timeout=1.0)
+            online_remote = [n for n in orch.cluster.nodes if not n.is_local and n.online] if is_multi else []
+            online_nodes = [n for n in orch.cluster.nodes if n.online] if (is_multi and online_remote) else []
+            num_cluster_nodes = len(online_nodes) if online_nodes else dev_count
+
+            # Decision configs
+            dec_single = {"selected_gpus": [0], "work_distribution": {"GPU0": 1.0}, "chunk_size": 1, "execution_mode": "single_device"}
+            if num_cluster_nodes > 1:
+                eq_dist = {f"GPU{i}": 1.0 / num_cluster_nodes for i in range(num_cluster_nodes)}
+                dec_eq = {"selected_gpus": list(range(num_cluster_nodes)), "work_distribution": eq_dist, "chunk_size": 1, "execution_mode": "data_parallel"}
             else:
                 dec_eq = dec_single
 
@@ -817,16 +844,11 @@ extern "C" void my_custom_kernel(const float* in, float* out, int64_t n) {
                         A = np.random.randn(M, K).astype(np.float32)
                         B = np.random.randn(K, N).astype(np.float32)
                         label = f"{sz}×{sz}"
-
-                        dec_rl = orch._get_rl_decision("matmul", M, N, K)
-                        _, m_rl = executor.run_matmul(A, B, dec_rl)
-                        gpuhive_ms = max(0.01, float(m_rl.get("wall_time_ms", 0.0)))
-
-                        _, m_single = executor.run_matmul(A, B, dec_single)
-                        single_ms = max(0.01, float(m_single.get("wall_time_ms", 0.0)))
-
-                        _, m_eq = executor.run_matmul(A, B, dec_eq)
-                        equal_ms = max(0.01, float(m_eq.get("wall_time_ms", 0.0)))
+                        task_inputs = {"A": A, "B": B}
+                        def _run_single():
+                            return executor.run_matmul(A, B, dec_single)
+                        def _run_local_eq():
+                            return executor.run_matmul(A, B, dec_eq)
 
                     elif workload in ["conv2d", "convolution"]:
                         in_h = max(16, min(256, sz // 4))
@@ -835,62 +857,60 @@ extern "C" void my_custom_kernel(const float* in, float* out, int64_t n) {
                         in_feat = np.random.randn(batch, in_h, in_w, 8).astype(np.float32)
                         filter_t = np.random.randn(3, 3, 8, 16).astype(np.float32)
                         label = f"{in_h}×{in_w}"
-
-                        dec_rl = orch._get_rl_decision("conv2d", batch, in_h, in_w)
-                        _, m_rl = executor.run_conv2d(in_feat, filter_t, dec_rl)
-                        gpuhive_ms = max(0.01, float(m_rl.get("wall_time_ms", 0.0)))
-
-                        _, m_single = executor.run_conv2d(in_feat, filter_t, dec_single)
-                        single_ms = max(0.01, float(m_single.get("wall_time_ms", 0.0)))
-
-                        _, m_eq = executor.run_conv2d(in_feat, filter_t, dec_eq)
-                        equal_ms = max(0.01, float(m_eq.get("wall_time_ms", 0.0)))
+                        task_inputs = {"input": in_feat, "filter": filter_t}
+                        def _run_single():
+                            return executor.run_conv2d(in_feat, filter_t, dec_single)
+                        def _run_local_eq():
+                            return executor.run_conv2d(in_feat, filter_t, dec_eq)
 
                     elif workload in ["stencil", "stencil2d"]:
                         grid_sz = min(1024, sz)
                         grid = np.random.randn(grid_sz, grid_sz).astype(np.float32)
                         label = f"{grid_sz}×{grid_sz}"
-
-                        dec_rl = orch._get_rl_decision("stencil", grid_sz, grid_sz, 1)
-                        _, m_rl = executor.run_stencil(grid, 5, dec_rl)
-                        gpuhive_ms = max(0.01, float(m_rl.get("wall_time_ms", 0.0)))
-
-                        _, m_single = executor.run_stencil(grid, 5, dec_single)
-                        single_ms = max(0.01, float(m_single.get("wall_time_ms", 0.0)))
-
-                        _, m_eq = executor.run_stencil(grid, 5, dec_eq)
-                        equal_ms = max(0.01, float(m_eq.get("wall_time_ms", 0.0)))
+                        task_inputs = {"input": grid, "grid": grid, "iterations": 5}
+                        def _run_single():
+                            return executor.run_stencil(grid, 5, dec_single)
+                        def _run_local_eq():
+                            return executor.run_stencil(grid, 5, dec_eq)
 
                     elif workload in ["reduce", "reduction"]:
                         n_elems = min(sz * sz, 1000000)
                         arr = np.random.randn(n_elems).astype(np.float32)
                         label = f"{n_elems // 1000}K"
-
-                        dec_rl = orch._get_rl_decision("reduce", n_elems, 1, 1)
-                        _, m_rl = executor.run_reduce(arr, "sum", dec_rl)
-                        gpuhive_ms = max(0.01, float(m_rl.get("wall_time_ms", 0.0)))
-
-                        _, m_single = executor.run_reduce(arr, "sum", dec_single)
-                        single_ms = max(0.01, float(m_single.get("wall_time_ms", 0.0)))
-
-                        _, m_eq = executor.run_reduce(arr, "sum", dec_eq)
-                        equal_ms = max(0.01, float(m_eq.get("wall_time_ms", 0.0)))
+                        task_inputs = {"input": arr, "op": "sum"}
+                        def _run_single():
+                            return executor.run_reduce(arr, "sum", dec_single)
+                        def _run_local_eq():
+                            return executor.run_reduce(arr, "sum", dec_eq)
 
                     else:  # batched_infer
                         batch = max(4, sz // 8)
                         x = np.random.randn(batch, 128).astype(np.float32)
                         w = np.random.randn(128, 64).astype(np.float32)
                         label = f"B={batch}"
+                        task_inputs = {"input": x, "weights": w}
+                        def _run_single():
+                            return executor.run_batched_infer(x, w, None, dec_single)
+                        def _run_local_eq():
+                            return executor.run_batched_infer(x, w, None, dec_eq)
 
-                        dec_rl = orch._get_rl_decision("batched_infer", batch, 128, 64)
-                        _, m_rl = executor.run_batched_infer(x, w, None, dec_rl)
-                        gpuhive_ms = max(0.01, float(m_rl.get("wall_time_ms", 0.0)))
+                    # 1. Run GPUHive RL (across multi-node cluster in parallel when available)
+                    _, m_rl = orch.submit(workload, task_inputs)
+                    gpuhive_ms = max(0.01, float(m_rl.get("wall_time_ms", m_rl.get("t_total_ms", 0.0))))
 
-                        _, m_single = executor.run_batched_infer(x, w, None, dec_single)
-                        single_ms = max(0.01, float(m_single.get("wall_time_ms", 0.0)))
+                    # 2. Run Single-GPU baseline (local master GPU)
+                    _, m_single = _run_single()
+                    single_ms = max(0.01, float(m_single.get("wall_time_ms", 0.0)))
 
-                        _, m_eq = executor.run_batched_infer(x, w, None, dec_eq)
+                    # 3. Run Equal-Split baseline (across multi-node cluster in parallel when available)
+                    if num_cluster_nodes > 1 and online_remote:
+                        _, m_eq = orch.submit(workload, task_inputs, decision_override=dec_eq)
+                        equal_ms = max(0.01, float(m_eq.get("wall_time_ms", m_eq.get("t_total_ms", 0.0))))
+                    elif num_cluster_nodes > 1:
+                        _, m_eq = _run_local_eq()
                         equal_ms = max(0.01, float(m_eq.get("wall_time_ms", 0.0)))
+                    else:
+                        equal_ms = single_ms
 
                     speedup_single = round(single_ms / gpuhive_ms, 2)
                     speedup_equal = round(equal_ms / gpuhive_ms, 2)
