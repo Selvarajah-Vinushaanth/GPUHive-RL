@@ -1,0 +1,6 @@
+{
+  "extraPaths": [
+    "gpuhive-runtime/src",
+    "gpuhive-rl/src"
+  ]
+}
