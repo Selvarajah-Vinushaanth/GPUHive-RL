@@ -348,15 +348,23 @@ class DistributedDispatcher:
         t_idle = float(max(lat_vals) - min(lat_vals)) if len(lat_vals) > 1 else 0.0
         comm_lat = max(0.0, float(t_total_ms - avg_exec))
 
+        cached_bin = next(
+            (m.get("cached_binary") for m in worker_metrics_list if m.get("cached_binary")),
+            "MULTI_NODE_RPC",
+        )
         metrics = {
             "t_total_ms": t_total_ms,
             "wall_time_ms": t_total_ms,
             "t_exec_ms": avg_exec,
             "t_comm_ms": comm_lat,
             "t_idle_ms": t_idle,
+            "backend": "MULTI_NODE_DISTRIBUTED",
             "hardware_mode": "MULTI_NODE_DISTRIBUTED",
+            "config_hash": decision.get("config_hash", "000000"),
             "security_gate2_passed": all(m.get("security_gate2_passed", True) for m in worker_metrics_list),
             "binary_cache_hit": "MULTI_NODE_RPC",
+            "cached_binary": cached_bin,
+            "t_decision_ms": float(decision.get("decision_latency_ms", 0.0)),
             "participating_nodes": participating,
             "node_count": len(participating),
             "node_latencies_ms": node_latencies,
@@ -585,19 +593,25 @@ class DistributedDispatcher:
         avg_exec = float(np.mean(list(node_latencies.values()))) if node_latencies else t_total_ms
         comm_lat = max(0.0, float(t_total_ms - avg_exec))
 
-        cached_bin = worker_metrics_list[0].get("cached_binary") if worker_metrics_list else "MULTI_NODE_RPC"
-
+        cached_bin = next(
+            (m.get("cached_binary") for m in worker_metrics_list if m.get("cached_binary")),
+            "MULTI_NODE_RPC",
+        )
+        participating = [online_nodes[i].name for i in range(num_nodes) if counts[i] > 0]
         metrics = {
             "t_total_ms": t_total_ms,
             "wall_time_ms": t_total_ms,
             "t_exec_ms": avg_exec,
             "t_comm_ms": comm_lat,
+            "backend": "MULTI_NODE_DISTRIBUTED",
             "hardware_mode": "MULTI_NODE_DISTRIBUTED",
+            "config_hash": decision.get("config_hash", "000000") if decision else "000000",
             "security_gate2_passed": all(m.get("security_gate2_passed", True) for m in worker_metrics_list),
             "binary_cache_hit": "MULTI_NODE_RPC",
             "cached_binary": cached_bin,
-            "participating_nodes": [n.name for n in online_nodes],
-            "node_count": num_nodes,
+            "t_decision_ms": float(decision.get("decision_latency_ms", 0.0)) if decision else 0.0,
+            "participating_nodes": participating,
+            "node_count": len(participating),
             "node_latencies_ms": node_latencies,
             "decision": decision,
         }
