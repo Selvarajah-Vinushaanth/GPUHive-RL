@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import time
 import json
+import socket
 import threading
 import http.client
 import urllib.request
@@ -28,17 +29,28 @@ class DistributedDispatcher:
         self,
         workload: str,
         inputs: Dict[str, np.ndarray],
-        decision: Optional[Dict[str, Any]] = None
+        decision: Optional[Dict[str, Any]] = None,
+        *,
+        _failover_depth: int = 0,
+        _failed_nodes: Optional[List[str]] = None,
     ) -> Tuple[np.ndarray, Dict[str, Any]]:
         """
         Main entry point for multi-node task partitioning, streaming, and output merging.
+        Includes automatic mid-flight worker failure detection and workload redistribution.
         """
         decision = dict(decision) if decision else {}
+        failed_nodes_accum: List[str] = list(_failed_nodes or [])
         online_nodes = [n for n in self.cluster.nodes if n.online]
         if not online_nodes:
-            # Fallback to local
+            # Fallback to local single-GPU execution
             from gpuhive_runtime.api.submit import get_default_orchestrator
-            return get_default_orchestrator().submit(workload, inputs, decision_override=decision)
+            local_dec = dict(decision)
+            local_dec.update({"selected_gpus": [0], "work_distribution": {"GPU0": 1.0}, "execution_mode": "single_device"})
+            res, m = get_default_orchestrator().submit(workload, inputs, decision_override=local_dec)
+            if failed_nodes_accum:
+                m["failover_triggered"] = True
+                m["failed_nodes"] = failed_nodes_accum
+            return res, m
 
         num_nodes = len(online_nodes)
         workload_lower = workload.lower()
@@ -228,15 +240,14 @@ class DistributedDispatcher:
                     "payload": payload,
                 })
 
-            # 4. Synchronized Multi-Node Dispatch
+            # 4. Concurrent Multi-Node Dispatch with Mid-Flight Failover Detection
+            # Local GPU compute starts immediately in parallel with remote TCP uploads (no idle wait!).
             results: List[Optional[np.ndarray]] = [None] * num_nodes
             remote_tasks = [t for t in node_tasks if not t["node"].is_local and t["count"] > 0]
             local_tasks = [t for t in node_tasks if t["node"].is_local and t["count"] > 0]
 
-            remote_upload_events: Dict[str, threading.Event] = {
-                t["node"].name: threading.Event() for t in remote_tasks
-            }
-            remote_errors: List[Exception] = []
+            failed_remote_nodes: List[Tuple[ClusterNode, Exception]] = []
+            failed_lock = threading.Lock()
 
             def _trim_halo(res_arr: Any, task: Dict[str, Any]) -> Any:
                 if not is_stencil or res_arr is None or not hasattr(res_arr, "shape"):
@@ -245,35 +256,39 @@ class DistributedDispatcher:
                 hi = res_arr.shape[0] - (1 if task["has_bot"] else 0)
                 return res_arr[lo:hi]
 
-            def _execute_remote_task(task: Dict[str, Any]) -> Tuple[int, np.ndarray, Dict[str, Any]]:
+            def _execute_remote_task(task: Dict[str, Any]) -> Tuple[int, Optional[np.ndarray], Dict[str, Any]]:
                 idx = task["idx"]
                 node = task["node"]
-                ev = remote_upload_events[node.name]
                 node_t0 = time.perf_counter()
                 conn = None
                 try:
                     conn = http.client.HTTPConnection(node.host, node.port, timeout=120.0)
+                    conn.connect()
+                    if conn.sock is not None:
+                        try:
+                            conn.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                        except OSError:
+                            pass
                     conn.putrequest("POST", "/api/execute")
                     conn.putheader("Content-Type", "application/octet-stream")
                     conn.putheader("Content-Length", str(len(task["payload"])))
                     conn.putheader("User-Agent", "GPUHive-Coordinator")
                     conn.endheaders()
                     conn.send(task["payload"])
-                    ev.set()
 
                     resp = conn.getresponse()
                     if resp.status != 200:
                         raw_body = resp.read().decode("utf-8", errors="replace")
-                        raise RuntimeError(f"Remote worker {node.name} returned HTTP {resp.status}: {raw_body}")
+                        raise RuntimeError(f"HTTP {resp.status}: {raw_body}")
                     body = resp.read()
                     out_tensors, out_meta = TensorProtocol.deserialize_tensors(body)
                     dt = (time.perf_counter() - node_t0) * 1000.0
                     node_latencies[node.name] = node_latencies.get(node.name, 0.0) + dt
                     return idx, _trim_halo(out_tensors.get("output"), task), out_meta.get("metrics", {})
                 except Exception as e:
-                    ev.set()
-                    remote_errors.append(e)
-                    raise RuntimeError(f"Remote worker {node.name} ({node.host}) failed: {e}") from None
+                    with failed_lock:
+                        failed_remote_nodes.append((node, e))
+                    return idx, None, {"error": str(e)}
                 finally:
                     if conn:
                         try:
@@ -284,11 +299,6 @@ class DistributedDispatcher:
             def _execute_local_task(task: Dict[str, Any]) -> Tuple[int, np.ndarray, Dict[str, Any]]:
                 idx = task["idx"]
                 node = task["node"]
-                for _n_name, ev in remote_upload_events.items():
-                    ev.wait(timeout=60.0)
-                if remote_errors:
-                    raise RuntimeError(f"Aborting local task: remote worker transfer failed ({remote_errors[0]})")
-
                 node_t0 = time.perf_counter()
                 from gpuhive_runtime.api.submit import get_default_orchestrator
                 local_inputs = dict(task["node_tensors"])
@@ -312,8 +322,55 @@ class DistributedDispatcher:
                 for fut in as_completed(futures):
                     idx, res_tensor, w_metrics = fut.result()
                     results[idx] = res_tensor
-                    if w_metrics:
+                    if w_metrics and "error" not in w_metrics:
                         worker_metrics_list.append(w_metrics)
+
+            # Mid-flight automatic failover & redistribution if any remote worker failed!
+            if failed_remote_nodes:
+                for fnode, ferr in failed_remote_nodes:
+                    fnode.online = False
+                    fnode.ping_ms = 999.0
+                    if fnode.name not in failed_nodes_accum:
+                        failed_nodes_accum.append(fnode.name)
+                    print(
+                        f"[!] Failover: Worker '{fnode.name}' ({fnode.host}:{fnode.port}) failed mid-flight ({ferr}). "
+                        f"Marking offline and redistributing workload...",
+                        flush=True,
+                    )
+                self.cluster.invalidate_cache()
+                surviving = [n for n in self.cluster.nodes if n.online]
+                if not surviving or _failover_depth >= len(self.cluster.nodes):
+                    err_summary = "; ".join(f"{n.name}: {e}" for n, e in failed_remote_nodes)
+                    raise RuntimeError(f"All remote workers failed with no surviving nodes: {err_summary}")
+                if len(surviving) == 1 and surviving[0].is_local:
+                    from gpuhive_runtime.api.submit import get_default_orchestrator
+                    local_dec = dict(decision)
+                    local_dec.update({
+                        "selected_gpus": [0],
+                        "work_distribution": {"GPU0": 1.0},
+                        "execution_mode": "single_device",
+                        "comm_path": "none",
+                        "fallback_used": True,
+                    })
+                    res, m = get_default_orchestrator().submit(workload, inputs, decision_override=local_dec)
+                    m["failover_triggered"] = True
+                    m["failed_nodes"] = failed_nodes_accum
+                    m["participating_nodes"] = [surviving[0].name]
+                    m["node_count"] = 1
+                    return res, m
+                # Redistribute across surviving online nodes (equalized or re-normalized)
+                n_surv = len(surviving)
+                redist_dec = dict(decision)
+                redist_dec["selected_gpus"] = list(range(n_surv))
+                redist_dec["work_distribution"] = {f"GPU{i}": 1.0 / n_surv for i in range(n_surv)}
+                redist_dec["fallback_used"] = True
+                return self.dispatch_workload(
+                    workload,
+                    inputs,
+                    decision=redist_dec,
+                    _failover_depth=_failover_depth + 1,
+                    _failed_nodes=failed_nodes_accum,
+                )
 
             # 5. Merge results for this pass
             if merge_op == "concat":
@@ -368,6 +425,8 @@ class DistributedDispatcher:
             "participating_nodes": participating,
             "node_count": len(participating),
             "node_latencies_ms": node_latencies,
+            "failover_triggered": bool(failed_nodes_accum),
+            "failed_nodes": failed_nodes_accum,
             "decision": decision,
         }
 
@@ -380,12 +439,17 @@ class DistributedDispatcher:
         output_shape: Tuple[int, ...],
         merge: str = "CONCAT_DIM0",
         decision: Optional[Dict[str, Any]] = None,
+        *,
+        _failover_depth: int = 0,
+        _failed_nodes: Optional[List[str]] = None,
     ) -> Tuple[np.ndarray, Dict[str, Any]]:
         """
         Dispatches an arbitrary custom CUDA / C++ kernel across all available cluster nodes.
         Slices the input tensor along dimension 0 according to RL work_distribution,
         transfers code and slices to worker nodes, executes, and concatenates results.
+        Supports automatic mid-flight worker failure detection and redistribution.
         """
+        failed_nodes_accum: List[str] = list(_failed_nodes or [])
         online_nodes = [n for n in self.cluster.nodes if n.online]
         if not online_nodes:
             raise RuntimeError("No cluster nodes available for multi-node custom kernel execution.")
@@ -485,53 +549,49 @@ class DistributedDispatcher:
                 "payload": payload,
             })
 
-        # 4. Synchronized Multi-Node Dispatch for Custom Kernel:
+        # 4. Concurrent Multi-Node Dispatch for Custom Kernel with Mid-Flight Failover:
         t_dispatch_start = time.perf_counter()
         results: List[Optional[np.ndarray]] = [None] * num_nodes
         node_latencies: Dict[str, float] = {}
 
-        remote_tasks = [t for t in node_tasks if not t["node"].is_local]
-        local_tasks = [t for t in node_tasks if t["node"].is_local]
+        remote_tasks = [t for t in node_tasks if not t["node"].is_local and t["count"] > 0]
+        local_tasks = [t for t in node_tasks if t["node"].is_local and t["count"] > 0]
 
-        remote_upload_events: Dict[str, threading.Event] = {
-            t["node"].name: threading.Event() for t in remote_tasks
-        }
-        remote_errors: List[Exception] = []
+        failed_remote_nodes: List[Tuple[ClusterNode, Exception]] = []
+        failed_lock = threading.Lock()
 
-        def _execute_custom_remote_task(task: Dict[str, Any]) -> Tuple[int, np.ndarray, Dict[str, Any]]:
+        def _execute_custom_remote_task(task: Dict[str, Any]) -> Tuple[int, Optional[np.ndarray], Dict[str, Any]]:
             idx = task["idx"]
             node = task["node"]
-            count = task["count"]
-            ev = remote_upload_events[node.name]
-            if count <= 0:
-                ev.set()
-                empty_shape = (0,) + output_shape[1:]
-                return idx, np.zeros(empty_shape, dtype=primary_arr.dtype), {}
-
             node_t0 = time.perf_counter()
             conn = None
             try:
                 conn = http.client.HTTPConnection(node.host, node.port, timeout=120.0)
+                conn.connect()
+                if conn.sock is not None:
+                    try:
+                        conn.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                    except OSError:
+                        pass
                 conn.putrequest("POST", "/api/execute")
                 conn.putheader("Content-Type", "application/octet-stream")
                 conn.putheader("Content-Length", str(len(task["payload"])))
                 conn.putheader("User-Agent", "GPUHive-Coordinator")
                 conn.endheaders()
                 conn.send(task["payload"])
-                ev.set()
 
                 resp = conn.getresponse()
                 if resp.status != 200:
                     raw_body = resp.read().decode("utf-8", errors="replace")
-                    raise RuntimeError(f"Remote worker {node.name} returned HTTP {resp.status}: {raw_body}")
+                    raise RuntimeError(f"HTTP {resp.status}: {raw_body}")
                 body = resp.read()
                 out_tensors, out_meta = TensorProtocol.deserialize_tensors(body)
                 node_latencies[node.name] = (time.perf_counter() - node_t0) * 1000.0
                 return idx, out_tensors.get("output"), out_meta.get("metrics", {})
             except Exception as e:
-                ev.set()
-                remote_errors.append(e)
-                raise RuntimeError(f"Remote worker {node.name} ({node.host}) failed: {e}") from None
+                with failed_lock:
+                    failed_remote_nodes.append((node, e))
+                return idx, None, {"error": str(e)}
             finally:
                 if conn:
                     try:
@@ -543,16 +603,6 @@ class DistributedDispatcher:
             idx = task["idx"]
             node = task["node"]
             count = task["count"]
-            if count <= 0:
-                empty_shape = (0,) + output_shape[1:]
-                return idx, np.zeros(empty_shape, dtype=primary_arr.dtype), {}
-
-            for n_name, ev in remote_upload_events.items():
-                ev.wait(timeout=60.0)
-
-            if remote_errors:
-                raise RuntimeError(f"Aborting custom task: remote worker transfer failed ({remote_errors[0]})")
-
             node_t0 = time.perf_counter()
             from gpuhive_runtime.api.submit import get_default_orchestrator
             res, metrics = get_default_orchestrator().submit_custom(
@@ -568,7 +618,7 @@ class DistributedDispatcher:
         worker_metrics_list = []
         ordered_tasks = remote_tasks + local_tasks
 
-        with ThreadPoolExecutor(max_workers=max(num_nodes, 4)) as pool:
+        with ThreadPoolExecutor(max_workers=max(len(ordered_tasks), 1)) as pool:
             futures = []
             for t in ordered_tasks:
                 if t["node"].is_local:
@@ -579,11 +629,64 @@ class DistributedDispatcher:
             for fut in as_completed(futures):
                 idx, res_tensor, w_metrics = fut.result()
                 results[idx] = res_tensor
-                n_name = online_nodes[idx].name
-                lat = node_latencies.get(n_name, 0.0)
-                print(f"    ✓ Node {idx} ({n_name}): custom kernel slice finished in {lat:.2f} ms")
-                if w_metrics:
+                if w_metrics and "error" not in w_metrics:
                     worker_metrics_list.append(w_metrics)
+                    n_name = online_nodes[idx].name
+                    lat = node_latencies.get(n_name, 0.0)
+                    print(f"    ✓ Node {idx} ({n_name}): custom kernel slice finished in {lat:.2f} ms")
+
+        if failed_remote_nodes:
+            for fnode, ferr in failed_remote_nodes:
+                fnode.online = False
+                fnode.ping_ms = 999.0
+                if fnode.name not in failed_nodes_accum:
+                    failed_nodes_accum.append(fnode.name)
+                print(
+                    f"[!] Failover (custom): Worker '{fnode.name}' ({fnode.host}:{fnode.port}) failed mid-flight ({ferr}). "
+                    f"Redistributing across surviving nodes...",
+                    flush=True,
+                )
+            self.cluster.invalidate_cache()
+            surviving = [n for n in self.cluster.nodes if n.online]
+            if not surviving or _failover_depth >= len(self.cluster.nodes):
+                err_summary = "; ".join(f"{n.name}: {e}" for n, e in failed_remote_nodes)
+                raise RuntimeError(f"Custom kernel dispatch failed with no surviving nodes: {err_summary}")
+            if len(surviving) == 1 and surviving[0].is_local:
+                from gpuhive_runtime.api.submit import get_default_orchestrator
+                local_dec = dict(decision) if decision else {}
+                local_dec.update({
+                    "selected_gpus": [0],
+                    "work_distribution": {"GPU0": 1.0},
+                    "execution_mode": "single_device",
+                    "comm_path": "none",
+                    "fallback_used": True,
+                })
+                res, m = get_default_orchestrator().submit_custom(
+                    kernel_code=kernel_code,
+                    inputs=inputs,
+                    output_shape=output_shape,
+                    merge=merge,
+                    decision_override=local_dec,
+                )
+                m["failover_triggered"] = True
+                m["failed_nodes"] = failed_nodes_accum
+                m["participating_nodes"] = [surviving[0].name]
+                m["node_count"] = 1
+                return res, m
+            n_surv = len(surviving)
+            redist_dec = dict(decision) if decision else {}
+            redist_dec["selected_gpus"] = list(range(n_surv))
+            redist_dec["work_distribution"] = {f"GPU{i}": 1.0 / n_surv for i in range(n_surv)}
+            redist_dec["fallback_used"] = True
+            return self.dispatch_custom_kernel(
+                kernel_code=kernel_code,
+                inputs=inputs,
+                output_shape=output_shape,
+                merge=merge,
+                decision=redist_dec,
+                _failover_depth=_failover_depth + 1,
+                _failed_nodes=failed_nodes_accum,
+            )
 
         valid_results = [r for r in results if r is not None and r.size > 0]
         final_output = np.concatenate(valid_results, axis=0) if valid_results else np.zeros(output_shape, dtype=primary_arr.dtype)
@@ -613,6 +716,8 @@ class DistributedDispatcher:
             "participating_nodes": participating,
             "node_count": len(participating),
             "node_latencies_ms": node_latencies,
+            "failover_triggered": bool(failed_nodes_accum),
+            "failed_nodes": failed_nodes_accum,
             "decision": decision,
         }
         return final_output, metrics

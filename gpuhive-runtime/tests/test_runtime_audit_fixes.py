@@ -330,3 +330,41 @@ def test_orchestrator_decision_requires_remote_uses_node_gpus():
     assert orch._decision_requires_remote({"selected_gpus": [0]}) is False
     assert orch._decision_requires_remote({"selected_gpus": [1]}) is True
     assert orch._decision_requires_remote({"selected_gpus": [0, 1]}) is True
+
+
+def test_mid_flight_worker_failover_and_recovery():
+    """If a remote worker marked online dies mid-flight, dispatcher must redistribute and return exact output."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s1, socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s2:
+        s1.bind(("127.0.0.1", 0))
+        s2.bind(("127.0.0.1", 0))
+        live_port = s1.getsockname()[1]
+        dead_port = s2.getsockname()[1]
+
+    live_srv = ThreadedWorkerServer(("127.0.0.1", live_port), WorkerRequestHandler)
+    t = threading.Thread(target=live_srv.serve_forever, daemon=True)
+    t.start()
+    time.sleep(0.1)
+
+    try:
+        cm = ClusterManager()
+        # Simulate 3-node cluster where node 2 was online during probe but died mid-flight (dead_port unbound!)
+        cm.nodes = [
+            ClusterNode(node_id=0, name="local_node", host="127.0.0.1", port=8765, is_local=True, online=True, gpus=[{"id": 0}]),
+            ClusterNode(node_id=1, name="live_worker", host="127.0.0.1", port=live_port, is_local=False, online=True, gpus=[{"id": 0}]),
+            ClusterNode(node_id=2, name="dead_worker", host="127.0.0.1", port=dead_port, is_local=False, online=True, gpus=[{"id": 0}]),
+        ]
+        dispatcher = DistributedDispatcher(cm)
+        A = np.random.randn(64, 64).astype(np.float32)
+        B = np.random.randn(64, 64).astype(np.float32)
+        dec3 = {"selected_gpus": [0, 1, 2], "work_distribution": {"GPU0": 0.34, "GPU1": 0.33, "GPU2": 0.33}}
+
+        C_out, m = dispatcher.dispatch_workload("matmul", {"A": A, "B": B}, decision=dec3)
+        assert np.allclose(C_out, A @ B, atol=1e-3)
+        assert m["failover_triggered"] is True
+        assert "dead_worker" in m["failed_nodes"]
+        assert cm.nodes[2].online is False
+        assert m["node_count"] == 2
+        assert set(m["participating_nodes"]) == {"local_node", "live_worker"}
+    finally:
+        live_srv.shutdown()
+        live_srv.server_close()
