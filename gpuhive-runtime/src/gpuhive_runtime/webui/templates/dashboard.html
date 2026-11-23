@@ -689,7 +689,7 @@
                 <button class="btn btn-sm" onclick="runQuickShell('nvidia-smi')">nvidia-smi</button>
                 <button class="btn btn-sm" onclick="runQuickShell('nvcc --version')">nvcc --version</button>
                 <button class="btn btn-sm" onclick="runQuickShell('gpuhive cluster status')">cluster status</button>
-                <button class="btn btn-sm" onclick="runQuickShell('python -c &quot;import socket, gpuhive_runtime; print(socket.gethostname(), gpuhive_runtime.__file__)&quot;')">Check Runtime</button>
+                <button class="btn btn-sm" onclick="runQuickShell('python -c &quot;print(__import__(\'socket\').gethostname(), __import__(\'gpuhive_runtime\').__file__)&quot;')">Check Runtime</button>
               </div>
               <div style="display:flex; align-items:center; gap:6px;">
                 <button class="btn btn-sm" onclick="copyTerminalLogs()">Copy</button>
