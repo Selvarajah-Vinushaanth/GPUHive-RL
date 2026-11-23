@@ -982,8 +982,14 @@ extern "C" void my_custom_kernel(const float* in, float* out, int64_t n) {
                     else:
                         equal_ms = single_ms
 
-                    speedup_single = round(single_ms / gpuhive_ms, 2)
-                    speedup_equal = round(equal_ms / gpuhive_ms, 2)
+                    raw_sp_single = single_ms / gpuhive_ms
+                    raw_sp_equal = equal_ms / gpuhive_ms
+                    speedup_single = round(raw_sp_single, 4) if raw_sp_single < 0.1 else round(raw_sp_single, 2)
+                    speedup_equal = round(raw_sp_equal, 4) if raw_sp_equal < 0.1 else round(raw_sp_equal, 2)
+                    if speedup_single <= 0.0:
+                        speedup_single = round(max(1e-4, raw_sp_single), 4)
+                    if speedup_equal <= 0.0:
+                        speedup_equal = round(max(1e-4, raw_sp_equal), 4)
 
                     results.append({
                         "size": sz,

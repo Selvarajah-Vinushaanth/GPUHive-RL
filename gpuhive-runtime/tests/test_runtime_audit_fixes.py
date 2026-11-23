@@ -318,3 +318,15 @@ def test_cluster_probe_cpu_only_ci_fallback(monkeypatch):
     snap = cm.build_system_snapshot()
     assert snap.n_devices >= 1
     assert snap.devices[0].free_mem_bytes > 0
+
+
+def test_orchestrator_decision_requires_remote_uses_node_gpus():
+    """_decision_requires_remote must inspect len(node.gpus) without AttributeError on ClusterNode."""
+    orch = GPUHiveOrchestrator()
+    orch.cluster.nodes = [
+        ClusterNode(node_id=0, name="local_node", host="127.0.0.1", port=8765, is_local=True, online=True, gpus=[{"id": 0}]),
+        ClusterNode(node_id=1, name="remote_node", host="10.8.100.16", port=8765, is_local=False, online=True, gpus=[{"id": 0}]),
+    ]
+    assert orch._decision_requires_remote({"selected_gpus": [0]}) is False
+    assert orch._decision_requires_remote({"selected_gpus": [1]}) is True
+    assert orch._decision_requires_remote({"selected_gpus": [0, 1]}) is True

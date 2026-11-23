@@ -100,11 +100,12 @@ class GPUHiveOrchestrator:
         """True iff the RL decision selects at least one remote cluster GPU."""
         selected = [int(g) for g in decision.get("selected_gpus", [0])]
         local_nodes = [n for n in self.cluster.nodes if n.is_local and n.online]
-        local_gpu_count = sum(max(1, n.gpu_count) for n in local_nodes) if local_nodes else max(1, self.dev_count)
+        local_gpu_count = sum(max(1, len(n.gpus)) for n in local_nodes) if local_nodes else max(1, self.dev_count)
         if len(selected) > 1:
-            return any(g >= local_gpu_count for g in selected) or any(
-                not n.is_local and n.online for n in self.cluster.nodes
-            ) and len(selected) > local_gpu_count
+            return any(g >= local_gpu_count for g in selected) or (
+                any(not n.is_local and n.online for n in self.cluster.nodes)
+                and len(selected) > local_gpu_count
+            )
         return any(g >= local_gpu_count for g in selected)
 
     def _extract_workload_dims(self, workload_lower: str, prepared_inputs: Dict[str, Any]) -> Tuple[int, int, int, Dict[str, Any], str, int]:

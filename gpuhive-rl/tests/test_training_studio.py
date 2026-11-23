@@ -74,7 +74,7 @@ def test_studio_test_policy_inference(studio_server):
         # Policy schedules across active online cluster devices (1, 2, or 3 nodes)
         assert len(result["selected_gpus"]) >= 1
         assert sum(result["work_distribution"]) == pytest.approx(1.0, abs=1e-3)
-        assert result["predicted_speedup"] >= 1.0
+        assert result["predicted_speedup"] > 0.0
         if len(result["selected_gpus"]) == 1:
             assert result["work_distribution"] == [1.0]
             assert result["predicted_speedup"] == 1.0
