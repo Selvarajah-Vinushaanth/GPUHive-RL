@@ -151,5 +151,19 @@ def test_studio_experiments_and_no_hardcoded_html(studio_server):
         assert "timesteps" in first
         assert "algorithm" in first
 
+    # Verify /api/test_policy includes policy metadata & comm_path explanation
+    payload = json.dumps({"task": "matmul", "size": 2048}).encode("utf-8")
+    req = urllib.request.Request(
+        f"{studio_server}/api/test_policy",
+        data=payload,
+        headers={"Content-Type": "application/json"},
+    )
+    with urllib.request.urlopen(req, timeout=10) as res:
+        ev = json.loads(res.read().decode("utf-8"))["result"]
+        assert "policy_name" in ev
+        assert "comm_path_reason" in ev
+        assert "single_ms" in ev and "predicted_total_ms" in ev
+
+
 
 

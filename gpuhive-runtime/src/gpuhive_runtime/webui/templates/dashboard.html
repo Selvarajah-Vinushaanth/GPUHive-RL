@@ -99,12 +99,12 @@
 
       <div class="nav-section-label">Connected Suite</div>
 
-      <a id="link-training-studio" href="http://localhost:8081" target="_blank" rel="noopener" class="nav-item nav-item-external" title="Open GPUHive RL Training Studio">
+      <a id="link-training-studio" href="/training" target="_blank" rel="noopener" class="nav-item nav-item-external" title="Open GPUHive RL Training Studio in a new tab">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
         </svg>
         <span class="nav-label">RL Training Studio</span>
-        <span class="nav-badge">:8081</span>
+        <span class="nav-badge">/training</span>
       </a>
     </nav>
 
@@ -676,12 +676,20 @@
       <section class="tab-view" id="view-terminal">
         <div class="view-container">
           <div class="terminal-shell">
+            <div class="terminal-server-bar">
+              <span class="terminal-server-label">Target Server:</span>
+              <div class="server-tabs" id="terminal-server-tabs" role="tablist" aria-label="Online Cluster Servers">
+                <button class="server-tab active" type="button"><span class="server-tab-dot"></span> Detecting servers…</button>
+              </div>
+              <span class="pill pill-mono" id="terminal-online-summary" style="margin-left:auto; padding:2px 8px; font-size:10.5px; background:rgba(30,41,59,0.7); color:#cbd5e1; border-color:rgba(148,163,184,0.25);">Probing…</span>
+            </div>
             <div class="terminal-topbar">
               <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
                 <span class="pill pill-ok pill-mono" style="padding:2px 8px; font-size:10.5px;">Allowlisted CLI</span>
                 <button class="btn btn-sm" onclick="runQuickShell('nvidia-smi')">nvidia-smi</button>
                 <button class="btn btn-sm" onclick="runQuickShell('nvcc --version')">nvcc --version</button>
-                <button class="btn btn-sm" onclick="runQuickShell('python -c &quot;import gpuhive_runtime; print(gpuhive_runtime.__file__)&quot;')">Check Runtime</button>
+                <button class="btn btn-sm" onclick="runQuickShell('gpuhive cluster status')">cluster status</button>
+                <button class="btn btn-sm" onclick="runQuickShell('python -c &quot;import socket, gpuhive_runtime; print(socket.gethostname(), gpuhive_runtime.__file__)&quot;')">Check Runtime</button>
               </div>
               <div style="display:flex; align-items:center; gap:6px;">
                 <button class="btn btn-sm" onclick="copyTerminalLogs()">Copy</button>
@@ -689,10 +697,10 @@
               </div>
             </div>
             <div class="terminal-body" id="terminal-output">
-              <div class="term-line term-muted">[GPUHive Operations Studio] Terminal ready. Allowed commands: python, pytest, gpuhive, nvidia-smi, nvcc, make.</div>
+              <div class="term-line term-muted">[GPUHive Operations Studio] Multi-server terminal ready. Select any online server above. Allowed commands: python, pytest, gpuhive, nvidia-smi, nvcc, make.</div>
             </div>
             <div class="terminal-input-bar">
-              <span class="terminal-prompt">$</span>
+              <span class="terminal-prompt" id="terminal-prompt-node">master $</span>
               <input type="text" id="shell-command-input" class="terminal-input" placeholder="Enter allowlisted command (e.g. nvidia-smi, nvcc --version, pytest -q)…" onkeydown="if(event.key==='Enter') runShellCommand()">
               <button class="btn btn-sm btn-primary" onclick="runShellCommand()">Run</button>
             </div>
