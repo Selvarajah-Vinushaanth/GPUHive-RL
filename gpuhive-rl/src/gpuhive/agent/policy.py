@@ -111,6 +111,9 @@ class RLPolicy(Policy):
             return params.with_fallback(f"policy error: {exc}")
 
     def _decide(self, state: SystemState, mask: FeasibilityMask) -> DecisionParams:
+        import time as _time
+
+        t0 = _time.perf_counter()
         obs = state.observe()[None, :]
         masks = {
             "device_mask": mask.device_allowed[None, :],
@@ -123,7 +126,12 @@ class RLPolicy(Policy):
         action = self.network.act(
             obs, masks, self.rng, deterministic=self.deterministic
         )
-        return decode(action.at(0), state, mask, source="rl", version=self.version)
+        decision = decode(action.at(0), state, mask, source="rl", version=self.version)
+        elapsed_ms = (_time.perf_counter() - t0) * 1000.0
+        self.decision_times.append(elapsed_ms)
+        if len(self.decision_times) > 1000:
+            del self.decision_times[: len(self.decision_times) - 1000]
+        return decision
 
     @property
     def mean_decision_ms(self) -> float:

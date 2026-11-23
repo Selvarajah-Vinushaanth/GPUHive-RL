@@ -95,7 +95,19 @@ def main():
         f"```\n{comparison_text}\n```\n"
     )
 
-    # LaTeX Table formatting
+    # LaTeX Table formatting populated with real measured/evaluated summary values
+    import numpy as _np
+
+    def _median_ci95(values):
+        arr = _np.asarray(values, dtype=float)
+        if arr.size <= 1:
+            v = float(arr[0]) if arr.size == 1 else 0.0
+            return v, v
+        rng = _np.random.default_rng(42)
+        idx = rng.integers(0, arr.size, size=(1000, arr.size))
+        meds = _np.median(arr[idx], axis=1)
+        return float(_np.percentile(meds, 2.5)), float(_np.percentile(meds, 97.5))
+
     tex_content = [
         "% Table 4: Key Evaluation Metrics for GPUHive (RL-Split)",
         "\\begin{table*}[t]",
@@ -108,8 +120,21 @@ def main():
         "Policy & Time (ms) & 95\\% CI & Speedup & Utilisation & Load Imbal. & Comm. Overhead \\\\",
         "\\midrule",
     ]
-    for pol_name in policies.keys():
-        tex_content.append(f"{pol_name} & -- & -- & -- & -- & -- & -- \\\\")
+    for pol_name in sorted(policies.keys()):
+        pol_recs = [r for r in results.records if r.policy == pol_name]
+        if not pol_recs:
+            continue
+        times = [r.total_ms for r in pol_recs]
+        t_med = float(_np.median(times))
+        lo, hi = _median_ci95(times)
+        sp = float(_np.median([r.speedup for r in pol_recs]))
+        ut = float(_np.mean([r.utilisation for r in pol_recs])) * 100.0
+        imb = float(_np.mean([r.load_imbalance for r in pol_recs]))
+        cm = float(_np.mean([r.comm_fraction for r in pol_recs])) * 100.0
+        tex_content.append(
+            f"{pol_name} & {t_med:.3f} & [{lo:.3f}, {hi:.3f}] & "
+            f"{sp:.2f}$\\times$ & {ut:.1f}\\% & {imb:.3f} & {cm:.1f}\\% \\\\"
+        )
     tex_content.extend([
         "\\bottomrule",
         "\\end{tabular}",

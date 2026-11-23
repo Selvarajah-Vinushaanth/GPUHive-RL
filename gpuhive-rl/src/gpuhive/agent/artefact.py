@@ -97,35 +97,72 @@ def save_policy(
 def bundled_policy() -> Path | None:
     """The trained policy shipped with the distribution, or overridden by GPUHIVE_POLICY.
 
-    Guarantees that inference (via terminal or studio) always uses the most recently
-    trained policy across all training runs (terminal CLI or studio web UI).
+    Priority:
+      1. Explicit ``GPUHIVE_POLICY`` environment variable.
+      2. Published production policies (``policy_latest.npz`` / ``policy_studio_latest.npz``)
+         that have a valid integrity seal and non-trivial training (>= 1000 steps).
+      3. The package-bundled sealed pretrained default policy (``pretrained/default.npz``).
+      4. Any other valid sealed policy under the canonical search directories.
     """
     # 1. Explicit environment override takes precedence
     env_p = os.environ.get("GPUHIVE_POLICY")
     if env_p and Path(env_p).is_file():
         return Path(env_p)
 
-    # 2. Gather all candidate policy files across artifacts/policies and ~/.cache/gpuhive
-    candidates: list[Path] = []
+    def _policy_timesteps(p: Path) -> int:
+        sidecar = p.with_suffix(".json")
+        if sidecar.is_file():
+            try:
+                meta = json.loads(sidecar.read_text())
+                return int(meta.get("training", {}).get("timesteps", 0))
+            except Exception:
+                return 0
+        return 0
+
+    def _has_valid_seal(p: Path) -> bool:
+        seal_file = Path(str(p) + ".seal.json")
+        if not seal_file.is_file():
+            return False
+        try:
+            from gpuhive.security.integrity import verify_artefact
+
+            verify_artefact(p, require_seal=True)
+            return True
+        except Exception:
+            return False
+
+    # 2. Check published canonical policies first (must be sealed and trained)
     search_dirs = [
         Path.cwd() / "artifacts" / "policies",
         Path.cwd() / "gpuhive-rl" / "artifacts" / "policies",
         Path.home() / ".cache" / "gpuhive",
     ]
+    published: list[Path] = []
+    for d in search_dirs:
+        if not d.is_dir():
+            continue
+        for name in ("policy_latest.npz", "policy_studio_latest.npz"):
+            p = d / name
+            if p.is_file() and p.stat().st_size > 0 and _has_valid_seal(p) and _policy_timesteps(p) >= 1000:
+                published.append(p)
+    if published:
+        published.sort(key=lambda p: (p.stat().st_mtime, _policy_timesteps(p)), reverse=True)
+        return published[0]
+
+    # 3. Fallback to package bundled sealed pretrained default if present
+    candidate = Path(__file__).with_name("pretrained") / "default.npz"
+    if candidate.is_file():
+        return candidate
+
+    # 4. Last resort: any non-empty policy in canonical directories
+    candidates: list[Path] = []
     for d in search_dirs:
         if d.is_dir():
-            candidates.extend(d.glob("**/*.npz"))
-
-    # Filter out empty or non-file paths
-    valid_candidates = [p for p in candidates if p.is_file() and p.stat().st_size > 0]
-    if valid_candidates:
-        # Sort strictly by last modified timestamp (newest first)
-        valid_candidates.sort(key=lambda p: p.stat().st_mtime, reverse=True)
-        return valid_candidates[0]
-
-    # 3. Fallback to package bundled pretrained default if present
-    candidate = Path(__file__).with_name("pretrained") / "default.npz"
-    return candidate if candidate.is_file() else None
+            candidates.extend(p for p in d.glob("**/*.npz") if p.is_file() and p.stat().st_size > 0)
+    if candidates:
+        candidates.sort(key=lambda p: (_has_valid_seal(p), _policy_timesteps(p), p.stat().st_mtime), reverse=True)
+        return candidates[0]
+    return None
 
 
 def load_policy(

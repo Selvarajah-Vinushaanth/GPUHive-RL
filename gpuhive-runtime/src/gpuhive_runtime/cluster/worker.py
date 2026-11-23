@@ -51,14 +51,18 @@ class WorkerRequestHandler(BaseHTTPRequestHandler):
         self.wfile.write(resp)
 
     def _handle_telemetry(self) -> None:
-        """Reads real local NVML GPU telemetry or provides CPU simulator fallback."""
+        """Reads real local NVML GPU telemetry or reports actual runtime backend."""
         from gpuhive_runtime.webui import get_local_gpu_devices
-
+        from gpuhive_runtime.api.submit import get_default_orchestrator
 
         devices = get_local_gpu_devices()
+        try:
+            backend = get_default_orchestrator().backend_name
+        except Exception:
+            backend = "CUDA_NCCL_NATIVE" if devices else "CPU_STREAM_SIMULATOR"
         info = {
             "status": "online",
-            "backend": "CUDA_NCCL_NATIVE",
+            "backend": backend,
             "devices": devices,
             "hostname": socket.gethostname(),
         }
@@ -85,46 +89,49 @@ class WorkerRequestHandler(BaseHTTPRequestHandler):
             orch = get_default_orchestrator()
             orch._in_cluster_dispatch = True
             t0 = time.perf_counter()
-            for param_k in ["op", "iterations", "kernel_name", "merge"]:
-                if param_k in metadata and param_k not in tensors:
-                    tensors[param_k] = metadata[param_k]
+            try:
+                for param_k in ["op", "iterations", "kernel_name", "merge"]:
+                    if param_k in metadata and param_k not in tensors:
+                        tensors[param_k] = metadata[param_k]
 
-            # Coerce scalar/string parameters to native Python primitives
-            if "op" in tensors:
-                op_val = tensors["op"]
-                if hasattr(op_val, "item"):
-                    tensors["op"] = str(op_val.item())
-                elif isinstance(op_val, np.ndarray):
-                    tensors["op"] = str(op_val.tolist())
+                # Coerce scalar/string parameters to native Python primitives
+                if "op" in tensors:
+                    op_val = tensors["op"]
+                    if hasattr(op_val, "item"):
+                        tensors["op"] = str(op_val.item())
+                    elif isinstance(op_val, np.ndarray):
+                        tensors["op"] = str(op_val.tolist())
+                    else:
+                        tensors["op"] = str(op_val)
+
+                if "iterations" in tensors:
+                    it_val = tensors["iterations"]
+                    if hasattr(it_val, "item"):
+                        tensors["iterations"] = int(it_val.item())
+                    else:
+                        tensors["iterations"] = int(it_val)
+
+                if workload == "custom":
+                    kernel_code = metadata.get("kernel_code", "")
+                    if not kernel_code and "__kernel_code__" in tensors:
+                        kernel_code = bytes(tensors.pop("__kernel_code__")).decode("utf-8")
+                    elif "__kernel_code__" in tensors:
+                        tensors.pop("__kernel_code__")
+
+                    first_arr = next(iter(tensors.values())) if tensors else None
+                    default_len = first_arr.shape[0] if first_arr is not None else 1024
+                    out_shape = tuple(metadata.get("output_shape", (default_len,)))
+                    res, metrics = orch.submit_custom(
+                        kernel_code=kernel_code,
+                        inputs=tensors,
+                        output_shape=out_shape,
+                        merge=metadata.get("merge", "CONCAT_DIM0"),
+                        decision_override=decision_override
+                    )
                 else:
-                    tensors["op"] = str(op_val)
-
-            if "iterations" in tensors:
-                it_val = tensors["iterations"]
-                if hasattr(it_val, "item"):
-                    tensors["iterations"] = int(it_val.item())
-                else:
-                    tensors["iterations"] = int(it_val)
-
-            if workload == "custom":
-                kernel_code = metadata.get("kernel_code", "")
-                if not kernel_code and "__kernel_code__" in tensors:
-                    kernel_code = bytes(tensors.pop("__kernel_code__")).decode("utf-8")
-                elif "__kernel_code__" in tensors:
-                    tensors.pop("__kernel_code__")
-
-                first_arr = next(iter(tensors.values())) if tensors else None
-                default_len = first_arr.shape[0] if first_arr is not None else 1024
-                out_shape = tuple(metadata.get("output_shape", (default_len,)))
-                res, metrics = orch.submit_custom(
-                    kernel_code=kernel_code,
-                    inputs=tensors,
-                    output_shape=out_shape,
-                    merge=metadata.get("merge", "CONCAT_DIM0"),
-                    decision_override=decision_override
-                )
-            else:
-                res, metrics = orch.submit(workload, tensors, decision_override=decision_override)
+                    res, metrics = orch.submit(workload, tensors, decision_override=decision_override)
+            finally:
+                orch._in_cluster_dispatch = False
             t_exec = (time.perf_counter() - t0) * 1000.0
 
             if hasattr(res, "detach"):

@@ -194,8 +194,11 @@ class NVMLMonitor(GPUMonitor):
         except Exception:
             major, minor = 0, 0
         try:
-            sm = nvml.nvmlDeviceGetNumGpuCores(handle) // 64
+            cores = int(nvml.nvmlDeviceGetNumGpuCores(handle))
+            cores_per_sm = self._cores_per_sm(int(major), int(minor))
+            sm = cores // cores_per_sm if cores_per_sm > 0 else 0
         except Exception:
+            cores = 0
             sm = 0
         try:
             clock = float(nvml.nvmlDeviceGetMaxClockInfo(handle, nvml.NVML_CLOCK_SM))
@@ -213,6 +216,7 @@ class NVMLMonitor(GPUMonitor):
             limit = 0.0
 
         profile = self._match_profile(name)
+        est_tflops = (2.0 * cores * clock / 1e6) if (cores > 0 and clock > 0) else 0.0
         info = {
             "name": name,
             "uuid": uuid,
@@ -221,12 +225,23 @@ class NVMLMonitor(GPUMonitor):
             "clock_mhz": clock or (profile.clock_mhz if profile else 0.0),
             "mem_bandwidth_gbps": mem_bw or (profile.mem_bandwidth_gbps if profile else 0.0),
             "power_limit_watts": limit,
-            "peak_tflops": profile.peak_tflops_fp32 if profile else 0.0,
+            "peak_tflops": profile.peak_tflops_fp32 if profile else est_tflops,
             "device_class": profile.device_class if profile else self._infer_class(name),
             "throughput_hint": profile.throughput_table() if profile else {},
         }
         self._static[index] = info
         return info
+
+    @staticmethod
+    def _cores_per_sm(major: int, minor: int) -> int:
+        """CUDA FP32 cores per SM by compute capability."""
+        if (major, minor) in ((6, 0), (7, 0), (7, 2), (7, 5), (8, 0)):
+            return 64
+        if (major, minor) in ((5, 0), (5, 2), (5, 3), (6, 1), (6, 2), (8, 6), (8, 7), (8, 9), (9, 0)):
+            return 128
+        if major >= 10:
+            return 128
+        return 64
 
     @staticmethod
     def _match_profile(name: str):

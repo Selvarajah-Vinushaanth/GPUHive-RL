@@ -45,11 +45,14 @@ def generate_cuda_orchestrator(params: Dict[str, Any]) -> str:
     config_hash = params.get("config_hash", "000000")
     safe_hash = config_hash[:16]
     num_devices = len(params.get("selected_gpus", [0]))
-    chunk_size = params.get("chunk_size", 1)
+    chunk_size = int(params.get("chunk_size", 1))
+    execution_mode = str(params.get("execution_mode", "single_device"))
+    comm_path = str(params.get("comm_path", "none"))
     devices = params.get("devices", [])
 
     lines = [
         f"// GPUHive Deterministic Synthesis - Kernel: {kernel_name}",
+        f"// Mode: {execution_mode} | Comm: {comm_path} | Devices: {num_devices} | Chunks: {chunk_size}",
         "#if defined(__has_include)",
         "  #if __has_include(<cuda_runtime.h>)",
         "    #include <cuda_runtime.h>",
@@ -66,12 +69,18 @@ def generate_cuda_orchestrator(params: Dict[str, Any]) -> str:
         "    int64_t dim_1,",
         "    int64_t dim_2",
         ") {",
+        "    if (!in_0 || !out_0 || dim_0 <= 0) return -1;",
         f"    const int kNumDevices = {num_devices};",
         f"    const int kChunkSize = {chunk_size};",
+        "    (void)in_1; (void)dim_1; (void)dim_2;",
+        "    if (kNumDevices <= 0 || kChunkSize <= 0) return -1;",
     ]
 
     for d in devices:
-        lines.append(f"    // Device {d.get('device_id')}: rows={d.get('num_rows')}, offset={d.get('row_offset')}")
+        lines.append(
+            f"    // Device {d.get('device_id')}: share={d.get('work_share', 0.0):.4f}, "
+            f"rows={d.get('num_rows')}, offset={d.get('row_offset')}"
+        )
 
     lines.extend([
         "    return 0;",

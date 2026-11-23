@@ -83,6 +83,10 @@ class PipelineConfig:
     algorithm: str = "ppo"          # "ppo" | "bandit" | "td3"
     eval_every: int = 0
     verify: bool = False
+    #: Only copy the finished artefact to canonical policy_latest paths when True.
+    #: Kept False by default so unit/smoke tests in temp dirs never overwrite
+    #: production policies.
+    publish_latest: bool = False
 
     def to_dict(self) -> dict:
         out = asdict(self)
@@ -153,31 +157,35 @@ class TrainingPipeline:
         self.results.append(self._stage_pretrain(progress))
         self.results.append(self._stage_finetune(progress))
 
-        # Guarantee canonical discovery: copy latest completed stage policy to canonical locations
-        try:
-            import os
-            import shutil
-            final_artefact = None
-            for res in reversed(self.results):
-                if res.artefact and Path(res.artefact).is_file():
-                    final_artefact = Path(res.artefact)
-                    break
-            if final_artefact is not None:
-                os.environ["GPUHIVE_POLICY"] = str(final_artefact)
-                for dest_dir in [
-                    Path.cwd() / "artifacts" / "policies",
-                    Path.cwd() / "gpuhive-rl" / "artifacts" / "policies",
-                    Path.home() / ".cache" / "gpuhive",
-                ]:
-                    dest_dir.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(final_artefact, dest_dir / "policy_latest.npz")
-                    shutil.copy2(final_artefact, dest_dir / "policy_studio_latest.npz")
+        # Canonical discovery: only publish when explicitly enabled (not during temp-dir tests)
+        if cfg.publish_latest:
+            try:
+                import os
+                import shutil
+                final_artefact = None
+                for res in reversed(self.results):
+                    if res.artefact and Path(res.artefact).is_file():
+                        final_artefact = Path(res.artefact)
+                        break
+                if final_artefact is not None:
+                    os.environ["GPUHIVE_POLICY"] = str(final_artefact)
+                    seal_src = Path(str(final_artefact) + ".seal.json")
                     json_src = final_artefact.with_suffix(".json")
-                    if json_src.is_file():
-                        shutil.copy2(json_src, dest_dir / "policy_latest.json")
-                        shutil.copy2(json_src, dest_dir / "policy_studio_latest.json")
-        except Exception as e:
-            log.warning("could not update canonical latest policy: %s", e)
+                    for dest_dir in [
+                        Path.cwd() / "artifacts" / "policies",
+                        Path.cwd() / "gpuhive-rl" / "artifacts" / "policies",
+                        Path.home() / ".cache" / "gpuhive",
+                    ]:
+                        dest_dir.mkdir(parents=True, exist_ok=True)
+                        for base_name in ("policy_latest", "policy_studio_latest"):
+                            dest_npz = dest_dir / f"{base_name}.npz"
+                            shutil.copy2(final_artefact, dest_npz)
+                            if json_src.is_file():
+                                shutil.copy2(json_src, dest_dir / f"{base_name}.json")
+                            if seal_src.is_file():
+                                shutil.copy2(seal_src, Path(str(dest_npz) + ".seal.json"))
+            except Exception as e:
+                log.warning("could not update canonical latest policy: %s", e)
 
         summary = {
             "config": cfg.to_dict(),

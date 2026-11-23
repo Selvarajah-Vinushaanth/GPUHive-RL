@@ -148,29 +148,77 @@ class NativeExecutor:
     def build_config(self, decision: Dict[str, Any], total_rows: int) -> TaskConfigC:
         cfg = TaskConfigC()
         cfg.kernel_class = 0
-        cfg.execution_mode = 1 if len(decision.get("selected_gpus", [0])) > 1 else 0
-        cfg.comm_path = 1
-        cfg.chunk_size = int(decision.get("chunk_size", 1))
 
-        work_dist = decision.get("work_distribution", {})
-        dev_list = decision.get("selected_gpus", [0])
+        dev_list = list(decision.get("selected_gpus", [0]))[:8]
+        if not dev_list:
+            dev_list = [0]
+
+        mode_str = str(decision.get("execution_mode", "")).lower()
+        mode_map = {
+            "single_device": 0,
+            "single_gpu": 0,
+            "data_parallel": 1,
+            "pipeline_parallel": 2,
+            "hybrid_chunked": 3,
+        }
+        if mode_str in mode_map:
+            cfg.execution_mode = mode_map[mode_str]
+        else:
+            cfg.execution_mode = 1 if len(dev_list) > 1 else 0
+
+        comm_str = str(decision.get("comm_path", "")).lower()
+        comm_map = {
+            "host_staged": 0,
+            "pcie_p2p": 1,
+            "nvlink_p2p": 1,
+            "nccl_collective": 2,
+            "nccl_ring": 2,
+            "none": 3,
+        }
+        if comm_str in comm_map:
+            cfg.comm_path = comm_map[comm_str]
+        else:
+            cfg.comm_path = 3 if len(dev_list) <= 1 else 0
+
+        cfg.chunk_size = max(1, int(decision.get("chunk_size", 1)))
         cfg.num_devices = len(dev_list)
+
+        work_dist = decision.get("work_distribution", {}) or {}
+        raw_shares = []
+        for gpu_id in dev_list:
+            val = None
+            for key in (f"GPU{gpu_id}", f"gpu_{gpu_id}", str(gpu_id), gpu_id):
+                if key in work_dist:
+                    val = float(work_dist[key])
+                    break
+            raw_shares.append(max(0.0, val) if val is not None else (1.0 / len(dev_list)))
+
+        share_sum = sum(raw_shares)
+        if share_sum <= 0.0:
+            shares = [1.0 / len(dev_list)] * len(dev_list)
+        else:
+            shares = [s / share_sum for s in raw_shares]
+
+        # Exact non-negative floor + largest-remainder row partition (guaranteed sum == total_rows)
+        exact = [total_rows * s for s in shares]
+        counts = [int(np.floor(x)) for x in exact]
+        remainder = int(total_rows) - sum(counts)
+        if remainder > 0:
+            order = sorted(range(len(dev_list)), key=lambda idx: exact[idx] - counts[idx], reverse=True)
+            for idx in order[:remainder]:
+                counts[idx] += 1
 
         cur_offset = 0
         for i, gpu_id in enumerate(dev_list):
-            share = work_dist.get(f"GPU{gpu_id}", 1.0 / len(dev_list))
-            rows = int(round(total_rows * share))
-            if i == len(dev_list) - 1:
-                rows = total_rows - cur_offset
-
+            rows = counts[i]
             cfg.devices[i].device_id = int(gpu_id)
-            cfg.devices[i].work_share = float(share)
+            cfg.devices[i].work_share = float(shares[i])
             cfg.devices[i].row_offset = cur_offset
             cfg.devices[i].num_rows = rows
             cfg.devices[i].stream_id = i
             cur_offset += rows
 
-        chash = decision.get("config_hash", "000000").encode("utf-8")[:64]
+        chash = str(decision.get("config_hash", "000000")).encode("utf-8")[:64]
         cfg.config_hash = chash
         return cfg
 

@@ -48,23 +48,33 @@ class BinaryCache:
         # 1. Fast in-memory check
         if config_hash in self._memory_cache:
             p = self._memory_cache[config_hash]
-            if p.exists():
-                meta = self._index.get(config_hash, {})
+            meta = self._index.get(config_hash)
+            if p.exists() and meta is not None:
                 try:
-                    CodeGateValidator.verify_binary_integrity(p, meta.get("sha256"))
+                    CodeGateValidator.verify_binary_integrity(
+                        p, meta.get("sha256"), require_expected=True
+                    )
                     meta["hits"] = meta.get("hits", 0) + 1
+                    self._save_index()
                     return p
                 except CodeGateSecurityError:
-                    # Tampered binary! Purge
-                    del self._memory_cache[config_hash]
+                    # Tampered or unhashed binary! Purge from memory and disk index
+                    self._memory_cache.pop(config_hash, None)
+                    self._index.pop(config_hash, None)
+                    self._save_index()
+                    return None
+            else:
+                self._memory_cache.pop(config_hash, None)
 
         # 2. Disk index check
         if config_hash in self._index:
             meta = self._index[config_hash]
-            p = Path(meta["path"])
+            p = Path(meta.get("path", ""))
             if p.exists():
                 try:
-                    CodeGateValidator.verify_binary_integrity(p, meta.get("sha256"))
+                    CodeGateValidator.verify_binary_integrity(
+                        p, meta.get("sha256"), require_expected=True
+                    )
                     meta["hits"] = meta.get("hits", 0) + 1
                     self._memory_cache[config_hash] = p
                     self._save_index()
@@ -72,6 +82,9 @@ class BinaryCache:
                 except CodeGateSecurityError:
                     self._index.pop(config_hash, None)
                     self._save_index()
+            else:
+                self._index.pop(config_hash, None)
+                self._save_index()
 
         return None
 

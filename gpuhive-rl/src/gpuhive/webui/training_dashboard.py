@@ -744,18 +744,21 @@ class TrainingManager:
         # Copy to canonical root artifacts and ~/.cache/gpuhive for immediate access across all tools
         try:
             import shutil
+            seal_src = Path(str(artefact_path) + ".seal.json")
+            json_src = artefact_path.with_suffix(".json")
             for dest_dir in [
                 Path.cwd() / "artifacts" / "policies",
                 Path.cwd() / "gpuhive-rl" / "artifacts" / "policies",
                 Path.home() / ".cache" / "gpuhive",
             ]:
                 dest_dir.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(artefact_path, dest_dir / "policy_studio_latest.npz")
-                json_src = artefact_path.with_suffix(".json")
-                if json_src.is_file():
-                    shutil.copy2(json_src, dest_dir / "policy_studio_latest.json")
-                if dest_dir.name == "gpuhive":
-                    shutil.copy2(artefact_path, dest_dir / "policy_latest.npz")
+                for base_name in ("policy_studio_latest", "policy_latest"):
+                    dest_npz = dest_dir / f"{base_name}.npz"
+                    shutil.copy2(artefact_path, dest_npz)
+                    if json_src.is_file():
+                        shutil.copy2(json_src, dest_dir / f"{base_name}.json")
+                    if seal_src.is_file():
+                        shutil.copy2(seal_src, Path(str(dest_npz) + ".seal.json"))
         except Exception:
             pass
 
@@ -883,7 +886,21 @@ class TrainingManager:
 
         devices = list(params.selected_gpus)
         shares = [round(float(s), 3) for s in params.work_distribution.values()]
-        speedup = round(1.0 + 0.35 * (len(devices) - 1), 2) if len(devices) > 1 else 1.0
+        try:
+            from gpuhive.core import SystemState as _SystemState
+            from gpuhive.costmodel.model import CostModel as _CostModel
+
+            _snap = snap if "snap" in locals() and snap is not None else agent.monitor.snapshot()
+            _state = _SystemState.build(task, _snap)
+            _cm = getattr(agent, "cost_model", None) or _CostModel()
+            _pred = _cm.predict(_state, params, noise=False)
+            _, _single_ms = _cm.best_single_device_ms(_state, noise=False)
+            if len(devices) <= 1 or _pred.oom or _pred.total_ms <= 0.0:
+                speedup = 1.0
+            else:
+                speedup = round(float(_single_ms / max(1e-6, _pred.total_ms)), 2)
+        except Exception:
+            speedup = 1.0
 
         return {
             "task": task_name,

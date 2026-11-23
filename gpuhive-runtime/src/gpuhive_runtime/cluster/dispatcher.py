@@ -100,209 +100,252 @@ class DistributedDispatcher:
         primary_arr = inputs[primary_key]
         total_units = primary_arr.shape[split_axis]
 
-        # 2. Compute shares per node
-        work_dist = decision.get("work_distribution", {})
+        # 2. Compute shares per node strictly honoring RL selected_gpus & work_distribution
+        work_dist = decision.get("work_distribution", {}) or {}
+        selected_gpus = decision.get("selected_gpus")
+        selected_set = {int(g) for g in selected_gpus} if selected_gpus else None
+
         shares: List[float] = []
         for i in range(num_nodes):
-            key = f"GPU{i}"
-            if key in work_dist:
-                shares.append(float(work_dist[key]))
+            if selected_set is not None and i not in selected_set:
+                shares.append(0.0)
+                continue
+            val = None
+            for key in (f"GPU{i}", f"gpu_{i}", str(i), i):
+                if key in work_dist:
+                    val = float(work_dist[key])
+                    break
+            if val is not None:
+                shares.append(max(0.0, val))
+            elif work_dist:
+                # Explicit work_distribution omitted this node -> do not force work onto it
+                shares.append(0.0)
             else:
-                shares.append(1.0 / num_nodes)
+                denom = len(selected_set) if selected_set else num_nodes
+                shares.append(1.0 / max(1, denom))
 
-        # Normalize shares
-        s_sum = sum(shares) or 1.0
-        shares = [s / s_sum for s in shares]
+        s_sum = sum(shares)
+        if s_sum <= 0.0:
+            # Fallback if decision referenced out-of-range GPU ids: assign to first online node
+            shares = [1.0 if i == 0 else 0.0 for i in range(num_nodes)]
+        else:
+            shares = [s / s_sum for s in shares]
+
+        # Exact partition across active nodes (unselected nodes receive strictly (cur, cur))
+        active_indices = [i for i, s in enumerate(shares) if s > 0.0]
+        counts = [0] * num_nodes
+        if len(active_indices) == 1:
+            counts[active_indices[0]] = total_units
+        else:
+            exact = [total_units * shares[i] for i in active_indices]
+            floored = [int(np.floor(x)) for x in exact]
+            rem = total_units - sum(floored)
+            order = sorted(range(len(active_indices)), key=lambda k: exact[k] - floored[k], reverse=True)
+            for k in order[:rem]:
+                floored[k] += 1
+            for k, idx in enumerate(active_indices):
+                counts[idx] = floored[k]
 
         slices: List[Tuple[int, int]] = []
         cur = 0
-        align = 16 if total_units >= 16 * num_nodes else 1
-        for i, share in enumerate(shares):
-            if i == num_nodes - 1:
-                end = total_units
-            else:
-                raw_end = cur + int(round(total_units * share))
-                end = int(round(raw_end / align)) * align if align > 1 else raw_end
-                end = min(total_units, max(cur, end))
+        for i in range(num_nodes):
+            end = cur + counts[i]
             slices.append((cur, end))
             cur = end
 
-        print(f"\n[+] Multi-Node Dispatcher: Slicing '{workload}' across {num_nodes} active GPU nodes (RL-Split):")
+        active_node_count = sum(1 for c in counts if c > 0)
+        print(f"\n[+] Multi-Node Dispatcher: Slicing '{workload}' across {active_node_count}/{num_nodes} active GPU nodes (RL-Split):")
         for i, n in enumerate(online_nodes):
             print(f"    • Node {i} ({n.name} @ {n.host}): rows {slices[i][0]}..{slices[i][1]} ({shares[i]*100:.1f}% share)")
 
-        # 3. Pre-build node-specific input slices and serialized payloads upfront
-        # Preparing inputs and serializing remote RPC payloads before triggering execution
-        # eliminates Python serialization latency from the execution window and fires all nodes concurrently.
-        node_tasks: List[Dict[str, Any]] = []
-        for idx, node in enumerate(online_nodes):
-            start_row, end_row = slices[idx]
-            count = end_row - start_row
-            node_tensors: Dict[str, np.ndarray] = {}
-            node_params: Dict[str, Any] = {}
-            if count > 0:
-                for k, v in inputs.items():
-                    if k == primary_key:
-                        idx_tuple = [slice(None)] * v.ndim
-                        idx_tuple[split_axis] = slice(start_row, end_row)
-                        node_tensors[k] = v[tuple(idx_tuple)]
-                    elif isinstance(v, np.ndarray):
-                        node_tensors[k] = v
-                    elif hasattr(v, "detach") and hasattr(v, "numpy"):
-                        node_tensors[k] = v.detach().cpu().numpy()
-                    else:
-                        node_params[k] = v
+        # Special handling for 2D Stencil: pad 1-row top/bottom halos and iterate per step
+        # so seam rows match single-GPU numerical execution identically.
+        is_stencil = workload_lower in ["stencil", "stencil2d"]
+        stencil_iters = 1
+        if is_stencil:
+            it_raw = inputs.get("iterations", inputs.get("steps", 1))
+            stencil_iters = max(1, int(it_raw.item()) if hasattr(it_raw, "item") else int(it_raw))
 
-            node_decision = dict(decision) if decision else {}
-            node_decision.update({
-                "selected_gpus": [0],
-                "work_distribution": {"GPU0": 1.0},
-                "execution_mode": "single_device",
-            })
-
-            payload = None
-            if not node.is_local and count > 0:
-                rpc_meta = {"workload": workload, "decision": node_decision}
-                rpc_meta.update(node_params)
-                payload = TensorProtocol.serialize_tensors(node_tensors, rpc_meta)
-
-            node_tasks.append({
-                "idx": idx,
-                "node": node,
-                "count": count,
-                "node_tensors": node_tensors,
-                "node_params": node_params,
-                "node_decision": node_decision,
-                "payload": payload,
-            })
-
-        # 4. Synchronized Multi-Node Dispatch:
-        # Remote payloads are streamed over the network first. As soon as all remote worker payloads
-        # are written to their respective sockets (meaning workers have received the data and are entering
-        # kernel execution), Master unblocks and launches its GPU computation in parallel.
-        # This guarantees simultaneous GPU kernel execution across Master and all Worker nodes.
         t_dispatch_start = time.perf_counter()
-        results: List[Optional[np.ndarray]] = [None] * num_nodes
+        cur_primary = primary_arr
         node_latencies: Dict[str, float] = {}
+        worker_metrics_list: List[Dict[str, Any]] = []
+        final_output: Any = None
 
-        remote_tasks = [t for t in node_tasks if not t["node"].is_local]
-        local_tasks = [t for t in node_tasks if t["node"].is_local]
+        n_passes = stencil_iters if is_stencil else 1
+        for _pass in range(n_passes):
+            # 3. Pre-build node-specific input slices and serialized payloads upfront
+            node_tasks: List[Dict[str, Any]] = []
+            for idx, node in enumerate(online_nodes):
+                start_row, end_row = slices[idx]
+                count = end_row - start_row
+                has_top = is_stencil and (count > 0) and (start_row > 0)
+                has_bot = is_stencil and (count > 0) and (end_row < total_units)
+                pad_start = start_row - (1 if has_top else 0)
+                pad_end = end_row + (1 if has_bot else 0)
 
-        remote_upload_events: Dict[str, threading.Event] = {
-            t["node"].name: threading.Event() for t in remote_tasks
-        }
-        remote_errors: List[Exception] = []
+                node_tensors: Dict[str, np.ndarray] = {}
+                node_params: Dict[str, Any] = {}
+                if count > 0:
+                    for k, v in inputs.items():
+                        if k == primary_key:
+                            idx_tuple = [slice(None)] * cur_primary.ndim
+                            idx_tuple[split_axis] = slice(pad_start, pad_end)
+                            node_tensors[k] = np.ascontiguousarray(cur_primary[tuple(idx_tuple)])
+                        elif is_stencil and k in ("iterations", "steps"):
+                            node_params[k] = 1
+                        elif isinstance(v, np.ndarray):
+                            node_tensors[k] = v
+                        elif hasattr(v, "detach") and hasattr(v, "numpy"):
+                            node_tensors[k] = v.detach().cpu().numpy()
+                        else:
+                            node_params[k] = v
+                    if is_stencil:
+                        node_params["iterations"] = 1
 
-        def _execute_remote_task(task: Dict[str, Any]) -> Tuple[int, np.ndarray, Dict[str, Any]]:
-            idx = task["idx"]
-            node = task["node"]
-            count = task["count"]
-            ev = remote_upload_events[node.name]
-            if count <= 0:
-                ev.set()
-                empty_shape = list(primary_arr.shape)
-                empty_shape[split_axis] = 0
-                return idx, np.zeros(empty_shape, dtype=primary_arr.dtype), {}
+                node_decision = dict(decision) if decision else {}
+                node_decision.update({
+                    "selected_gpus": [0],
+                    "work_distribution": {"GPU0": 1.0},
+                    "execution_mode": "single_device",
+                })
 
-            node_t0 = time.perf_counter()
-            conn = None
-            try:
-                conn = http.client.HTTPConnection(node.host, node.port, timeout=120.0)
-                conn.putrequest("POST", "/api/execute")
-                conn.putheader("Content-Type", "application/octet-stream")
-                conn.putheader("Content-Length", str(len(task["payload"])))
-                conn.putheader("User-Agent", "GPUHive-Coordinator")
-                conn.endheaders()
-                conn.send(task["payload"])
-                # Signal that this worker's payload has been fully transmitted
-                ev.set()
+                payload = None
+                if not node.is_local and count > 0:
+                    rpc_meta = {"workload": workload, "decision": node_decision}
+                    rpc_meta.update(node_params)
+                    payload = TensorProtocol.serialize_tensors(node_tensors, rpc_meta)
 
-                resp = conn.getresponse()
-                if resp.status != 200:
-                    raw_body = resp.read().decode("utf-8", errors="replace")
-                    raise RuntimeError(f"Remote worker {node.name} returned HTTP {resp.status}: {raw_body}")
-                body = resp.read()
-                out_tensors, out_meta = TensorProtocol.deserialize_tensors(body)
-                node_latencies[node.name] = (time.perf_counter() - node_t0) * 1000.0
-                return idx, out_tensors.get("output"), out_meta.get("metrics", {})
-            except Exception as e:
-                ev.set()
-                remote_errors.append(e)
-                raise RuntimeError(f"Remote worker {node.name} ({node.host}) failed: {e}") from None
-            finally:
-                if conn:
-                    try:
-                        conn.close()
-                    except Exception:
-                        pass
+                node_tasks.append({
+                    "idx": idx,
+                    "node": node,
+                    "count": count,
+                    "has_top": has_top,
+                    "has_bot": has_bot,
+                    "node_tensors": node_tensors,
+                    "node_params": node_params,
+                    "node_decision": node_decision,
+                    "payload": payload,
+                })
 
-        def _execute_local_task(task: Dict[str, Any]) -> Tuple[int, np.ndarray, Dict[str, Any]]:
-            idx = task["idx"]
-            node = task["node"]
-            count = task["count"]
-            if count <= 0:
-                empty_shape = list(primary_arr.shape)
-                empty_shape[split_axis] = 0
-                return idx, np.zeros(empty_shape, dtype=primary_arr.dtype), {}
+            # 4. Synchronized Multi-Node Dispatch
+            results: List[Optional[np.ndarray]] = [None] * num_nodes
+            remote_tasks = [t for t in node_tasks if not t["node"].is_local and t["count"] > 0]
+            local_tasks = [t for t in node_tasks if t["node"].is_local and t["count"] > 0]
 
-            # Wait for all remote workers to complete payload transmission before entering local GPU compute
-            for n_name, ev in remote_upload_events.items():
-                ev.wait(timeout=60.0)
+            remote_upload_events: Dict[str, threading.Event] = {
+                t["node"].name: threading.Event() for t in remote_tasks
+            }
+            remote_errors: List[Exception] = []
 
-            if remote_errors:
-                raise RuntimeError(f"Aborting local task: remote worker transfer failed ({remote_errors[0]})")
+            def _trim_halo(res_arr: Any, task: Dict[str, Any]) -> Any:
+                if not is_stencil or res_arr is None or not hasattr(res_arr, "shape"):
+                    return res_arr
+                lo = 1 if task["has_top"] else 0
+                hi = res_arr.shape[0] - (1 if task["has_bot"] else 0)
+                return res_arr[lo:hi]
 
-            node_t0 = time.perf_counter()
-            from gpuhive_runtime.api.submit import get_default_orchestrator
-            local_inputs = dict(task["node_tensors"])
-            local_inputs.update(task["node_params"])
-            res, metrics = get_default_orchestrator().submit(
-                workload, local_inputs, decision_override=task["node_decision"]
-            )
-            node_latencies[node.name] = (time.perf_counter() - node_t0) * 1000.0
-            return idx, res, metrics
+            def _execute_remote_task(task: Dict[str, Any]) -> Tuple[int, np.ndarray, Dict[str, Any]]:
+                idx = task["idx"]
+                node = task["node"]
+                ev = remote_upload_events[node.name]
+                node_t0 = time.perf_counter()
+                conn = None
+                try:
+                    conn = http.client.HTTPConnection(node.host, node.port, timeout=120.0)
+                    conn.putrequest("POST", "/api/execute")
+                    conn.putheader("Content-Type", "application/octet-stream")
+                    conn.putheader("Content-Length", str(len(task["payload"])))
+                    conn.putheader("User-Agent", "GPUHive-Coordinator")
+                    conn.endheaders()
+                    conn.send(task["payload"])
+                    ev.set()
 
-        worker_metrics_list = []
-        ordered_tasks = remote_tasks + local_tasks
+                    resp = conn.getresponse()
+                    if resp.status != 200:
+                        raw_body = resp.read().decode("utf-8", errors="replace")
+                        raise RuntimeError(f"Remote worker {node.name} returned HTTP {resp.status}: {raw_body}")
+                    body = resp.read()
+                    out_tensors, out_meta = TensorProtocol.deserialize_tensors(body)
+                    dt = (time.perf_counter() - node_t0) * 1000.0
+                    node_latencies[node.name] = node_latencies.get(node.name, 0.0) + dt
+                    return idx, _trim_halo(out_tensors.get("output"), task), out_meta.get("metrics", {})
+                except Exception as e:
+                    ev.set()
+                    remote_errors.append(e)
+                    raise RuntimeError(f"Remote worker {node.name} ({node.host}) failed: {e}") from None
+                finally:
+                    if conn:
+                        try:
+                            conn.close()
+                        except Exception:
+                            pass
 
-        with ThreadPoolExecutor(max_workers=max(num_nodes, 4)) as pool:
-            futures = []
-            for t in ordered_tasks:
-                if t["node"].is_local:
-                    futures.append(pool.submit(_execute_local_task, t))
-                else:
-                    futures.append(pool.submit(_execute_remote_task, t))
+            def _execute_local_task(task: Dict[str, Any]) -> Tuple[int, np.ndarray, Dict[str, Any]]:
+                idx = task["idx"]
+                node = task["node"]
+                for _n_name, ev in remote_upload_events.items():
+                    ev.wait(timeout=60.0)
+                if remote_errors:
+                    raise RuntimeError(f"Aborting local task: remote worker transfer failed ({remote_errors[0]})")
 
-            for fut in as_completed(futures):
-                idx, res_tensor, w_metrics = fut.result()
-                results[idx] = res_tensor
-                n_name = online_nodes[idx].name
-                lat = node_latencies.get(n_name, 0.0)
-                print(f"    ✓ Node {idx} ({n_name}): GPU compute finished in {lat:.2f} ms")
-                if w_metrics:
-                    worker_metrics_list.append(w_metrics)
+                node_t0 = time.perf_counter()
+                from gpuhive_runtime.api.submit import get_default_orchestrator
+                local_inputs = dict(task["node_tensors"])
+                local_inputs.update(task["node_params"])
+                res, metrics = get_default_orchestrator().submit(
+                    workload, local_inputs, decision_override=task["node_decision"]
+                )
+                dt = (time.perf_counter() - node_t0) * 1000.0
+                node_latencies[node.name] = node_latencies.get(node.name, 0.0) + dt
+                return idx, _trim_halo(res, task), metrics
 
-        # 5. Merge results
-        if merge_op == "concat":
-            valid_results = [r for r in results if r is not None and getattr(r, "size", 1) > 0]
-            final_output = np.concatenate(valid_results, axis=split_axis)
-        elif merge_op in ["sum", "add"]:
-            scalars = [float(r.item()) if hasattr(r, "item") and getattr(r, "size", 1) == 1 else float(r) for r in results if r is not None]
-            final_output = float(sum(scalars))
-        elif merge_op == "max":
-            scalars = [float(r.item()) if hasattr(r, "item") and getattr(r, "size", 1) == 1 else float(r) for r in results if r is not None]
-            final_output = float(max(scalars))
-        elif merge_op == "min":
-            scalars = [float(r.item()) if hasattr(r, "item") and getattr(r, "size", 1) == 1 else float(r) for r in results if r is not None]
-            final_output = float(min(scalars))
-        else:
-            final_output = results[0]
+            ordered_tasks = remote_tasks + local_tasks
+            with ThreadPoolExecutor(max_workers=max(len(ordered_tasks), 1)) as pool:
+                futures = []
+                for t in ordered_tasks:
+                    if t["node"].is_local:
+                        futures.append(pool.submit(_execute_local_task, t))
+                    else:
+                        futures.append(pool.submit(_execute_remote_task, t))
+
+                for fut in as_completed(futures):
+                    idx, res_tensor, w_metrics = fut.result()
+                    results[idx] = res_tensor
+                    if w_metrics:
+                        worker_metrics_list.append(w_metrics)
+
+            # 5. Merge results for this pass
+            if merge_op == "concat":
+                valid_results = [r for r in results if r is not None and getattr(r, "size", 1) > 0]
+                final_output = np.concatenate(valid_results, axis=split_axis)
+                if is_stencil:
+                    cur_primary = final_output
+            elif merge_op in ["sum", "add"]:
+                scalars = [float(r.item()) if hasattr(r, "item") and getattr(r, "size", 1) == 1 else float(r) for r in results if r is not None]
+                final_output = float(sum(scalars))
+            elif merge_op == "max":
+                scalars = [float(r.item()) if hasattr(r, "item") and getattr(r, "size", 1) == 1 else float(r) for r in results if r is not None]
+                final_output = float(max(scalars))
+            elif merge_op == "min":
+                scalars = [float(r.item()) if hasattr(r, "item") and getattr(r, "size", 1) == 1 else float(r) for r in results if r is not None]
+                final_output = float(min(scalars))
+            else:
+                final_output = next((r for r in results if r is not None), None)
+
+        participating = [online_nodes[i].name for i in range(num_nodes) if counts[i] > 0]
+        for i in range(num_nodes):
+            if counts[i] > 0:
+                n_name = online_nodes[i].name
+                print(f"    ✓ Node {i} ({n_name}): GPU compute finished in {node_latencies.get(n_name, 0.0):.2f} ms")
 
         shape_desc = str(final_output.shape) if hasattr(final_output, "shape") else f"scalar={final_output:.4f}"
         print(f"[+] Multi-Node Dispatcher: Gathered and merged results ({shape_desc}) via {merge_op.upper()}.\n")
 
         t_total_ms = (time.perf_counter() - t_dispatch_start) * 1000.0
-        avg_exec = float(np.mean(list(node_latencies.values()))) if node_latencies else t_total_ms
+        lat_vals = list(node_latencies.values())
+        avg_exec = float(np.mean(lat_vals)) if lat_vals else t_total_ms
+        t_idle = float(max(lat_vals) - min(lat_vals)) if len(lat_vals) > 1 else 0.0
         comm_lat = max(0.0, float(t_total_ms - avg_exec))
 
         metrics = {
@@ -310,11 +353,12 @@ class DistributedDispatcher:
             "wall_time_ms": t_total_ms,
             "t_exec_ms": avg_exec,
             "t_comm_ms": comm_lat,
+            "t_idle_ms": t_idle,
             "hardware_mode": "MULTI_NODE_DISTRIBUTED",
             "security_gate2_passed": all(m.get("security_gate2_passed", True) for m in worker_metrics_list),
             "binary_cache_hit": "MULTI_NODE_RPC",
-            "participating_nodes": [n.name for n in online_nodes],
-            "node_count": num_nodes,
+            "participating_nodes": participating,
+            "node_count": len(participating),
             "node_latencies_ms": node_latencies,
             "decision": decision,
         }
@@ -344,21 +388,51 @@ class DistributedDispatcher:
         total_elements = primary_arr.shape[0]
 
         work_dist = decision.get("work_distribution", {}) if decision else {}
+        selected_gpus = decision.get("selected_gpus") if decision else None
+        selected_set = {int(g) for g in selected_gpus} if selected_gpus else None
+
         shares: List[float] = []
         for i in range(num_nodes):
-            key = f"GPU{i}"
-            shares.append(float(work_dist.get(key, 1.0 / num_nodes)))
+            if selected_set is not None and i not in selected_set:
+                shares.append(0.0)
+                continue
+            val = None
+            for key in (f"GPU{i}", f"gpu_{i}", str(i), i):
+                if key in work_dist:
+                    val = float(work_dist[key])
+                    break
+            if val is not None:
+                shares.append(max(0.0, val))
+            elif work_dist:
+                shares.append(0.0)
+            else:
+                denom = len(selected_set) if selected_set else num_nodes
+                shares.append(1.0 / max(1, denom))
 
-        s_sum = sum(shares) or 1.0
-        shares = [s / s_sum for s in shares]
+        s_sum = sum(shares)
+        if s_sum <= 0.0:
+            shares = [1.0 if i == 0 else 0.0 for i in range(num_nodes)]
+        else:
+            shares = [s / s_sum for s in shares]
+
+        active_indices = [i for i, s in enumerate(shares) if s > 0.0]
+        counts = [0] * num_nodes
+        if len(active_indices) == 1:
+            counts[active_indices[0]] = total_elements
+        else:
+            exact = [total_elements * shares[i] for i in active_indices]
+            floored = [int(np.floor(x)) for x in exact]
+            rem = total_elements - sum(floored)
+            order = sorted(range(len(active_indices)), key=lambda k: exact[k] - floored[k], reverse=True)
+            for k in order[:rem]:
+                floored[k] += 1
+            for k, idx in enumerate(active_indices):
+                counts[idx] = floored[k]
 
         slices: List[Tuple[int, int]] = []
         cur = 0
-        for i, share in enumerate(shares):
-            if i == num_nodes - 1:
-                end = total_elements
-            else:
-                end = cur + int(round(total_elements * share))
+        for i in range(num_nodes):
+            end = cur + counts[i]
             slices.append((cur, end))
             cur = end
 

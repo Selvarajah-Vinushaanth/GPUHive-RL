@@ -256,6 +256,7 @@ class ClusterManager:
         Assembles a unified SystemSnapshot across all available cluster nodes for Plane 1 RL scheduler.
         """
         from gpuhive.core import DeviceState, SystemSnapshot, InterconnectMatrix, DeviceClass
+        from gpuhive.telemetry.monitor import NVMLMonitor
 
         self.probe_cluster()
         devices: List[DeviceState] = []
@@ -265,27 +266,31 @@ class ClusterManager:
             if not node.online:
                 continue
             for local_i, gpu in enumerate(node.gpus):
-                # Construct DeviceState representation
-                vram_total = int(gpu.get("vram_total_mb", 16384)) * (1024 * 1024)
-                vram_free = int(gpu.get("vram_free_mb", 16000)) * (1024 * 1024)
+                # Construct DeviceState representation using real profile specs where matched
+                gpu_name = gpu.get("name", "NVIDIA GPU")
+                profile = NVMLMonitor._match_profile(gpu_name)
+                profile_vram_mb = int(getattr(profile, "total_mem_bytes", 16 * (1024**3)) // (1024 * 1024)) if profile else 16384
+                vram_total = int(gpu.get("vram_total_mb", profile_vram_mb)) * (1024 * 1024)
+                vram_free = int(gpu.get("vram_free_mb", int(vram_total / (1024 * 1024)))) * (1024 * 1024)
                 util = float(gpu.get("utilization_pct", 0)) / 100.0
                 temp = float(gpu.get("temperature_c", 35))
 
                 dev = DeviceState(
                     index=global_idx,
-                    name=gpu.get("name", "NVIDIA GPU"),
+                    name=gpu_name,
                     uuid=gpu.get("uuid", f"GPU-{node.name}-{local_i}"),
-                    device_class=DeviceClass.CONSUMER,
+                    device_class=profile.device_class if profile else NVMLMonitor._infer_class(gpu_name),
                     node_id=node.node_id,
                     local_index=local_i,
-                    sm_count=60,
-                    clock_mhz=2610.0,
+                    sm_count=int(gpu.get("sm_count", profile.sm_count if profile else 64)),
+                    clock_mhz=float(gpu.get("clock_mhz", profile.clock_mhz if profile else 2000.0)),
                     total_mem_bytes=vram_total,
                     free_mem_bytes=vram_free,
                     utilisation=util,
                     temperature_c=temp,
-                    peak_tflops=66.0,
-                    mem_bandwidth_gbps=504.0,
+                    peak_tflops=float(gpu.get("peak_tflops", profile.peak_tflops_fp32 if profile else 35.0)),
+                    mem_bandwidth_gbps=float(gpu.get("mem_bandwidth_gbps", profile.mem_bandwidth_gbps if profile else 500.0)),
+                    throughput_hint=profile.throughput_table() if profile else {},
                     available=True,
                     h2d_gbps=12.0 if node.is_local else node.network_gbps,
                     d2h_gbps=12.0 if node.is_local else node.network_gbps,
@@ -339,6 +344,7 @@ class ClusterManager:
         return SystemSnapshot(
             devices=devices,
             interconnect=interconnect,
-            source="multi_node_cluster"
+            timestamp=time.time(),
+            source="multi_node_cluster",
         )
 

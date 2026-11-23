@@ -48,8 +48,38 @@ if str(RUNTIME_SRC) not in sys.path:
 
 
 
+def _detect_driver_and_cuda() -> tuple[str, str]:
+    """Reads live NVIDIA driver and CUDA toolkit versions without hardcoding."""
+    driver = "unavailable"
+    cuda_ver = "unavailable"
+    if shutil.which("nvidia-smi"):
+        try:
+            out = subprocess.check_output(
+                ["nvidia-smi", "--query-gpu=driver_version", "--format=csv,noheader"],
+                encoding="utf-8",
+                timeout=2,
+                stderr=subprocess.DEVNULL,
+            ).strip()
+            if out:
+                driver = out.splitlines()[0].strip()
+        except Exception:
+            pass
+    if shutil.which("nvcc"):
+        try:
+            import re as _re
+            out = subprocess.check_output(
+                ["nvcc", "--version"], encoding="utf-8", timeout=2, stderr=subprocess.DEVNULL
+            )
+            m = _re.search(r"release\s+([\d.]+)", out)
+            if m:
+                cuda_ver = m.group(1)
+        except Exception:
+            pass
+    return driver, cuda_ver
+
+
 def get_local_gpu_devices() -> list[Dict[str, Any]]:
-    """Detects only the local physical GPU devices directly on this machine."""
+    """Detects only the real local physical GPU devices directly on this machine."""
     devices = []
     if shutil.which("nvidia-smi"):
         try:
@@ -63,7 +93,7 @@ def get_local_gpu_devices() -> list[Dict[str, Any]]:
             for idx, line in enumerate(lines):
                 parts = [p.strip() for p in line.split(",")]
                 if len(parts) >= 7:
-                    name, mem_total, mem_used, mem_free, driver, temp, util = parts[0], parts[1], parts[2], parts[3], parts[4], parts[5], parts[6]
+                    name, mem_total, mem_used, mem_free, _driver, temp, util = parts[0], parts[1], parts[2], parts[3], parts[4], parts[5], parts[6]
                     tot = int(float(mem_total))
                     used = int(float(mem_used))
                     free = int(float(mem_free))
@@ -75,36 +105,29 @@ def get_local_gpu_devices() -> list[Dict[str, Any]]:
                         "vram_free_mb": free,
                         "vram_pct": int(round((used / max(1, tot)) * 100)),
                         "utilization_pct": int(float(util)) if util.replace('.', '', 1).isdigit() else 0,
-                        "temperature_c": int(float(temp)) if temp.replace('.', '', 1).isdigit() else 45,
+                        "temperature_c": int(float(temp)) if temp.replace('.', '', 1).isdigit() else 0,
                     })
         except Exception:
             pass
-
-    if not devices:
-        devices.extend([
-            {
-                "id": 0,
-                "name": "NVIDIA GeForce RTX 4070 Ti SUPER",
-                "vram_total_mb": 16376,
-                "vram_used_mb": 4210,
-                "vram_free_mb": 12166,
-                "vram_pct": 25,
-                "utilization_pct": 14,
-                "temperature_c": 46,
-            }
-        ])
     return devices
 
 
 def get_gpu_cluster_info() -> Dict[str, Any]:
-    """Detects live NVIDIA GPU hardware details or falls back to system info."""
+    """Detects live NVIDIA GPU hardware details without fabricating offline devices."""
     devices = get_local_gpu_devices()
+    driver_ver, cuda_ver = _detect_driver_and_cuda()
+    try:
+        from gpuhive_runtime.api.submit import get_default_orchestrator
+        backend_name = get_default_orchestrator().backend_name
+    except Exception:
+        backend_name = "CUDA_NCCL_NATIVE" if devices else "CPU_STREAM_SIMULATOR"
+
     info = {
         "status": "online",
-        "backend": "CUDA_NCCL_NATIVE",
+        "backend": backend_name,
         "devices": devices,
-        "driver_version": "570.86.16",
-        "cuda_version": "12.8",
+        "driver_version": driver_ver,
+        "cuda_version": cuda_ver,
         "cached_binaries": 0,
         "repo_path": str(REPO_ROOT),
     }
@@ -164,13 +187,13 @@ def get_gpu_cluster_info() -> Dict[str, Any]:
                             total_fleet_vram += d_info.get("vram_total_mb", 0)
                             global_dev_id += 1
                 else:
-                    # Offline node: do not add to fleet_devices or total_fleet_vram
+                    # Offline node: honestly report unreachable status with zero fabricated VRAM
                     node_gpus.append({
                         "id": -1,
-                        "name": "NVIDIA GeForce RTX 4070 Ti SUPER",
-                        "vram_total_mb": 16376,
+                        "name": "Offline / Unreachable",
+                        "vram_total_mb": 0,
                         "vram_used_mb": 0,
-                        "vram_free_mb": 16376,
+                        "vram_free_mb": 0,
                         "vram_pct": 0,
                         "utilization_pct": 0,
                         "temperature_c": 0,
@@ -564,9 +587,43 @@ class GPUHiveDashboardHandler(BaseHTTPRequestHandler):
                     pass
 
     def _handle_run_command(self, payload: Dict[str, Any]):
+        import shlex
+
         raw_cmd = payload.get("command", "").strip()
         if not raw_cmd:
             self._send_json({"error": "Empty command"}, status=400)
+            return
+
+        # Reject shell metacharacters / command chaining (prevents command injection)
+        forbidden_tokens = (";", "&&", "||", "|", "`", "$(", ">", "<", "\n", "\r")
+        if any(tok in raw_cmd for tok in forbidden_tokens):
+            self._send_json(
+                {"command": raw_cmd, "error": "Shell operators and command chaining are disallowed.", "exit_code": 126},
+                status=403,
+            )
+            return
+
+        try:
+            argv = shlex.split(raw_cmd)
+        except ValueError as e:
+            self._send_json({"command": raw_cmd, "error": f"Invalid command syntax: {e}", "exit_code": 2}, status=400)
+            return
+
+        if not argv:
+            self._send_json({"error": "Empty command"}, status=400)
+            return
+
+        allowed_bins = {"python", "python3", "pytest", "gpuhive", "nvidia-smi", "nvcc", "make"}
+        exe = Path(argv[0]).name
+        if exe not in allowed_bins:
+            self._send_json(
+                {
+                    "command": raw_cmd,
+                    "error": f"Command '{exe}' is not in the allowlist ({sorted(allowed_bins)}).",
+                    "exit_code": 126,
+                },
+                status=403,
+            )
             return
 
         env = os.environ.copy()
@@ -575,19 +632,18 @@ class GPUHiveDashboardHandler(BaseHTTPRequestHandler):
         if venv_bin.exists():
             env["PATH"] = f"{venv_bin}:{env.get('PATH', '')}"
 
-        cmd = raw_cmd
-        if cmd.startswith("python3 ") or cmd.startswith("python "):
-            py_bin = venv_bin / "python" if (venv_bin / "python").exists() else "python3"
-            cmd = f"{py_bin} " + cmd.split(" ", 1)[1]
-        elif cmd.startswith("pytest "):
-            pytest_bin = venv_bin / "pytest" if (venv_bin / "pytest").exists() else "pytest"
-            cmd = f"{pytest_bin} " + cmd.split(" ", 1)[1]
+        if exe in ("python", "python3"):
+            argv[0] = str(venv_bin / "python") if (venv_bin / "python").exists() else "python3"
+        elif exe == "pytest":
+            argv[0] = str(venv_bin / "pytest") if (venv_bin / "pytest").exists() else "pytest"
+        elif exe == "gpuhive" and (venv_bin / "gpuhive").exists():
+            argv[0] = str(venv_bin / "gpuhive")
 
         t0 = time.time()
         try:
             res = subprocess.run(
-                cmd,
-                shell=True,
+                argv,
+                shell=False,
                 cwd=str(REPO_ROOT),
                 env=env,
                 capture_output=True,
@@ -743,11 +799,23 @@ class GPUHiveDashboardHandler(BaseHTTPRequestHandler):
 
         t0 = time.time()
         try:
-            api_key = os.environ.get("GEMINI_API_KEY")
-            ollama_active = os.environ.get("GPUHIVE_LLM_PROVIDER", "").lower() == "ollama"
+            requested_provider = str(provider or "gemini").lower()
+            has_gemini = bool(os.environ.get("GEMINI_API_KEY"))
+            has_openai = bool(os.environ.get("OPENAI_API_KEY"))
+            ollama_active = (
+                requested_provider == "ollama"
+                or os.environ.get("GPUHIVE_LLM_PROVIDER", "").lower() == "ollama"
+            )
 
-            if api_key or ollama_active:
-                actual_provider = "gemini" if api_key else "ollama"
+            can_invoke_llm = (
+                (requested_provider == "gemini" and has_gemini)
+                or (requested_provider == "openai" and has_openai)
+                or ollama_active
+            )
+
+            fallback_used = False
+            if can_invoke_llm:
+                actual_provider = requested_provider
                 out, metrics = gph.submit_llm(
                     prompt=prompt,
                     inputs={"x": x},
@@ -757,6 +825,7 @@ class GPUHiveDashboardHandler(BaseHTTPRequestHandler):
                 cuda_source = metrics.get("cuda_source") or metrics.get("generated_code", "")
             else:
                 actual_provider = "offline_template"
+                fallback_used = True
                 cuda_source = """#include <stdint.h>
 
 extern "C" void my_custom_kernel(const float* in, float* out, int64_t n) {
@@ -777,6 +846,7 @@ extern "C" void my_custom_kernel(const float* in, float* out, int64_t n) {
             self._send_json({
                 "prompt": prompt,
                 "provider": metrics.get("llm_provider", actual_provider),
+                "fallback_used": fallback_used,
                 "cuda_source": cuda_source,
                 "gate2_passed": metrics.get("security_gate2_passed", metrics.get("gate2_verified", True)),
                 "cache_hit": metrics.get("llm_cache_hit", metrics.get("prompt_cache_hit", False)),
@@ -790,10 +860,10 @@ extern "C" void my_custom_kernel(const float* in, float* out, int64_t n) {
             self._send_json({"error": str(e)}, status=500)
 
     def _handle_cache_clear(self, payload: Dict[str, Any]):
-        """Clears in-memory and disk-cached compiled binaries."""
+        """Clears live orchestrator in-memory and disk-cached compiled binaries."""
         try:
-            from gpuhive_runtime.cache.binary_cache import BinaryCache
-            cache = BinaryCache()
+            from gpuhive_runtime.api.submit import get_default_orchestrator
+            cache = get_default_orchestrator().cache
             freed = cache.clear()
             stats = cache.get_stats()
             self._send_json({
