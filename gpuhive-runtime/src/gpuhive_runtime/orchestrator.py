@@ -278,16 +278,19 @@ class GPUHiveOrchestrator:
         # 1. Decision Plane
         decision = dict(decision_override) if decision_override is not None else self._get_rl_decision("custom", total_elements, 1, 1)
 
+        # Binary cache key depends ONLY on kernel_code (since compiled entrypoint takes n at runtime),
+        # preventing costly 500ms nvcc recompilations whenever RL adjusts work_distribution shares!
+        binary_cache_key = hashlib.sha256(f"v4_custom_bin_{kernel_code}".encode()).hexdigest()
         work_shares = tuple(sorted(decision.get("work_distribution", {}).items()))
-        config_hash = hashlib.sha256(f"v3_custom_{kernel_code}_{work_shares}_{total_elements}".encode()).hexdigest()
+        config_hash = hashlib.sha256(f"v4_custom_{kernel_code}_{work_shares}_{total_elements}".encode()).hexdigest()
         decision["config_hash"] = config_hash
 
         # 2. Check Binary Cache
-        safe_hash = config_hash[:16]
+        safe_hash = binary_cache_key[:16]
         match = re.search(r'extern\s+"C"\s+(?:int|void)\s+(\w+)', kernel_code)
         user_func_name = match.group(1) if match else "my_custom_kernel"
 
-        cached_so = self.cache.get(config_hash)
+        cached_so = self.cache.get(binary_cache_key)
         cache_hit = cached_so is not None
         self.synthesizer.last_cache_hit = cache_hit
 
@@ -338,7 +341,7 @@ extern "C" int gpuhive_safe_entry_{safe_hash}(const float* in, float* out, int64
 }}
 """
             so_path, sha256 = self.synthesizer.compiler.compile_source(wrapper_code, f"custom_{safe_hash}")
-            self.cache.put(config_hash, so_path, sha256)
+            self.cache.put(binary_cache_key, so_path, sha256)
             cached_so = so_path
 
         # 3. Execute via ctypes (honoring RL work_distribution for multi-slice 1D CONCAT_DIM0)

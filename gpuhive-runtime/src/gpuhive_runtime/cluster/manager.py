@@ -27,7 +27,8 @@ class ClusterNode:
     is_local: bool = False
     gpus: List[Dict[str, Any]] = field(default_factory=list)
     ping_ms: float = 0.0
-    network_gbps: float = 1.0  # Conservative 1-10 GbE LAN default
+    # Effective cross-node transfer bandwidth in GB/s (~0.115 GB/s for 1 GbE LAN)
+    network_gbps: float = field(default_factory=lambda: float(os.environ.get("GPUHIVE_NET_GBPS", "0.115")))
     online: bool = False
     last_seen: float = 0.0
 
@@ -39,9 +40,15 @@ class ClusterNode:
 class ClusterManager:
     """Discovers, monitors, and constructs the unified multi-node topology graph."""
 
-    def __init__(self, config_path: Optional[str | Path] = None):
+    def __init__(self, config_path: Optional[str | Path] = None, probe_ttl_s: float = 2.0):
         self.nodes: List[ClusterNode] = []
+        self.probe_ttl_s: float = float(probe_ttl_s)
+        self._last_probe_ts: float = 0.0
         self._load_config(config_path)
+
+    def invalidate_cache(self) -> None:
+        """Forces the next probe_cluster() call to query all nodes immediately."""
+        self._last_probe_ts = 0.0
 
     @classmethod
     def _is_host_local(cls, host: str) -> bool:
@@ -210,9 +217,23 @@ class ClusterManager:
         """Returns True if there is more than 1 registered cluster node."""
         return len(self.nodes) > 1
 
-    def probe_cluster(self, timeout: float = 2.0) -> List[ClusterNode]:
-        """Probes all cluster nodes concurrently, measures network ping, and gathers live GPU telemetry."""
+    def probe_cluster(self, timeout: float = 2.0, *, force: bool = False) -> List[ClusterNode]:
+        """Probes all cluster nodes concurrently, measures network ping, and gathers live GPU telemetry.
+
+        Uses a short TTL cache (``probe_ttl_s``) to avoid paying repeated ~35 ms HTTP probe RTTs
+        within bursts of submissions; pass ``force=True`` or call ``invalidate_cache()`` on failover.
+        """
         from concurrent.futures import ThreadPoolExecutor
+
+        now = time.time()
+        if (
+            not force
+            and self.probe_ttl_s > 0.0
+            and self._last_probe_ts > 0.0
+            and (now - self._last_probe_ts) < self.probe_ttl_s
+            and any(n.online for n in self.nodes)
+        ):
+            return self.nodes
 
         def _host_cpu_fallback_device() -> Dict[str, Any]:
             """Honest local CPU simulator device descriptor using real host RAM when no GPU is present."""
@@ -287,16 +308,17 @@ class ClusterManager:
             with ThreadPoolExecutor(max_workers=max(1, len(self.nodes))) as executor:
                 list(executor.map(_probe_node, self.nodes))
 
+        self._last_probe_ts = time.time()
         return self.nodes
 
-    def build_system_snapshot(self) -> Any:
+    def build_system_snapshot(self, *, force_probe: bool = False) -> Any:
         """
         Assembles a unified SystemSnapshot across all available cluster nodes for Plane 1 RL scheduler.
         """
         from gpuhive.core import DeviceState, SystemSnapshot, InterconnectMatrix, DeviceClass
         from gpuhive.telemetry.monitor import NVMLMonitor
 
-        self.probe_cluster()
+        self.probe_cluster(force=force_probe)
         devices: List[DeviceState] = []
         global_idx = 0
 
@@ -367,9 +389,9 @@ class ClusterManager:
                     lat[i, j] = 6.0
                     p2p[i, j] = True
                 else:
-                    # Different physical nodes: network fabric
-                    bw[i, j] = 1.0  # ~1-10 Gbps network
-                    lat[i, j] = 150.0  # ~150 us cross-node RTT
+                    # Different physical nodes: real effective network fabric bandwidth (GB/s)
+                    bw[i, j] = min(devices[i].h2d_gbps, devices[j].h2d_gbps)
+                    lat[i, j] = 250.0  # ~250 us cross-node LAN RTT
                     p2p[i, j] = False
 
         interconnect = InterconnectMatrix(
