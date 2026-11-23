@@ -137,3 +137,33 @@ def test_dashboard_run_benchmark_all_workloads(dashboard_server):
             assert data["baselines"]["equal_split_ms"] > 0
 
 
+def test_dashboard_recent_runs_experiments_and_no_hardcoded_html(dashboard_server):
+    """Verify new telemetry endpoints, real node state fields, and zero hardcoded GPU strings in HTML."""
+    with urllib.request.urlopen(f"{dashboard_server}/", timeout=5) as resp:
+        assert resp.status == 200
+        html = resp.read().decode("utf-8")
+        assert "GPUHive Operations Studio" in html
+        assert "RTX 4070 Ti SUPER" not in html
+        assert "CUDA 12.8" not in html
+
+    with urllib.request.urlopen(f"{dashboard_server}/api/status", timeout=5) as resp:
+        status = json.loads(resp.read().decode("utf-8"))
+        assert "active_policy" in status
+        assert "recent_runs_count" in status
+        if status.get("cluster", {}).get("is_multi_node"):
+            for node in status["cluster"]["nodes"]:
+                assert node["state"] in ("connected", "busy", "offline", "failed")
+                assert node["role"] in ("Master", "Worker")
+
+    with urllib.request.urlopen(f"{dashboard_server}/api/recent_runs", timeout=5) as resp:
+        runs_data = json.loads(resp.read().decode("utf-8"))
+        assert isinstance(runs_data.get("runs"), list)
+        assert len(runs_data["runs"]) >= 1  # populated by earlier benchmark tests
+
+    with urllib.request.urlopen(f"{dashboard_server}/api/experiments", timeout=5) as resp:
+        exp_data = json.loads(resp.read().decode("utf-8"))
+        assert isinstance(exp_data.get("experiments"), list)
+        assert "active_policy" in exp_data
+
+
+

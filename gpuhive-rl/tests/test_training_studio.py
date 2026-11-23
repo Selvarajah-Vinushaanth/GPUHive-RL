@@ -133,3 +133,23 @@ def test_studio_test_policy_inference_multi_device_dynamic(monkeypatch):
     assert res3["predicted_speedup"] > 0.0
 
 
+def test_studio_experiments_and_no_hardcoded_html(studio_server):
+    """Verify real /api/experiments checkpoint discovery and zero hardcoded GPU strings in template."""
+    with urllib.request.urlopen(f"{studio_server}/", timeout=5) as res:
+        html = res.read().decode("utf-8")
+        assert "RTX 4070 Ti SUPER" not in html
+        assert "CUDA 12.8" not in html
+
+    with urllib.request.urlopen(f"{studio_server}/api/experiments", timeout=5) as res:
+        assert res.status == 200
+        data = json.loads(res.read().decode("utf-8"))
+        assert isinstance(data.get("experiments"), list)
+        assert len(data["experiments"]) >= 1
+        assert "active_policy" in data
+        first = data["experiments"][0]
+        assert "sha256" in first and len(first["sha256"]) == 64
+        assert "timesteps" in first
+        assert "algorithm" in first
+
+
+

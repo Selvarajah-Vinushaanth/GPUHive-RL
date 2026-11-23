@@ -17,11 +17,67 @@ import shutil
 import socket
 import mimetypes
 import tempfile
+import threading
 import subprocess
+from collections import deque
 from pathlib import Path
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from socketserver import ThreadingMixIn
 from typing import Dict, Any, Optional
+
+# Thread-safe in-memory execution & worker health telemetry trackers (100% real runs)
+_STATE_LOCK = threading.RLock()
+RECENT_EXECUTIONS: deque = deque(maxlen=25)
+_RECENT_FAILED_NODES: Dict[str, float] = {}
+_ACTIVE_JOBS_COUNT: int = 0
+_FAILOVER_DISPLAY_TTL_S = 300.0
+
+
+def _record_execution(entry: Dict[str, Any]) -> None:
+    with _STATE_LOCK:
+        RECENT_EXECUTIONS.appendleft(entry)
+        for node_name in entry.get("failed_nodes") or []:
+            _RECENT_FAILED_NODES[str(node_name)] = time.time()
+
+
+def _get_recent_executions() -> list[Dict[str, Any]]:
+    with _STATE_LOCK:
+        return list(RECENT_EXECUTIONS)
+
+
+def _get_active_policy_summary() -> Dict[str, Any]:
+    """Reads live metadata for the currently active RL policy without hardcoding."""
+    summary: Dict[str, Any] = {
+        "loaded": False,
+        "name": "none",
+        "algorithm": "ppo",
+        "timesteps": 0,
+        "parameters": 0,
+        "sha256_short": "",
+        "sealed": False,
+    }
+    try:
+        from gpuhive.agent.artefact import bundled_policy, sha256_file
+        pol = bundled_policy()
+        if pol and pol.is_file():
+            summary["loaded"] = True
+            summary["name"] = pol.name
+            sha = sha256_file(pol)
+            summary["sha256_short"] = sha[:12]
+            sidecar = pol.with_suffix(".json")
+            if sidecar.is_file():
+                meta = json.loads(sidecar.read_text(encoding="utf-8"))
+                summary["algorithm"] = str(meta.get("algorithm", "ppo")).upper()
+                summary["timesteps"] = int(meta.get("training", {}).get("timesteps", 0) or 0)
+                summary["parameters"] = int(meta.get("n_parameters", 0) or 0)
+                summary["run_name"] = meta.get("training", {}).get("run_name", pol.stem)
+            seal = Path(str(pol) + ".seal.json")
+            if seal.is_file():
+                seal_data = json.loads(seal.read_text(encoding="utf-8"))
+                summary["sealed"] = (seal_data.get("sha256") == sha)
+    except Exception:
+        pass
+    return summary
 
 # Locate repo root and source paths
 REPO_ROOT = None
@@ -129,7 +185,11 @@ def get_gpu_cluster_info() -> Dict[str, Any]:
         "driver_version": driver_ver,
         "cuda_version": cuda_ver,
         "cached_binaries": 0,
+        "active_policy": _get_active_policy_summary(),
+        "recent_runs_count": len(_get_recent_executions()),
+        "active_jobs": _ACTIVE_JOBS_COUNT,
         "repo_path": str(REPO_ROOT),
+        "timestamp": time.time(),
     }
 
     # Count cached binaries using official BinaryCache stats
@@ -204,6 +264,22 @@ def get_gpu_cluster_info() -> Dict[str, Any]:
                         "ping_ms": node.ping_ms,
                     })
 
+                now_ts = time.time()
+                with _STATE_LOCK:
+                    last_fail_ts = _RECENT_FAILED_NODES.get(node.name, 0.0)
+                    if node.online and last_fail_ts:
+                        _RECENT_FAILED_NODES.pop(node.name, None)
+                        last_fail_ts = 0.0
+                    is_busy_job = _ACTIVE_JOBS_COUNT > 0
+
+                max_util = max((int(g.get("utilization_pct", 0) or 0) for g in node_gpus), default=0)
+                if not node.online:
+                    node_state = "failed" if (last_fail_ts and (now_ts - last_fail_ts) < _FAILOVER_DISPLAY_TTL_S) else "offline"
+                elif max_util >= 25 or is_busy_job:
+                    node_state = "busy"
+                else:
+                    node_state = "connected"
+
                 cluster_nodes_info.append({
                     "id": node.node_id,
                     "name": node.name,
@@ -211,8 +287,11 @@ def get_gpu_cluster_info() -> Dict[str, Any]:
                     "port": node.port,
                     "url": node.url,
                     "is_local": node.is_local,
+                    "role": "Master" if node.is_local else "Worker",
                     "online": node.online,
+                    "state": node_state,
                     "ping_ms": round(node.ping_ms, 1),
+                    "network_gbps": round(float(getattr(node, "network_gbps", 1.0) or 1.0), 2),
                     "gpus": node_gpus,
                 })
 
@@ -220,6 +299,9 @@ def get_gpu_cluster_info() -> Dict[str, Any]:
                 "is_multi_node": True,
                 "total_nodes": len(cm.nodes),
                 "online_nodes": sum(1 for n in cm.nodes if n.online),
+                "offline_nodes": sum(1 for n in cm.nodes if not n.online),
+                "busy_nodes": sum(1 for n in cluster_nodes_info if n["state"] == "busy"),
+                "failed_nodes": sum(1 for n in cluster_nodes_info if n["state"] == "failed"),
                 "total_fleet_vram_mb": total_fleet_vram,
                 "nodes": cluster_nodes_info,
             }
@@ -316,6 +398,11 @@ class GPUHiveDashboardHandler(BaseHTTPRequestHandler):
         elif self.path == "/api/cache_info":
             from gpuhive_runtime.cache.binary_cache import BinaryCache
             self._send_json(BinaryCache().get_stats())
+        elif self.path == "/api/recent_runs":
+            self._send_json({"runs": _get_recent_executions()})
+        elif self.path == "/api/experiments":
+            from gpuhive.webui.training_dashboard import discover_experiments
+            self._send_json(discover_experiments())
         elif self.path == "/favicon.ico":
             self.send_response(204)
             self.end_headers()
@@ -540,6 +627,12 @@ class GPUHiveDashboardHandler(BaseHTTPRequestHandler):
                         pass
                 elif "Max Absolute Difference" in s:
                     metrics["max_abs_diff"] = s.split(":", 1)[-1].strip()
+                elif "Chunk Size" in s or "chunk_size" in s:
+                    metrics["chunk_size"] = s.split(":", 1)[-1].strip()
+                elif "Comm Path" in s or "Communication Path" in s:
+                    metrics["comm_path"] = s.split(":", 1)[-1].strip()
+                elif "Policy Decision Latency" in s or "RL Decision Time" in s:
+                    metrics["decision_latency_ms"] = s.split(":", 1)[-1].strip()
 
             if metrics.get("hardware_mode") == "MULTI_NODE_DISTRIBUTED":
                 if not metrics.get("participating_nodes"):
@@ -552,6 +645,22 @@ class GPUHiveDashboardHandler(BaseHTTPRequestHandler):
                 if not metrics.get("node_shares") and metrics.get("participating_nodes"):
                     eq_share = round(100.0 / max(1, len(metrics["participating_nodes"])), 1)
                     metrics["node_shares"] = {n: eq_share for n in metrics["participating_nodes"]}
+
+            _record_execution({
+                "timestamp": time.time(),
+                "source": "code_studio",
+                "workload": payload.get("preset") or "custom_script",
+                "status": "completed" if res.returncode == 0 else "failed",
+                "total_latency_ms": metrics.get("total_latency_ms", round(elapsed_ms, 2)),
+                "compute_ms": metrics.get("kernel_compute_ms"),
+                "comm_ms": metrics.get("comm_latency_ms"),
+                "nodes": metrics.get("participating_nodes") or [],
+                "work_distribution": metrics.get("work_distribution_dict") or metrics.get("node_shares") or {},
+                "gate2_passed": res.returncode == 0,
+                "cache_hash": metrics.get("binary_cache"),
+                "failover_triggered": False,
+                "failed_nodes": [],
+            })
 
             self._send_json({
                 "stdout": stdout,
@@ -759,6 +868,27 @@ class GPUHiveDashboardHandler(BaseHTTPRequestHandler):
                 equal_split_ms = round(compute_ms * 0.85 + comm_ms * 1.5, 2)
 
             speedup = round(single_gpu_ms / max(0.001, gpuhive_ms), 2)
+            speedup_vs_equal = round(equal_split_ms / max(0.001, gpuhive_ms), 2)
+            failover_triggered = bool(metrics.get("failover_triggered", False))
+            failed_nodes = list(metrics.get("failed_nodes") or [])
+
+            _record_execution({
+                "timestamp": time.time(),
+                "source": "benchmark",
+                "workload": f"{workload} ({size})",
+                "status": "completed",
+                "total_latency_ms": gpuhive_ms,
+                "compute_ms": compute_ms,
+                "comm_ms": comm_ms,
+                "nodes": metrics.get("participating_nodes") or [],
+                "selected_gpus": decision.get("selected_gpus", []),
+                "work_distribution": decision.get("work_distribution", {}),
+                "speedup_vs_single": speedup,
+                "gate2_passed": bool(metrics.get("gate2_verified", True)),
+                "cache_hash": metrics.get("config_hash", ""),
+                "failover_triggered": failover_triggered,
+                "failed_nodes": failed_nodes,
+            })
 
             out_shape = list(out.shape) if hasattr(out, "shape") and len(out.shape) > 0 else [1]
             self._send_json({
@@ -770,18 +900,21 @@ class GPUHiveDashboardHandler(BaseHTTPRequestHandler):
                 "comm_ms": comm_ms,
                 "idle_ms": idle_ms,
                 "gate2_passed": metrics.get("gate2_verified", True),
-                "binary_cache_hash": metrics.get("config_hash", "d595f297a72d9522aab3248352447049"),
+                "binary_cache_hash": metrics.get("config_hash", ""),
                 "decision": decision,
                 "hardware_mode": metrics.get("hardware_mode", "SINGLE_NODE"),
                 "participating_nodes": metrics.get("participating_nodes"),
                 "node_latencies_ms": metrics.get("node_latencies_ms", {}),
                 "node_count": metrics.get("node_count", 1),
+                "failover_triggered": failover_triggered,
+                "failed_nodes": failed_nodes,
                 "work_distribution": decision.get("work_distribution", {}),
                 "baselines": {
                     "single_gpu_ms": single_gpu_ms,
                     "equal_split_ms": equal_split_ms,
                     "gpuhive_rl_ms": gpuhive_ms,
-                    "speedup_vs_single": speedup
+                    "speedup_vs_single": speedup,
+                    "speedup_vs_equal": speedup_vs_equal
                 }
             })
         except Exception as e:

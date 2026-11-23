@@ -13,9 +13,11 @@ from __future__ import annotations
 import argparse
 from dataclasses import asdict
 import json
+import math
 import mimetypes
 import os
 from pathlib import Path
+import re
 import shutil
 import socket
 import socketserver
@@ -43,13 +45,240 @@ if str(RUNTIME_SRC) not in sys.path:
     sys.path.insert(0, str(RUNTIME_SRC))
 
 
+def _detect_cuda_version() -> str:
+    """Detect installed CUDA toolkit version dynamically via nvcc."""
+    if shutil.which("nvcc"):
+        try:
+            out = subprocess.check_output(
+                ["nvcc", "--version"], encoding="utf-8", timeout=2, stderr=subprocess.DEVNULL
+            )
+            m = re.search(r"release\s+([\d.]+)", out)
+            if m:
+                return m.group(1)
+        except Exception:
+            pass
+    return "unavailable"
+
+
+def _safe_float(val: Any, default: float = 0.0) -> float:
+    try:
+        f = float(val)
+        return f if math.isfinite(f) else default
+    except Exception:
+        return default
+
+
+def discover_experiments() -> Dict[str, Any]:
+    """Scan real policy checkpoints and training summaries from disk without fabricating data."""
+    experiments: List[Dict[str, Any]] = []
+    active_policy_info: Dict[str, Any] = {
+        "loaded": False,
+        "name": "none",
+        "path": "",
+        "sha256": "",
+        "sealed": False,
+        "timesteps": 0,
+        "algorithm": "PPO",
+        "parameters": 0,
+    }
+
+    try:
+        from gpuhive.agent.artefact import bundled_policy, sha256_file
+    except Exception:
+        return {"experiments": experiments, "active_policy": active_policy_info}
+
+    active_path = None
+    try:
+        active_path = TRAINING_MANAGER.latest_artefact_path
+    except Exception:
+        active_path = None
+    if not active_path or not active_path.is_file():
+        active_path = bundled_policy()
+    active_sha = sha256_file(active_path) if (active_path and active_path.is_file()) else ""
+
+    search_roots = [
+        REPO_ROOT / "gpuhive-rl" / "src" / "gpuhive" / "agent" / "pretrained",
+        ARTIFACTS_DIR,
+        REPO_ROOT / "artifacts" / "policies",
+    ]
+    seen_paths: set[str] = set()
+
+    def _inspect_npz(npz_path: Path, summary_path: Optional[Path] = None, label_override: Optional[str] = None):
+        rp = str(npz_path.resolve())
+        if rp in seen_paths or not npz_path.is_file():
+            return
+        seen_paths.add(rp)
+
+        sha = sha256_file(npz_path)
+        size_kb = round(npz_path.stat().st_size / 1024.0, 1)
+        mtime = npz_path.stat().st_mtime
+
+        meta: Dict[str, Any] = {}
+        sidecar = npz_path.with_suffix(".json")
+        if sidecar.is_file():
+            try:
+                meta = json.loads(sidecar.read_text(encoding="utf-8"))
+            except Exception:
+                meta = {}
+
+        seal_verified: Optional[bool] = None
+        seal_producer = ""
+        seal_file = Path(str(npz_path) + ".seal.json")
+        if seal_file.is_file():
+            try:
+                seal_data = json.loads(seal_file.read_text(encoding="utf-8"))
+                seal_verified = (seal_data.get("sha256") == sha)
+                seal_producer = str(seal_data.get("producer", ""))
+            except Exception:
+                seal_verified = False
+
+        summary_data: Dict[str, Any] = {}
+        if summary_path and summary_path.is_file():
+            try:
+                summary_data = json.loads(summary_path.read_text(encoding="utf-8"))
+            except Exception:
+                summary_data = {}
+
+        training_meta = meta.get("training", {}) or {}
+        pipeline_meta = meta.get("pipeline", {}) or summary_data.get("config", {}) or {}
+        ppo_cfg = meta.get("config", {}) or pipeline_meta.get("ppo", {}) or {}
+
+        wall_seconds = 0.0
+        final_reward: Optional[float] = None
+        final_speedup: Optional[float] = None
+        single_rate: Optional[float] = None
+        history_pts: List[Dict[str, Any]] = []
+
+        for st in summary_data.get("stages", []) or []:
+            wall_seconds += _safe_float(st.get("wall_seconds", 0.0), 0.0)
+            st_name = st.get("name", "")
+            if st_name in ("cost-model-pretraining", "ppo", "hardware-finetuning", "stage2", "stage3"):
+                for item in st.get("history", []) or []:
+                    pt = {
+                        "step": int(item.get("timesteps", item.get("step", 0)) or 0),
+                        "reward": round(_safe_float(item.get("mean_reward", item.get("reward", 0.0))), 3),
+                        "speedup": round(max(0.1, _safe_float(item.get("mean_speedup", item.get("speedup", 1.0)), 1.0)), 2),
+                        "policy_loss": round(_safe_float(item.get("policy_loss", 0.0)), 4),
+                        "value_loss": round(_safe_float(item.get("value_loss", 0.0)), 4),
+                        "entropy": round(_safe_float(item.get("entropy", 0.0)), 4),
+                    }
+                    history_pts.append(pt)
+                fr = st.get("final_reward")
+                fs = st.get("final_speedup")
+                sr = st.get("single_device_rate")
+                if fr is not None and math.isfinite(_safe_float(fr, float("nan"))):
+                    final_reward = round(_safe_float(fr), 3)
+                if fs is not None and math.isfinite(_safe_float(fs, float("nan"))):
+                    final_speedup = round(_safe_float(fs, 1.0), 2)
+                if sr is not None and math.isfinite(_safe_float(sr, float("nan"))):
+                    single_rate = round(_safe_float(sr) * 100.0, 1)
+
+        if history_pts:
+            if final_reward is None:
+                final_reward = history_pts[-1]["reward"]
+            if final_speedup is None:
+                final_speedup = history_pts[-1]["speedup"]
+
+        run_name = (
+            label_override
+            or training_meta.get("run_name")
+            or pipeline_meta.get("run_name")
+            or (npz_path.parent.name if npz_path.parent.name not in ("policies", "pretrained") else npz_path.stem)
+        )
+        timesteps = int(training_meta.get("timesteps", 0) or (history_pts[-1]["step"] if history_pts else 0))
+        iterations = int(training_meta.get("iterations", 0) or len(history_pts))
+        machine = str(pipeline_meta.get("pretrain_machine", "auto"))
+        lr = _safe_float(ppo_cfg.get("lr", 0.0), 0.0)
+        n_params = int(meta.get("n_parameters", 0) or 0)
+        algo = str(meta.get("algorithm", "ppo")).upper()
+        is_active = bool(active_sha and sha == active_sha)
+
+        entry = {
+            "id": f"{run_name}:{npz_path.stem}:{sha[:8]}",
+            "run_name": run_name,
+            "filename": npz_path.name,
+            "stage": str(training_meta.get("stage", npz_path.stem)),
+            "rel_path": str(npz_path.relative_to(REPO_ROOT)) if str(npz_path.resolve()).startswith(str(REPO_ROOT.resolve())) else str(npz_path),
+            "algorithm": algo,
+            "machine": machine,
+            "timesteps": timesteps,
+            "iterations": iterations,
+            "lr": lr,
+            "parameters": n_params,
+            "size_kb": size_kb,
+            "sha256": sha,
+            "sha256_short": sha[:12],
+            "seal_verified": seal_verified,
+            "producer": seal_producer,
+            "wall_seconds": round(wall_seconds, 2) if wall_seconds > 0 else None,
+            "final_reward": final_reward,
+            "final_speedup": final_speedup,
+            "single_rate": single_rate,
+            "history_points": len(history_pts),
+            "history": history_pts[-80:] if history_pts else [],
+            "saved_at": _safe_float(meta.get("saved_at", mtime), mtime),
+            "is_active": is_active,
+        }
+        experiments.append(entry)
+
+        if is_active and not active_policy_info["loaded"]:
+            active_policy_info.update({
+                "loaded": True,
+                "name": npz_path.name,
+                "run_name": run_name,
+                "path": entry["rel_path"],
+                "sha256": sha,
+                "sha256_short": sha[:12],
+                "sealed": bool(seal_verified),
+                "timesteps": timesteps,
+                "algorithm": algo,
+                "parameters": n_params,
+                "machine": machine,
+            })
+
+    for root in search_roots:
+        if not root.is_dir():
+            continue
+        # Subdirectory runs first (e.g. final-verification, smoke-test, run_*)
+        for child in sorted(root.iterdir(), reverse=True):
+            if child.is_dir():
+                summary = child / "training_summary.json"
+                npz_files = sorted(child.glob("*.npz"), key=lambda p: p.stat().st_mtime, reverse=True)
+                for npz in npz_files:
+                    _inspect_npz(npz, summary if summary.is_file() else None)
+            elif child.suffix == ".npz":
+                summary = root / "training_summary.json"
+                lbl = "bundled-default" if root.name == "pretrained" else None
+                _inspect_npz(child, summary if summary.is_file() else None, label_override=lbl)
+
+    # Deduplicate identical copies mirrored across artifacts/ and gpuhive-rl/artifacts/,
+    # keeping the richest entry (e.g. one with history or higher reward metadata).
+    deduped: Dict[tuple, Dict[str, Any]] = {}
+    for e in experiments:
+        key = (e["sha256"], e["stage"])
+        prev = deduped.get(key)
+        if prev is None or (e["history_points"] > prev["history_points"]) or (
+            e["history_points"] == prev["history_points"] and e["final_reward"] is not None and prev["final_reward"] is None
+        ):
+            deduped[key] = e
+
+    unique_experiments = list(deduped.values())
+    # Sort: active first, then highest timesteps, then newest
+    unique_experiments.sort(key=lambda e: (1 if e["is_active"] else 0, e["timesteps"], e["saved_at"]), reverse=True)
+    return {
+        "experiments": unique_experiments,
+        "total": len(unique_experiments),
+        "active_policy": active_policy_info,
+    }
+
+
 def get_system_hardware_info() -> Dict[str, Any]:
-    """Query live GPU device status via nvidia-smi with simulated cluster fallback."""
+    """Query live GPU device status via nvidia-smi without hardcoding GPU models or CUDA versions."""
     info: Dict[str, Any] = {
         "status": "online",
         "devices": [],
-        "cuda_version": "N/A",
-        "driver_version": "N/A",
+        "cuda_version": _detect_cuda_version(),
+        "driver_version": "unavailable",
         "has_real_gpu": False,
     }
 
@@ -66,12 +295,16 @@ def get_system_hardware_info() -> Dict[str, Any]:
                 parts = [p.strip() for p in line.split(",")]
                 if len(parts) >= 7:
                     info["driver_version"] = parts[4]
+                    tot = int(float(parts[1]))
+                    used = int(float(parts[2]))
+                    free = int(float(parts[3]))
                     info["devices"].append({
                         "id": idx,
                         "name": parts[0],
-                        "vram_total_mb": int(float(parts[1])),
-                        "vram_used_mb": int(float(parts[2])),
-                        "vram_free_mb": int(float(parts[3])),
+                        "vram_total_mb": tot,
+                        "vram_used_mb": used,
+                        "vram_free_mb": free,
+                        "vram_pct": int(round((used / max(1, tot)) * 100)),
                         "temp_c": int(float(parts[5])),
                         "util_pct": int(float(parts[6])),
                     })
@@ -106,14 +339,18 @@ def get_system_hardware_info() -> Dict[str, Any]:
                             global_id += 1
                     elif node.gpus:
                         for g in node.gpus:
+                            tot_g = int(g.get("vram_total_mb", 0) or 0)
+                            used_g = int(g.get("vram_used_mb", 0) or 0)
+                            free_g = int(g.get("vram_free_mb", max(0, tot_g - used_g)) or 0)
                             d_info = {
                                 "id": global_id,
                                 "name": g.get("name", "NVIDIA GPU"),
-                                "vram_total_mb": g.get("vram_total_mb", 16384),
-                                "vram_used_mb": g.get("vram_used_mb", 0),
-                                "vram_free_mb": g.get("vram_free_mb", 16000),
-                                "temp_c": g.get("temperature_c", 35),
-                                "util_pct": g.get("utilization_pct", 0),
+                                "vram_total_mb": tot_g,
+                                "vram_used_mb": used_g,
+                                "vram_free_mb": free_g,
+                                "vram_pct": int(g.get("vram_pct", round((used_g / max(1, tot_g)) * 100))),
+                                "temp_c": int(g.get("temperature_c", 0) or 0),
+                                "util_pct": int(g.get("utilization_pct", 0) or 0),
                                 "node_name": node.name,
                                 "node_host": node.host,
                                 "is_local": node.is_local,
@@ -123,34 +360,23 @@ def get_system_hardware_info() -> Dict[str, Any]:
                             total_vram += d_info.get("vram_total_mb", 0)
                             global_id += 1
                 else:
-                    # Offline node: provide metadata for UI cards but do not count as active fleet GPU
-                    if node.gpus:
-                        for g in node.gpus:
-                            node_gpus.append({
-                                "id": -1,
-                                "name": g.get("name", "NVIDIA GPU"),
-                                "vram_total_mb": g.get("vram_total_mb", 16384),
-                                "vram_used_mb": 0,
-                                "vram_free_mb": g.get("vram_free_mb", 16000),
-                                "temp_c": 0,
-                                "util_pct": 0,
-                                "node_name": node.name,
-                                "node_host": node.host,
-                                "is_local": node.is_local,
-                            })
-                    else:
-                        node_gpus.append({
-                            "id": -1,
-                            "name": "NVIDIA GeForce RTX 4070 Ti SUPER",
-                            "vram_total_mb": 16376,
-                            "vram_used_mb": 0,
-                            "vram_free_mb": 16376,
-                            "temp_c": 0,
-                            "util_pct": 0,
-                            "node_name": node.name,
-                            "node_host": node.host,
-                            "is_local": node.is_local,
-                        })
+                    # Offline node: report unreachable honestly without fabricating GPU models or VRAM
+                    node_gpus.append({
+                        "id": -1,
+                        "name": "Offline / Unreachable",
+                        "vram_total_mb": 0,
+                        "vram_used_mb": 0,
+                        "vram_free_mb": 0,
+                        "vram_pct": 0,
+                        "temp_c": 0,
+                        "util_pct": 0,
+                        "node_name": node.name,
+                        "node_host": node.host,
+                        "is_local": node.is_local,
+                    })
+
+                max_util = max((int(g.get("util_pct", 0) or 0) for g in node_gpus), default=0)
+                node_state = "offline" if not node.online else ("busy" if max_util >= 25 else "connected")
 
                 cluster_nodes.append({
                     "id": node.node_id,
@@ -158,8 +384,11 @@ def get_system_hardware_info() -> Dict[str, Any]:
                     "host": node.host,
                     "port": node.port,
                     "is_local": node.is_local,
+                    "role": "Master" if node.is_local else "Worker",
                     "online": node.online,
+                    "state": node_state,
                     "ping_ms": round(node.ping_ms, 1),
+                    "network_gbps": round(float(getattr(node, "network_gbps", 1.0) or 1.0), 2),
                     "gpus": node_gpus,
                 })
 
@@ -167,6 +396,8 @@ def get_system_hardware_info() -> Dict[str, Any]:
                 "is_multi_node": True,
                 "total_nodes": len(cm.nodes),
                 "online_nodes": sum(1 for n in cm.nodes if n.online),
+                "offline_nodes": sum(1 for n in cm.nodes if not n.online),
+                "busy_nodes": sum(1 for n in cluster_nodes if n["state"] == "busy"),
                 "total_fleet_vram_mb": total_vram,
                 "nodes": cluster_nodes,
             }
@@ -444,6 +675,16 @@ class TrainingManager:
             self.state["logs"].append(text)
 
     def _run_pipeline_thread(self, params: Dict[str, Any]):
+        try:
+            self._execute_pipeline_stages(params)
+        except Exception as exc:
+            err_msg = f"{type(exc).__name__}: {exc}"
+            self._append_log(f"[ERROR] Training pipeline aborted: {err_msg}")
+            with self.lock:
+                self.state["status"] = "error"
+                self.state["error"] = err_msg
+
+    def _execute_pipeline_stages(self, params: Dict[str, Any]):
         from gpuhive.agent.train import PipelineConfig, TrainingPipeline
         from gpuhive.agent.ppo import PPOConfig
         from gpuhive.agent.artefact import sha256_file
@@ -789,9 +1030,11 @@ class TrainingManager:
             }
             summary_bytes = json.dumps(summary, indent=2)
             for dest_dir in [
+                artefact_path.parent,
                 Path.cwd() / "artifacts" / "policies",
                 Path.cwd() / "gpuhive-rl" / "artifacts" / "policies",
             ]:
+                dest_dir.mkdir(parents=True, exist_ok=True)
                 (dest_dir / "training_summary.json").write_text(summary_bytes, encoding="utf-8")
         except Exception:
             pass
@@ -1006,11 +1249,16 @@ class TrainingDashboardHandler(BaseHTTPRequestHandler):
                     with TRAINING_MANAGER.lock:
                         TRAINING_MANAGER.state["metrics"]["max_devices"] = online_devs
             presets = ["cluster-fleet-3node", "hetero-4", "uni-server-2gpu", "uni-server-1gpu", "extreme-8", "auto"] if hw.get("cluster", {}).get("is_multi_node") else ["hetero-4", "uni-server-2gpu", "uni-server-1gpu", "extreme-8", "auto"]
+            exp_info = discover_experiments()
             self._send_json({
                 "training": TRAINING_MANAGER.get_state(),
                 "hardware": hw,
                 "presets": presets,
+                "active_policy": exp_info.get("active_policy", {}),
+                "experiments_count": exp_info.get("total", 0),
             })
+        elif self.path == "/api/experiments":
+            self._send_json(discover_experiments())
         elif self.path.startswith("/api/train_progress"):
             qs = parse_qs(urlparse(self.path).query)
             from_idx = int(qs.get("from_log", [0])[0])
