@@ -3,9 +3,13 @@ GPUHive Distributed Worker Daemon: Runs on cluster worker nodes to execute remot
 """
 
 import json
+import os
+import shlex
+import subprocess
 import time
 import socket
 import logging
+from pathlib import Path
 from typing import Optional, Dict, Any
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from socketserver import ThreadingMixIn
@@ -14,6 +18,9 @@ import numpy as np
 from gpuhive_runtime.cluster.protocol import TensorProtocol
 
 log = logging.getLogger("gpuhive.cluster.worker")
+
+ALLOWED_REMOTE_BINS = {"python", "python3", "pytest", "gpuhive", "nvidia-smi", "nvcc", "make"}
+FORBIDDEN_SHELL_TOKENS = (";", "&&", "||", "|", "`", "$(", ">", "<", "\n", "\r")
 
 
 class ThreadedWorkerServer(ThreadingMixIn, HTTPServer):
@@ -39,8 +46,93 @@ class WorkerRequestHandler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         if self.path in ["/execute", "/api/execute"]:
             self._handle_execute()
+        elif self.path in ["/exec_command", "/api/exec_command"]:
+            self._handle_exec_command()
         else:
             self.send_error(404, "Not Found")
+
+    def _handle_exec_command(self) -> None:
+        """Executes an allowlisted diagnostic CLI command locally on this worker node (no shell=True)."""
+        content_len = int(self.headers.get("Content-Length", 0))
+        body = self.rfile.read(content_len) if content_len > 0 else b"{}"
+        try:
+            payload = json.loads(body.decode("utf-8"))
+        except Exception:
+            self._send_json({"error": "Invalid JSON payload", "exit_code": 2}, status=400)
+            return
+
+        raw_cmd = str(payload.get("command", "")).strip()
+        if not raw_cmd:
+            self._send_json({"error": "Empty command", "exit_code": 2}, status=400)
+            return
+
+        if any(tok in raw_cmd for tok in FORBIDDEN_SHELL_TOKENS):
+            self._send_json(
+                {"command": raw_cmd, "error": "Shell operators and command chaining are disallowed.", "exit_code": 126},
+                status=403,
+            )
+            return
+
+        try:
+            argv = shlex.split(raw_cmd)
+        except ValueError as e:
+            self._send_json({"command": raw_cmd, "error": f"Invalid command syntax: {e}", "exit_code": 2}, status=400)
+            return
+
+        if not argv:
+            self._send_json({"error": "Empty command", "exit_code": 2}, status=400)
+            return
+
+        exe = Path(argv[0]).name
+        if exe not in ALLOWED_REMOTE_BINS:
+            self._send_json(
+                {
+                    "command": raw_cmd,
+                    "error": f"Command '{exe}' is not in the allowlist ({sorted(ALLOWED_REMOTE_BINS)}).",
+                    "exit_code": 126,
+                },
+                status=403,
+            )
+            return
+
+        repo_root = Path(__file__).resolve().parents[4]
+        venv_bin = repo_root / ".venv" / "bin"
+        env = os.environ.copy()
+        env["PYTHONPATH"] = f"{repo_root / 'gpuhive-runtime' / 'src'}:{repo_root / 'gpuhive-rl' / 'src'}:{env.get('PYTHONPATH', '')}"
+        if venv_bin.exists():
+            env["PATH"] = f"{venv_bin}:{env.get('PATH', '')}"
+
+        if exe in ("python", "python3") and (venv_bin / "python").exists():
+            argv[0] = str(venv_bin / "python")
+        elif exe == "pytest" and (venv_bin / "pytest").exists():
+            argv[0] = str(venv_bin / "pytest")
+        elif exe == "gpuhive" and (venv_bin / "gpuhive").exists():
+            argv[0] = str(venv_bin / "gpuhive")
+
+        t0 = time.perf_counter()
+        try:
+            res = subprocess.run(
+                argv,
+                shell=False,
+                cwd=str(repo_root) if repo_root.exists() else None,
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+            self._send_json({
+                "command": raw_cmd,
+                "hostname": socket.gethostname(),
+                "stdout": res.stdout,
+                "stderr": res.stderr,
+                "exit_code": res.returncode,
+                "duration_ms": elapsed_ms,
+            })
+        except subprocess.TimeoutExpired:
+            self._send_json({"command": raw_cmd, "hostname": socket.gethostname(), "error": "Execution timed out (30s limit)", "exit_code": 124}, status=500)
+        except Exception as e:
+            self._send_json({"command": raw_cmd, "hostname": socket.gethostname(), "error": str(e), "exit_code": 1}, status=500)
 
     def _send_json(self, data: Dict[str, Any], status: int = 200) -> None:
         resp = json.dumps(data).encode("utf-8")

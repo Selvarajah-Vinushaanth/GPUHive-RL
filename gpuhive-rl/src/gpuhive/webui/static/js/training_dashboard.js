@@ -130,7 +130,7 @@ function switchTrainingTab(tabId, ev) {
    ========================================================================== */
 async function fetchInitialStatus() {
   try {
-    const res = await fetch("/api/status", { cache: "no-store" });
+    const res = await fetch("/api/training_status", { cache: "no-store" });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
     hideBanner();
@@ -341,6 +341,7 @@ function renderFleetTopologySvg(hw) {
       <text x="${mX + mW - 12}" y="${mY + 23}" text-anchor="end" fill="#4f46e5" font-size="10" font-weight="700">MASTER</text>
       <text x="${mX + 14}" y="${mY + 44}" fill="${textMuted}" font-size="10.5" font-family="JetBrains Mono, monospace">${escHtml(master.host)} • PPO Trainer</text>
       <text x="${mX + 14}" y="${mY + 62}" fill="${textPrimary}" font-size="10.5" font-family="JetBrains Mono, monospace">${escHtml(mGpuLine.slice(0, 34))}</text>
+      ${workersSvg}
     </svg>
   `;
 }
@@ -964,6 +965,17 @@ async function testPolicyInference() {
       }).join("");
     }
 
+    const noteEl = document.getElementById("eval-context-note");
+    if (noteEl) {
+      const polLabel = r.policy_name ? `${r.policy_name} (${r.policy_sha256 || "--"}, ${(r.policy_timesteps || 0).toLocaleString()} steps)` : "active policy";
+      const timePart = (r.single_ms || r.predicted_total_ms)
+        ? ` • CostModel: Single-GPU ${r.single_ms} ms vs Multi-GPU ${r.predicted_total_ms} ms`
+        : "";
+      const commPart = r.comm_path_reason ? `\nComm Path: ${r.comm_path_reason}` : "";
+      noteEl.textContent = `Evaluated Policy: ${polLabel}${timePart}${commPart}`;
+      noteEl.style.whiteSpace = "pre-line";
+    }
+
     inferenceHistory.unshift({
       time: new Date().toLocaleTimeString(),
       task: r.task,
@@ -1077,8 +1089,15 @@ window.addEventListener("keydown", (e) => {
 window.addEventListener("DOMContentLoaded", () => {
   initTheme();
   const infLink = document.getElementById("link-inference-studio");
-  if (infLink && window.location.hostname) {
-    infLink.href = `http://${window.location.hostname}:8080`;
+  const infBadge = document.getElementById("badge-inference-studio");
+  if (infLink) {
+    if (window.location.pathname.startsWith("/training")) {
+      infLink.href = "/";
+      if (infBadge) infBadge.textContent = "/";
+    } else if (window.location.hostname) {
+      infLink.href = `http://${window.location.hostname}:8080`;
+      if (infBadge) infBadge.textContent = ":8080";
+    }
   }
 
   const savedTab = localStorage.getItem("gpuhive-training-active-tab") || "config";

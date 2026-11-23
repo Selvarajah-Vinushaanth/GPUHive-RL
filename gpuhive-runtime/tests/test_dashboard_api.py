@@ -165,5 +165,57 @@ def test_dashboard_recent_runs_experiments_and_no_hardcoded_html(dashboard_serve
         assert isinstance(exp_data.get("experiments"), list)
         assert "active_policy" in exp_data
 
+    # Verify unified /training route & /api/training_status on Operations Studio port
+    with urllib.request.urlopen(f"{dashboard_server}/training", timeout=5) as resp:
+        assert resp.status == 200
+        t_html = resp.read().decode("utf-8")
+        assert "GPUHive RL" in t_html and "Training Studio" in t_html
+
+    with urllib.request.urlopen(f"{dashboard_server}/api/training_status", timeout=5) as resp:
+        ts = json.loads(resp.read().decode("utf-8"))
+        assert "training" in ts and "hardware" in ts and "active_policy" in ts
+
+
+def test_worker_remote_exec_command_allowlist_and_routing():
+    """Verify WorkerRequestHandler /api/exec_command enforces allowlist and rejects shell injection."""
+    import socket
+    import urllib.error
+    from gpuhive_runtime.cluster.worker import ThreadedWorkerServer, WorkerRequestHandler
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+
+    srv = ThreadedWorkerServer(("127.0.0.1", port), WorkerRequestHandler)
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    try:
+        # 1. Blocked command / shell injection -> 403
+        for bad in ["cat /etc/passwd", 'python -c "print(1)" && id']:
+            req = urllib.request.Request(
+                f"http://127.0.0.1:{port}/api/exec_command",
+                data=json.dumps({"command": bad}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+            )
+            with pytest.raises(urllib.error.HTTPError) as exc:
+                urllib.request.urlopen(req, timeout=5)
+            assert exc.value.code == 403
+
+        # 2. Allowlisted command -> 200
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{port}/api/exec_command",
+            data=json.dumps({"command": 'python -c "print(99)"'}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            assert resp.status == 200
+            data = json.loads(resp.read().decode("utf-8"))
+            assert data["exit_code"] == 0
+            assert "99" in data["stdout"]
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
 
 

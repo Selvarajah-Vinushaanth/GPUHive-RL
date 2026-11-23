@@ -59,21 +59,24 @@ print(f"Pure Kernel Compute Time: {metrics.get('t_exec_ms', 0.0):.3f} ms")
 print(f"Total End-to-End Latency: {metrics.get('wall_time_ms', 0.0):.3f} ms")
 `,
   "03_rl": `from gpuhive_runtime.api.submit import get_default_orchestrator
-from gpuhive_workloads import get_workload
 
 orch = get_default_orchestrator()
-snap = orch.cluster.build_system_snapshot() if orch.cluster.is_multi_node() else None
+if orch.cluster.is_multi_node():
+    orch.cluster.probe_cluster()
+    online = [n.name for n in orch.cluster.nodes if n.online]
+    print(f"Hardware Execution Mode: MULTI_NODE_DISTRIBUTED ({len(online)} online nodes)")
+    print(f"Participating Nodes: {online}")
 
-task = get_workload("matmul").spec(M=2048, N=2048, K=2048, dtype="fp32")
-if orch.rl_agent is not None:
-    params = orch.rl_agent.optimize(task)
-    print(f"Target Device IDs (GPUs): {list(params.selected_gpus)}")
-    print(f"Work Distribution: {dict(params.work_distribution)}")
-    print(f"Chunk Size: {params.chunk_size}")
-    print(f"Comm Path: {params.comm_path}")
-    print(f"Execution Mode: {params.execution_mode}")
-else:
-    print("RL agent unavailable in current environment.")
+# Query Plane 1 RL PPO Decision Agent + Gate 1 Feasibility Validator directly
+decision = orch._get_rl_decision("matmul", 2048, 2048, 2048)
+
+print(f"Target Device IDs (GPUs): {decision.get('selected_gpus', [0])}")
+print(f"Work Distribution: {decision.get('work_distribution', {'GPU0': 1.0})}")
+print(f"Chunk Size: {decision.get('chunk_size', 1)}")
+print(f"Comm Path: {decision.get('comm_path', 'auto')}")
+print(f"Execution Mode: {decision.get('execution_mode', 'data_parallel')}")
+print(f"Policy Decision Latency: {decision.get('decision_latency_ms', 0.0):.3f} ms")
+print(f"First 5 Results: Selected GPUs={decision.get('selected_gpus')} | Split={decision.get('work_distribution')}")
 `,
   "04_llm": `import os
 import numpy as np
@@ -183,6 +186,8 @@ let lastDecision = null;
 let lastScalingData = null;
 let lastCacheEntries = [];
 let consecutiveFetchFailures = 0;
+let activeTerminalNode = "";
+let onlineTerminalNodes = [];
 
 function escHtml(str) {
   return String(str ?? "")
@@ -299,6 +304,7 @@ async function fetchStatus(manual = false) {
     updateFleetKpis(data);
     renderTopologySvg(data);
     renderFleetCards(data);
+    renderTerminalServerTabs(data);
   } catch (err) {
     consecutiveFetchFailures += 1;
     if (manual || consecutiveFetchFailures >= 2) {
@@ -1448,8 +1454,67 @@ async function executeClearCache() {
 }
 
 /* ==========================================================================
-   TERMINAL CONSOLE
+   TERMINAL CONSOLE (MULTI-SERVER SELECTOR FOR ONLINE NODES)
    ========================================================================== */
+function renderTerminalServerTabs(data) {
+  const tabsEl = document.getElementById("terminal-server-tabs");
+  const summaryEl = document.getElementById("terminal-online-summary");
+  if (!tabsEl) return;
+
+  let onlineNodes = [];
+  if (data?.cluster?.is_multi_node && Array.isArray(data.cluster.nodes)) {
+    onlineNodes = data.cluster.nodes.filter(n => n.online);
+  } else {
+    onlineNodes = [{
+      name: "local-master",
+      host: "127.0.0.1",
+      role: "Master",
+      is_local: true,
+      online: true
+    }];
+  }
+
+  onlineTerminalNodes = onlineNodes;
+  const masterNode = onlineNodes.find(n => n.is_local) || onlineNodes[0];
+
+  if (!activeTerminalNode || !onlineNodes.some(n => n.name === activeTerminalNode)) {
+    const prev = activeTerminalNode;
+    activeTerminalNode = masterNode ? masterNode.name : "";
+    if (prev && activeTerminalNode && prev !== activeTerminalNode) {
+      logTerminal(`[Terminal] Server '${prev}' went offline. Switched target back to '${activeTerminalNode}'.`, "err");
+    }
+  }
+
+  tabsEl.innerHTML = onlineNodes.map(n => {
+    const isAct = n.name === activeTerminalNode;
+    const role = n.is_local ? "Master" : "Worker";
+    return `<button type="button" class="server-tab ${isAct ? "active" : ""}" onclick="selectTerminalNode('${escHtml(n.name)}')" title="${escHtml(n.host)} (${role})">
+      <span class="server-tab-dot"></span>
+      <span>${escHtml(n.name)}</span>
+      <span style="opacity:0.75; font-size:10px;">(${role})</span>
+    </button>`;
+  }).join("");
+
+  if (summaryEl) {
+    const total = data?.cluster?.total_nodes || onlineNodes.length;
+    summaryEl.textContent = `${onlineNodes.length}/${total} servers accessible`;
+  }
+  updateTerminalPrompt();
+}
+
+function selectTerminalNode(nodeName) {
+  if (!onlineTerminalNodes.some(n => n.name === nodeName)) return;
+  activeTerminalNode = nodeName;
+  if (currentClusterInfo) renderTerminalServerTabs(currentClusterInfo);
+  logTerminal(`[Terminal] Switched active target server to ${nodeName}.`, "info");
+  document.getElementById("shell-command-input")?.focus();
+}
+
+function updateTerminalPrompt() {
+  const p = document.getElementById("terminal-prompt-node");
+  if (p) p.textContent = `${activeTerminalNode || "master"} $`;
+}
+
 function logTerminal(text, type = "") {
   const out = document.getElementById("terminal-output");
   if (!out) return;
@@ -1462,7 +1527,7 @@ function logTerminal(text, type = "") {
 
 function clearTerminal() {
   const out = document.getElementById("terminal-output");
-  if (out) out.innerHTML = `<div class="term-line term-muted">[GPUHive] Console cleared.</div>`;
+  if (out) out.innerHTML = `<div class="term-line term-muted">[GPUHive] Console cleared. Active target: ${escHtml(activeTerminalNode || "master")}.</div>`;
 }
 
 function copyTerminalLogs() {
@@ -1483,7 +1548,8 @@ async function runShellCommand() {
   const command = (input?.value || "").trim();
   if (!command) return;
 
-  logTerminal(`\n$ ${command}`, "info");
+  const target = activeTerminalNode || "";
+  logTerminal(`\n[${target || "master"}] $ ${command}`, "info");
   input.value = "";
   input.disabled = true;
 
@@ -1491,13 +1557,14 @@ async function runShellCommand() {
     const resp = await fetch("/api/run_command", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ command })
+      body: JSON.stringify({ command, target_node: target })
     });
     const data = await resp.json();
     if (data.stdout) logTerminal(data.stdout.trim());
     if (data.stderr) logTerminal(data.stderr.trim(), "err");
     if (data.error) logTerminal(data.error, "err");
-    logTerminal(`[exit ${data.exit_code}] (${data.duration_ms || 0} ms)`, data.exit_code === 0 ? "success" : "err");
+    const hostTag = data.node || target || "master";
+    logTerminal(`[${hostTag} | exit ${data.exit_code}] (${data.duration_ms || 0} ms)`, data.exit_code === 0 ? "success" : "err");
   } catch (err) {
     logTerminal(`Request error: ${err.message}`, "err");
   } finally {
@@ -1559,8 +1626,8 @@ window.addEventListener("DOMContentLoaded", () => {
   initWorkspaceResize();
 
   const trainingLink = document.getElementById("link-training-studio");
-  if (trainingLink && window.location.hostname) {
-    trainingLink.href = `http://${window.location.hostname}:8081`;
+  if (trainingLink) {
+    trainingLink.href = "/training";
   }
 
   const savedTab = localStorage.getItem("gpuhive-active-tab") || "fleet";

@@ -721,6 +721,22 @@ class TrainingManager:
         pipeline = TrainingPipeline(cfg)
         self.pipeline = pipeline
 
+        # If running Stage 3 fine-tuning directly without Stage 1/2, warm-load the existing active policy
+        if not clone and pretrain_steps <= 0 and finetune_steps > 0:
+            try:
+                from gpuhive.agent.artefact import bundled_policy, load_policy
+                base_path = (
+                    self.latest_artefact_path
+                    if (self.latest_artefact_path and self.latest_artefact_path.is_file())
+                    else bundled_policy()
+                )
+                if base_path and base_path.is_file():
+                    loaded_pol, _ = load_policy(base_path)
+                    pipeline.policy = loaded_pol
+                    self._append_log(f"[*] Warm-loaded base policy for fine-tuning: {base_path.name}")
+            except Exception as exc:
+                self._append_log(f"[!] Could not warm-load base policy ({exc}); fine-tuning from fresh weights.")
+
         # Stage 1: Behavioural Cloning
         if clone and not self._stop_requested:
             with self.lock:
@@ -889,8 +905,12 @@ class TrainingManager:
                     verify=cfg.verify,
                 )
 
+                ft_n_steps = min(cfg.ppo.n_steps, max(8, finetune_steps))
+                ft_batch = min(cfg.ppo.batch_size, ft_n_steps)
                 finetune_ppo = replace(
                     cfg.ppo,
+                    n_steps=ft_n_steps,
+                    batch_size=ft_batch,
                     lr=cfg.finetune_lr,
                     lr_final=cfg.finetune_lr * 0.2,
                     n_envs=cfg.finetune_envs,
@@ -1106,10 +1126,23 @@ class TrainingManager:
             pass
 
         from gpuhive.agent import bundled_policy
-        discovered = bundled_policy()
-        policy_path = str(discovered) if (discovered and discovered.is_file()) else (
-            str(self.latest_artefact_path) if (self.latest_artefact_path and self.latest_artefact_path.exists()) else None
-        )
+        from gpuhive.agent.artefact import sha256_file
+
+        # Always prefer a policy trained in this studio session over the static bundled default
+        if self.latest_artefact_path and self.latest_artefact_path.is_file():
+            chosen_path = self.latest_artefact_path
+        else:
+            chosen_path = bundled_policy()
+        policy_path = str(chosen_path) if (chosen_path and chosen_path.is_file()) else None
+        policy_name = chosen_path.name if (chosen_path and chosen_path.is_file()) else "default"
+        policy_sha = sha256_file(chosen_path)[:12] if (chosen_path and chosen_path.is_file()) else ""
+        policy_steps = 0
+        if chosen_path and chosen_path.with_suffix(".json").is_file():
+            try:
+                _pmeta = json.loads(chosen_path.with_suffix(".json").read_text(encoding="utf-8"))
+                policy_steps = int(_pmeta.get("training", {}).get("timesteps", 0) or 0)
+            except Exception:
+                pass
 
         if custom_monitor is not None:
             agent = Agent(policy=policy_path, config=AgentConfig(machine="auto", backend=backend_choice), monitor=custom_monitor)
@@ -1129,6 +1162,8 @@ class TrainingManager:
 
         devices = list(params.selected_gpus)
         shares = [round(float(s), 3) for s in params.work_distribution.values()]
+        single_ms = 0.0
+        pred_total_ms = 0.0
         try:
             from gpuhive.core import SystemState as _SystemState
             from gpuhive.costmodel.model import CostModel as _CostModel
@@ -1138,12 +1173,22 @@ class TrainingManager:
             _cm = getattr(agent, "cost_model", None) or _CostModel()
             _pred = _cm.predict(_state, params, noise=False)
             _, _single_ms = _cm.best_single_device_ms(_state, noise=False)
+            single_ms = round(float(_single_ms), 3)
+            pred_total_ms = round(float(_pred.total_ms), 3)
             if len(devices) <= 1 or _pred.oom or _pred.total_ms <= 0.0:
                 speedup = 1.0
             else:
                 speedup = round(float(_single_ms / max(1e-6, _pred.total_ms)), 2)
         except Exception:
             speedup = 1.0
+
+        comm_str = str(params.comm_path.value if hasattr(params.comm_path, "value") else params.comm_path)
+        if comm_str == "host_staged":
+            comm_reason = "Cross-node LAN servers lack inter-machine NVLink/P2P; Gate 1 selects host-RAM + TCP staging."
+        elif comm_str == "none":
+            comm_reason = "Single-GPU local execution — zero cross-device communication."
+        else:
+            comm_reason = f"Direct collective/P2P path ({comm_str}) verified by Gate 1."
 
         return {
             "task": task_name,
@@ -1152,11 +1197,17 @@ class TrainingManager:
             "node_labels": node_labels,
             "work_distribution": shares,
             "chunk_size": params.chunk_size,
-            "comm_path": str(params.comm_path),
+            "comm_path": comm_str,
+            "comm_path_reason": comm_reason,
             "gate1_approved": gate1_accepted,
             "gate1_reason": gate1_reason,
             "devices_count": len(devices),
             "predicted_speedup": speedup,
+            "single_ms": single_ms,
+            "predicted_total_ms": pred_total_ms,
+            "policy_name": policy_name,
+            "policy_sha256": policy_sha,
+            "policy_timesteps": policy_steps,
         }
 
 

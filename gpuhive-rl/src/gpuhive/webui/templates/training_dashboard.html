@@ -95,14 +95,14 @@
 
       <div class="nav-section-label">Connected Suite</div>
 
-      <a id="link-inference-studio" href="http://localhost:8080" target="_blank" rel="noopener" class="nav-item nav-item-external" title="Open GPUHive Runtime Operations Studio">
+      <a id="link-inference-studio" href="/" target="_blank" rel="noopener" class="nav-item nav-item-external" title="Open GPUHive Runtime Operations Studio">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <polygon points="12 2 2 7 12 12 22 7 12 2"></polygon>
           <polyline points="2 17 12 22 22 17"></polyline>
           <polyline points="2 12 12 17 22 12"></polyline>
         </svg>
         <span class="nav-label">Operations Studio</span>
-        <span class="nav-badge">:8080</span>
+        <span class="nav-badge" id="badge-inference-studio">/</span>
       </a>
     </nav>
 
@@ -569,6 +569,8 @@
                   <div class="field-label" style="margin-bottom:6px;">Dynamic Per-GPU Work Distribution</div>
                   <div class="share-bar" id="eval-dist-bar"></div>
                 </div>
+
+                <div id="eval-context-note" style="padding:10px 12px; border-radius:var(--radius-sm); background:var(--bg-inset); border:1px solid var(--border); font-size:11.5px; color:var(--text-secondary); font-family:var(--font-mono);"></div>
               </div>
             </div>
           </div>

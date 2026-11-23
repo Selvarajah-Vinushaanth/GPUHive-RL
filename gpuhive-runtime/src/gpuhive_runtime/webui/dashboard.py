@@ -370,11 +370,29 @@ class GPUHiveDashboardHandler(BaseHTTPRequestHandler):
         elif self.path in ["/api/status", "/api/cluster_info"]:
             self._send_json(get_gpu_cluster_info())
         elif self.path == "/api/training_status":
-            from gpuhive.webui.training_dashboard import TRAINING_MANAGER, get_system_hardware_info
+            from gpuhive.webui.training_dashboard import (
+                TRAINING_MANAGER,
+                get_system_hardware_info,
+                discover_experiments,
+            )
+            hw = get_system_hardware_info()
+            if hw.get("cluster", {}).get("is_multi_node"):
+                online_devs = hw["cluster"].get("online_nodes") or len(hw.get("devices", []))
+                if online_devs:
+                    with TRAINING_MANAGER.lock:
+                        TRAINING_MANAGER.state["metrics"]["max_devices"] = online_devs
+            presets = (
+                ["cluster-fleet-3node", "hetero-4", "uni-server-2gpu", "uni-server-1gpu", "extreme-8", "auto"]
+                if hw.get("cluster", {}).get("is_multi_node")
+                else ["hetero-4", "uni-server-2gpu", "uni-server-1gpu", "extreme-8", "auto"]
+            )
+            exp_info = discover_experiments()
             self._send_json({
                 "training": TRAINING_MANAGER.get_state(),
-                "hardware": get_system_hardware_info(),
-                "presets": ["hetero-4", "uni-server-2gpu", "uni-server-1gpu", "extreme-8", "auto"]
+                "hardware": hw,
+                "presets": presets,
+                "active_policy": exp_info.get("active_policy", {}),
+                "experiments_count": exp_info.get("total", 0),
             })
         elif self.path.startswith("/api/train_progress"):
             from gpuhive.webui.training_dashboard import TRAINING_MANAGER
@@ -697,8 +715,11 @@ class GPUHiveDashboardHandler(BaseHTTPRequestHandler):
 
     def _handle_run_command(self, payload: Dict[str, Any]):
         import shlex
+        import urllib.request
+        import urllib.error
 
         raw_cmd = payload.get("command", "").strip()
+        target_node = str(payload.get("target_node", "") or "").strip()
         if not raw_cmd:
             self._send_json({"error": "Empty command"}, status=400)
             return
@@ -735,6 +756,64 @@ class GPUHiveDashboardHandler(BaseHTTPRequestHandler):
             )
             return
 
+        # Route to remote worker if target_node names a non-local cluster node
+        local_node_name = socket.gethostname()
+        if target_node:
+            try:
+                from gpuhive_runtime.cluster.manager import ClusterManager
+                cm = ClusterManager()
+                cm.probe_cluster(timeout=1.5)
+                matched = next((n for n in cm.nodes if n.name == target_node), None)
+                if matched is not None:
+                    local_node_name = matched.name
+                    if not matched.is_local:
+                        if not matched.online:
+                            self._send_json(
+                                {
+                                    "command": raw_cmd,
+                                    "node": matched.name,
+                                    "error": f"Worker node '{matched.name}' ({matched.host}:{matched.port}) is currently offline.",
+                                    "exit_code": 1,
+                                },
+                                status=503,
+                            )
+                            return
+                        req = urllib.request.Request(
+                            f"{matched.url}/api/exec_command",
+                            data=json.dumps({"command": raw_cmd}).encode("utf-8"),
+                            headers={"Content-Type": "application/json"},
+                            method="POST",
+                        )
+                        try:
+                            with urllib.request.urlopen(req, timeout=32) as resp:
+                                remote_data = json.loads(resp.read().decode("utf-8"))
+                                remote_data["node"] = matched.name
+                                remote_data["host"] = matched.host
+                                self._send_json(remote_data, status=resp.status)
+                                return
+                        except urllib.error.HTTPError as he:
+                            err_body = he.read().decode("utf-8", errors="replace")
+                            try:
+                                parsed_err = json.loads(err_body)
+                            except Exception:
+                                parsed_err = {"error": err_body or f"Remote worker returned HTTP {he.code}", "exit_code": 1}
+                            parsed_err["node"] = matched.name
+                            self._send_json(parsed_err, status=he.code)
+                            return
+                        except Exception as exc:
+                            self._send_json(
+                                {
+                                    "command": raw_cmd,
+                                    "node": matched.name,
+                                    "error": f"Failed to reach worker '{matched.name}' ({matched.host}:{matched.port}): {exc}",
+                                    "exit_code": 1,
+                                },
+                                status=502,
+                            )
+                            return
+            except Exception:
+                pass
+
         env = os.environ.copy()
         env["PYTHONPATH"] = f"{RUNTIME_SRC}:{RL_SRC}:{env.get('PYTHONPATH', '')}"
         venv_bin = REPO_ROOT / ".venv" / "bin"
@@ -762,15 +841,16 @@ class GPUHiveDashboardHandler(BaseHTTPRequestHandler):
             elapsed = (time.time() - t0) * 1000.0
             self._send_json({
                 "command": raw_cmd,
+                "node": target_node or local_node_name,
                 "stdout": res.stdout,
                 "stderr": res.stderr,
                 "exit_code": res.returncode,
                 "duration_ms": round(elapsed, 2)
             })
         except subprocess.TimeoutExpired:
-            self._send_json({"command": raw_cmd, "error": "Execution timed out (30s limit)", "exit_code": 124}, status=500)
+            self._send_json({"command": raw_cmd, "node": target_node or local_node_name, "error": "Execution timed out (30s limit)", "exit_code": 124}, status=500)
         except Exception as e:
-            self._send_json({"command": raw_cmd, "error": str(e), "exit_code": 1}, status=500)
+            self._send_json({"command": raw_cmd, "node": target_node or local_node_name, "error": str(e), "exit_code": 1}, status=500)
 
     def _handle_run_benchmark(self, payload: Dict[str, Any]):
         workload = payload.get("workload", "matmul").lower()
