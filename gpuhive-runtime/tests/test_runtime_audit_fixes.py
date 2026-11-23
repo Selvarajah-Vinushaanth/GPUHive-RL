@@ -299,3 +299,22 @@ def test_dashboard_run_command_security_and_real_versions():
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_cluster_probe_cpu_only_ci_fallback(monkeypatch):
+    """On CPU-only hosts (e.g. GitHub Actions CI without nvidia-smi), local node reports honest CPU fallback."""
+    monkeypatch.setattr("gpuhive_runtime.webui.get_local_gpu_devices", lambda: [])
+    cm = ClusterManager()
+    nodes = cm.probe_cluster()
+    local_nodes = [n for n in nodes if n.is_local]
+    assert len(local_nodes) >= 1
+    local = local_nodes[0]
+    assert local.online is True
+    assert len(local.gpus) == 1
+    assert local.gpus[0].get("is_simulated") is True
+    assert "CPU" in local.gpus[0]["name"]
+    assert local.gpus[0]["vram_total_mb"] > 0
+
+    snap = cm.build_system_snapshot()
+    assert snap.n_devices >= 1
+    assert snap.devices[0].free_mem_bytes > 0

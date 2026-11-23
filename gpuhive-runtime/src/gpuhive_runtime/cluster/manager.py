@@ -214,18 +214,56 @@ class ClusterManager:
         """Probes all cluster nodes concurrently, measures network ping, and gathers live GPU telemetry."""
         from concurrent.futures import ThreadPoolExecutor
 
+        def _host_cpu_fallback_device() -> Dict[str, Any]:
+            """Honest local CPU simulator device descriptor using real host RAM when no GPU is present."""
+            total_mb = 4096
+            free_mb = 2048
+            try:
+                meminfo = Path("/proc/meminfo").read_text(encoding="utf-8")
+                vals = {}
+                for line in meminfo.splitlines():
+                    if ":" in line:
+                        k, rest = line.split(":", 1)
+                        parts = rest.strip().split()
+                        if parts and parts[0].isdigit():
+                            vals[k] = int(parts[0]) // 1024  # KiB -> MiB
+                if "MemTotal" in vals:
+                    total_mb = max(256, vals["MemTotal"])
+                if "MemAvailable" in vals:
+                    free_mb = max(128, min(total_mb, vals["MemAvailable"]))
+                elif "MemFree" in vals:
+                    free_mb = max(128, min(total_mb, vals["MemFree"]))
+            except Exception:
+                pass
+            used_mb = max(0, total_mb - free_mb)
+            return {
+                "id": 0,
+                "name": "CPU Stream Simulator (No NVIDIA GPU)",
+                "vram_total_mb": total_mb,
+                "vram_used_mb": used_mb,
+                "vram_free_mb": free_mb,
+                "vram_pct": int(round((used_mb / max(1, total_mb)) * 100)),
+                "utilization_pct": 0,
+                "temperature_c": 0,
+                "is_simulated": True,
+            }
+
         def _probe_node(node: ClusterNode):
             if node.is_local:
                 # Local telemetry via direct local GPU inspection (avoids recursive probe & duplicate GPUs)
                 try:
                     from gpuhive_runtime.webui import get_local_gpu_devices
 
-                    node.gpus = get_local_gpu_devices()
+                    local_devs = get_local_gpu_devices()
+                    node.gpus = local_devs if local_devs else [_host_cpu_fallback_device()]
                     node.online = True
                     node.ping_ms = 0.05
                     node.last_seen = time.time()
                 except Exception:
+                    node.gpus = [_host_cpu_fallback_device()]
                     node.online = True
+                    node.ping_ms = 0.05
+                    node.last_seen = time.time()
             else:
                 # Remote query
                 t0 = time.perf_counter()
