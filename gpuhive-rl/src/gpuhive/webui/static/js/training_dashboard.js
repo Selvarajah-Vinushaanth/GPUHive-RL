@@ -1,1078 +1,1092 @@
-/**
- * GPUHive RL Training Studio - Interactive Client Script
- * Zero external CDN dependencies - Canvas-based real-time curves & live telemetry.
- */
+/* ==========================================================================
+   GPUHive RL Training Studio — Client Controller
+   Real PPO Metrics | Experiment Comparison | Interactive Canvas Charts
+   ========================================================================== */
 
-let lastLogIdx = 0;
-let isPolling = false;
-let pollTimer = null;
-let currentStatus = "idle";
-let historyData = [];
-let currentHardware = null;
-let currentTrainingState = null;
-let isFleetCollapsed = true;
-
-// Color palette matching theme
-const COLORS = {
-  green: "#16a34a",
-  blue: "#2563eb",
-  purple: "#7c3aed",
-  orange: "#d97706",
-  cyan: "#0891b2",
-  red: "#dc2626",
-  slate: "#64748b",
-  grid: "#e2e8f0",
-  bg: "#ffffff",
+const VIEW_META = {
+  config: {
+    title: "Curriculum & Training Setup",
+    subtitle: "Configure 4-stage PPO curriculum, hyperparameters, and sealed policy checkpoints"
+  },
+  curves: {
+    title: "Learning Curves & Training Metrics",
+    subtitle: "Real PPO optimization progress — episode reward, speedup, losses, and entropy"
+  },
+  experiments: {
+    title: "Experiments & Checkpoints",
+    subtitle: "Inspect saved policy artefacts, verify SHA-256 seals, and compare training runs"
+  },
+  eval: {
+    title: "Policy Playground (Inference)",
+    subtitle: "Evaluate active RL policy scheduling decisions against live cluster hardware"
+  },
+  fleet: {
+    title: "Cluster Fleet Topology",
+    subtitle: "Master and worker servers discovered via cluster.yaml with live GPU telemetry"
+  },
+  console: {
+    title: "Training Logs Console",
+    subtitle: "Filterable real-time logs for behaviour cloning, PPO rollouts, fine-tuning, and errors"
+  }
 };
 
-const GPU_PALETTE = [
-  "#2563eb", // blue
-  "#7c3aed", // purple
-  "#0891b2", // cyan
-  "#16a34a", // green
-  "#d97706", // amber
-  "#dc2626", // red
-  "#db2777", // pink
-  "#4f46e5", // indigo
-];
+const GPU_PALETTE = ["#4f46e5", "#059669", "#2563eb", "#d97706", "#0891b2", "#db2777"];
+const COMPARE_PALETTE = ["#4f46e5", "#059669", "#d97706", "#dc2626"];
 
-// Initialize on DOM load
-window.addEventListener("DOMContentLoaded", () => {
-  initTheme();
-  initSidebar();
-  initNavLinks();
-  initFormListeners();
-  fetchInitialStatus();
-  startPollingLoop();
-  pollHardwareStatus();
+let currentStatus = "idle";
+let historyData = [];
+let rawLogs = [];
+let lastLogIdx = 0;
+let activeLogFilter = "all";
+let lastHardwareData = null;
+let allExperiments = [];
+let selectedExperimentIds = new Set();
+let inferenceHistory = [];
+let pollIntervalId = null;
 
-  const savedTab = localStorage.getItem("gpuhive-training-active-tab") || "config";
-  switchTrainingTab(savedTab);
-
-  window.addEventListener("resize", renderAllCharts);
-});
-
-function initNavLinks() {
-  const infLink = document.getElementById("link-inference-studio");
-  const headInfLink = document.getElementById("header-link-inference-studio");
-  if (window.location.hostname) {
-    const targetUrl = `http://${window.location.hostname}:8080`;
-    if (infLink) infLink.href = targetUrl;
-    if (headInfLink) headInfLink.href = targetUrl;
-  }
+function escHtml(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
 }
 
-function initFormListeners() {
-  const cloneChk = document.getElementById("cfg-clone");
-  const samplesGroup = document.getElementById("group-clone-samples");
-  const epochsGroup = document.getElementById("group-clone-epochs");
-
-  if (cloneChk && samplesGroup && epochsGroup) {
-    cloneChk.addEventListener("change", () => {
-      const show = cloneChk.checked;
-      samplesGroup.style.display = show ? "flex" : "none";
-      epochsGroup.style.display = show ? "flex" : "none";
-    });
-  }
-
-  const cfgMachine = document.getElementById("cfg-machine");
-  if (cfgMachine) {
-    cfgMachine.addEventListener("change", () => {
-      updateFleetVisibility();
-      updateDevicesStat();
-    });
-  }
-
-  const btnToggleFleet = document.getElementById("btn-toggle-fleet");
-  const fleetHeader = document.getElementById("fleet-topology-header");
-  if (btnToggleFleet) {
-    btnToggleFleet.addEventListener("click", (e) => {
-      e.stopPropagation();
-      toggleFleetDetails();
-    });
-  }
-  if (fleetHeader) {
-    fleetHeader.addEventListener("click", () => {
-      toggleFleetDetails();
-    });
-  }
-}
-
-async function fetchInitialStatus() {
-  try {
-    const res = await fetch("/api/status");
-    if (!res.ok) return;
-    const data = await res.json();
-    if (data.hardware) {
-      currentHardware = data.hardware;
-      renderHardware(data.hardware);
-    }
-    if (data.training) {
-      currentTrainingState = data.training;
-      updateUIWithState(data.training);
-    }
-  } catch (err) {
-    console.error("Failed to load initial status:", err);
-  }
-}
-
-let hwPollTimer = null;
-
-async function pollHardwareStatus() {
-  try {
-    const res = await fetch("/api/status");
-    if (res.ok) {
-      const data = await res.json();
-      const hw = data.hardware || data;
-      if (hw && (hw.devices || hw.cluster)) {
-        currentHardware = hw;
-        renderHardware(hw);
-      }
-    }
-  } catch (err) {
-    // Ignore network hiccups
-  } finally {
-    hwPollTimer = setTimeout(pollHardwareStatus, 3000);
-  }
-}
-
-function getOnlineDeviceCount() {
-  if (currentHardware) {
-    if (currentHardware.cluster && currentHardware.cluster.is_multi_node) {
-      const nodes = currentHardware.cluster.nodes || [];
-      const onlineNodes = nodes.filter(n => n.online);
-      if (onlineNodes.length > 0) {
-        return onlineNodes.length;
-      }
-      if (currentHardware.cluster.online_nodes !== undefined && currentHardware.cluster.online_nodes > 0) {
-        return currentHardware.cluster.online_nodes;
-      }
-    }
-    if (currentHardware.devices && currentHardware.devices.length > 0) {
-      return currentHardware.devices.length;
-    }
-  }
-  return null;
-}
-
-function getMaxDevices() {
-  const cfgMachine = document.getElementById("cfg-machine");
-  const val = cfgMachine ? cfgMachine.value : "";
-  if (val === "uni-server-1gpu") return 1;
-  if (val === "uni-server-2gpu") return 2;
-  if (val === "hetero-4") return 4;
-  if (val === "extreme-8") return 8;
-
-  // For cluster fleet (e.g. cluster-fleet-3node, auto, or physical cluster):
-  // Dynamically adapt to the count of currently ONLINE / available GPUs!
-  const onlineCount = getOnlineDeviceCount();
-  if (onlineCount !== null && onlineCount > 0) {
-    return onlineCount;
-  }
-
-  if (currentTrainingState && currentTrainingState.metrics && currentTrainingState.metrics.max_devices) {
-    return currentTrainingState.metrics.max_devices;
-  }
-  return 3;
-}
-
-function updateDevicesStat() {
-  const maxDev = getMaxDevices();
-  const m = (currentTrainingState && currentTrainingState.metrics) || {};
-  const activeDev = m.active_devices !== undefined ? Number(m.active_devices).toFixed(1) : "0.0";
-  setElemText("stat-devices", `${activeDev} / ${maxDev}`);
-  setElemText("metric-devices-val", `${activeDev} / ${maxDev}`);
-}
-
-function updateFleetVisibility() {
-  const fleetPanel = document.getElementById("fleet-topology-panel");
-  const cfgMachine = document.getElementById("cfg-machine");
-  if (!fleetPanel) return;
-
-  const isMultiNodeCluster = currentHardware && currentHardware.cluster && currentHardware.cluster.is_multi_node;
-  const selectedPreset = cfgMachine ? cfgMachine.value : "";
-  const isFleetPreset = selectedPreset === "cluster-fleet-3node" || (selectedPreset === "auto" && isMultiNodeCluster);
-
-  // Dynamically display ONLY when cluster-fleet preset is selected and cluster has nodes!
-  if (isMultiNodeCluster && isFleetPreset) {
-    fleetPanel.style.display = "block";
-  } else {
-    fleetPanel.style.display = "none";
-  }
-}
-
-function toggleFleetDetails() {
-  isFleetCollapsed = !isFleetCollapsed;
-  const details = document.getElementById("fleet-details-container");
-  const summaryBar = document.getElementById("fleet-summary-bar");
-  const toggleBtnText = document.getElementById("fleet-toggle-text");
-
-  if (details && summaryBar && toggleBtnText) {
-    if (isFleetCollapsed) {
-      details.style.display = "none";
-      summaryBar.style.display = "block";
-      toggleBtnText.textContent = "Show Details ▾";
-    } else {
-      details.style.display = "block";
-      summaryBar.style.display = "none";
-      toggleBtnText.textContent = "Hide Details ▴";
-    }
-  }
-}
-
-function renderHardware(hw) {
-  currentHardware = hw;
-  const pill = document.getElementById("gpu-info-text");
-  const fleetPanel = document.getElementById("fleet-topology-panel");
-  const fleetBadge = document.getElementById("fleet-status-badge");
-  const nodesGrid = document.getElementById("fleet-nodes-grid");
-  const summaryBar = document.getElementById("fleet-summary-bar");
-
-  if (hw.cluster && hw.cluster.is_multi_node) {
-    // Strictly filter to nodes that are online - never display offline nodes
-    const allNodes = hw.cluster.nodes || [];
-    const onlineNodes = allNodes.filter(n => n.online);
-    const onlineCount = onlineNodes.length;
-    const numGpus = hw.devices ? hw.devices.length : onlineCount;
-    if (pill) {
-      pill.textContent = `Fleet: ${onlineCount} Online (${numGpus} GPU${numGpus === 1 ? '' : 's'})`;
-    }
-
-    updateFleetVisibility();
-
-    if (fleetBadge) {
-      const totalVramMb = onlineNodes.reduce((acc, n) => {
-        const gpu = (n.gpus && n.gpus[0]) || {};
-        return acc + (gpu.vram_total_mb || 16384);
-      }, 0);
-      const vramGb = (totalVramMb / 1024).toFixed(1);
-      fleetBadge.innerText = `${onlineCount} Node${onlineCount === 1 ? '' : 's'} Online (${vramGb} GB)`;
-    }
-
-    if (summaryBar) {
-      if (onlineNodes.length === 0) {
-        summaryBar.innerHTML = `<span style="color: #dc2626;">🔴 No online GPU nodes detected in fleet</span>`;
-      } else {
-        const nodePills = onlineNodes.map(n => {
-          const ping = n.ping_ms < 5 ? "Coord" : `${n.ping_ms} ms`;
-          return `🟢 <strong>${n.name}</strong> (${n.is_local ? 'Coord' : ping})`;
-        }).join(" &nbsp;•&nbsp; ");
-        summaryBar.innerHTML = nodePills;
-      }
-    }
-
-    if (nodesGrid) {
-      if (onlineNodes.length === 0) {
-        nodesGrid.innerHTML = `
-          <div class="fleet-empty-alert">
-            No online GPU nodes currently active in the cluster. Start worker daemons to connect.
-          </div>`;
-      } else {
-        nodesGrid.innerHTML = onlineNodes.map(n => {
-          const gpu = (n.gpus && n.gpus[0]) || { name: "NVIDIA RTX 4070 Ti SUPER", vram_total_mb: 16376, vram_used_mb: 0 };
-          const vramGb = (gpu.vram_total_mb / 1024).toFixed(1);
-          const isCoord = n.is_local;
-          const pingStr = n.ping_ms < 5 ? "0.1 ms" : `${n.ping_ms} ms`;
-          const cleanName = (gpu.name || "NVIDIA GPU").replace(/NVIDIA (GeForce )?/i, "");
-
-          return `
-            <div class="fleet-node-card ${isCoord ? 'node-coord' : ''}">
-              <div class="fnode-top">
-                <div class="fnode-title-group">
-                  <span class="fnode-dot"></span>
-                  <span class="fnode-name">${n.name}</span>
-                </div>
-                <span class="fnode-role-badge ${isCoord ? 'fnode-role-coord' : 'fnode-role-worker'}">
-                  ${isCoord ? 'Coordinator' : 'Worker'}
-                </span>
-              </div>
-              <div class="fnode-meta-grid">
-                <div>Host: <strong>${n.host}:${n.port}</strong></div>
-                <div>Network RTT: <strong style="color: ${n.ping_ms < 5 ? '#10b981' : '#0284c7'};">${pingStr}</strong></div>
-                <div>Status: <strong style="color: #10b981;">Active / Synced</strong></div>
-                <div>Fabric: <strong>Zero-Copy RPC</strong></div>
-              </div>
-              <div class="fnode-gpu-box">
-                <div class="fnode-gpu-title">
-                  <span>GPU 0: ${cleanName}</span>
-                  <span style="color: var(--accent-blue); font-size: 10px; font-weight: 700;">${vramGb} GB</span>
-                </div>
-                <div class="fnode-gpu-bar-wrap">
-                  <div class="fnode-gpu-bar-track">
-                    <div class="fnode-gpu-bar-fill" style="width: 4%;"></div>
-                  </div>
-                  <div class="fnode-gpu-stats">
-                    <span>Allocated: 0.0 GB</span>
-                    <span>Total: ${vramGb} GB</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          `;
-        }).join('');
-      }
-    }
-    updateDevicesStat();
-    return;
-  }
-
-  if (fleetPanel) fleetPanel.style.display = "none";
-  if (pill && hw.devices && hw.devices.length > 0) {
-    const d = hw.devices[0];
-    const count = hw.devices.length;
-    if (hw.has_real_gpu) {
-      pill.textContent = count > 1 ? `${d.name} (${count} GPUs)` : `${d.name} (${Math.round(d.vram_total_mb / 1024)}GB)`;
-    } else {
-      pill.textContent = `${d.name} [Simulated]`;
-    }
-  }
-
-  const sidebarGpu = document.getElementById("sidebar-gpu-model");
-  if (sidebarGpu && hw.devices && hw.devices.length > 0) {
-    const rawName = hw.devices[0].name || "RTX 4070 Ti SUPER";
-    sidebarGpu.textContent = rawName.replace(/NVIDIA (GeForce )?/i, "");
-  }
-  updateDevicesStat();
-}
-
-function startPollingLoop() {
-  if (pollTimer) clearTimeout(pollTimer);
-  const poll = async () => {
-    try {
-      const res = await fetch(`/api/train_progress?from_log=${lastLogIdx}`);
-      if (res.ok) {
-        const state = await res.json();
-        // If a new training run started and backend log_count is less than lastLogIdx,
-        // reset lastLogIdx to 0 so we continuously append the new run's logs from the beginning!
-        if (state.log_count !== undefined && state.log_count < lastLogIdx) {
-          lastLogIdx = 0;
-          const resRestart = await fetch(`/api/train_progress?from_log=0`);
-          if (resRestart.ok) {
-            const restartedState = await resRestart.json();
-            updateUIWithState(restartedState);
-            return;
-          }
-        }
-        updateUIWithState(state);
-      }
-    } catch (e) {
-      // Network hiccup or server reloading
-    } finally {
-      const delay = currentStatus === "running" ? 600 : 2000;
-      pollTimer = setTimeout(poll, delay);
-    }
-  };
-  poll();
-}
-
-function updateUIWithState(state) {
-  currentTrainingState = state;
-  currentStatus = state.status || "idle";
-
-  // Update status badge & dot
-  const statusText = document.getElementById("pipeline-status-text");
-  const statusDot = document.getElementById("status-dot-indicator");
-  const actionMsg = document.getElementById("train-action-msg");
-  const spinner = document.getElementById("train-spinner");
-  const btnStart = document.getElementById("btn-train-start");
-  const btnStop = document.getElementById("btn-train-stop");
-
-  if (statusText) statusText.textContent = `STATUS: ${currentStatus.toUpperCase()}`;
-  if (statusDot) {
-    statusDot.className = currentStatus === "running" ? "status-dot running" : "status-dot";
-  }
-
-  if (btnStart) btnStart.disabled = currentStatus === "running";
-  if (btnStop) btnStop.disabled = currentStatus !== "running";
-  if (spinner) spinner.style.display = currentStatus === "running" ? "inline-block" : "none";
-
-  if (actionMsg) {
-    if (currentStatus === "running") {
-      actionMsg.textContent = `Training stage: ${state.current_stage || "active"}`;
-    } else if (currentStatus === "completed") {
-      actionMsg.textContent = "Training finished successfully!";
-    } else if (currentStatus === "stopped") {
-      actionMsg.textContent = "Training halted by user.";
-    } else {
-      actionMsg.textContent = "Ready to train";
-    }
-  }
-
-  // Update Elapsed Time
-  const timeBadge = document.getElementById("stepper-time-badge");
-  const statElapsed = document.getElementById("stat-elapsed");
-  const statSub = document.getElementById("stat-status-sub");
-  const elapsed = (state.elapsed_seconds || 0).toFixed(1) + "s";
-  if (timeBadge) timeBadge.textContent = `Elapsed: ${elapsed}`;
-  if (statElapsed) statElapsed.textContent = elapsed;
-  if (statSub) statSub.textContent = `Status: ${currentStatus}`;
-
-  // Update KPIs
-  const m = state.metrics || {};
-  const rewardStr = m.mean_reward !== undefined ? (m.mean_reward >= 0 ? "+" : "") + Number(m.mean_reward).toFixed(2) : "+0.00";
-  setElemText("stat-reward", rewardStr);
-  setElemText("stat-reward-2", rewardStr);
-
-  const speedupStr = m.mean_speedup !== undefined ? Number(m.mean_speedup).toFixed(2) + "x" : "1.00x";
-  setElemText("stat-speedup", speedupStr);
-  setElemText("stat-speedup-2", speedupStr);
-
-  const polLossStr = m.policy_loss !== undefined ? Number(m.policy_loss).toFixed(4) : "0.0000";
-  setElemText("stat-loss-policy", polLossStr);
-  setElemText("stat-loss-policy-2", polLossStr);
-
-  const valLossNum = m.value_loss !== undefined ? Number(m.value_loss) : 0;
-  const valLossStr = valLossNum.toFixed(2);
-  setElemText("stat-loss-value", valLossStr);
-  setElemText("stat-loss-value-2", valLossStr);
-
-  const entropyNum = m.entropy !== undefined ? Number(m.entropy) : 0;
-  const entropyStr = (entropyNum < 0 ? "−" : "") + Math.abs(entropyNum).toFixed(4);
-  setElemText("stat-entropy", entropyStr);
-  setElemText("stat-entropy-top", entropyStr);
-
-  const subValue = document.getElementById("stat-sub-value");
-  if (subValue) {
-    subValue.textContent = "The Critic is learning to predict scheduling outcomes.";
-  }
-  const subValueTop = document.getElementById("stat-sub-value-top");
-  if (subValueTop) {
-    subValueTop.textContent = "The Critic is learning to predict scheduling outcomes.";
-  }
-
-  const subEntropy = document.getElementById("stat-sub-entropy");
-  const subEntropyTop = document.getElementById("stat-sub-entropy-top");
-  const entropyText = (entropyNum < 0.05)
-    ? "The policy has become highly confident and less exploratory"
-    : "Exploration coefficient";
-  if (subEntropy) subEntropy.textContent = entropyText;
-  if (subEntropyTop) subEntropyTop.textContent = entropyText;
-
-  updateDevicesStat();
-  updateFleetVisibility();
-  const gatePassStr = m.gate1_pass_rate !== undefined ? Number(m.gate1_pass_rate).toFixed(1) + "%" : "100.0%";
-  setElemText("stat-gate-pass", gatePassStr);
-  setElemText("stat-gate-pass-top", gatePassStr);
-
-  // Update Metrics Tab Deep Cards
-  setElemText("metric-reward-val", rewardStr);
-  setElemText("metric-speedup-val", speedupStr);
-  setElemText("metric-ploss-val", polLossStr);
-  setElemText("metric-vloss-val", valLossStr);
-  setElemText("metric-entropy-val", entropyStr);
-  setElemText("metric-gate-val", gatePassStr);
-  setElemText("metric-elapsed-val", elapsed);
-
-  const metricSubEntropy = document.getElementById("metric-sub-entropy");
-  if (metricSubEntropy) metricSubEntropy.textContent = entropyText;
-  const metricSubValue = document.getElementById("metric-sub-value");
-  if (metricSubValue) metricSubValue.textContent = "The Critic is learning to predict scheduling outcomes.";
-
-  // Update Stepper Cards
-  updateStageCard(1, state.stage1, state.stage_idx === 1);
-  updateStageCard(2, state.stage2, state.stage_idx === 2);
-  updateStageCard(3, state.stage3, state.stage_idx === 3);
-  updateStageCard(4, state.stage4, state.stage_idx === 4);
-
-  // Update Stepper specific pills
-  if (state.stage1) {
-    setElemText("stage-val-samples", Number(state.stage1.samples || 2048).toLocaleString());
-    setElemText("stage-val-epochs", `${state.stage1.epochs || 0} / ${state.config?.clone_epochs || 10}`);
-    setElemText("stage-val-loss", Number(state.stage1.loss || 0).toFixed(4));
-    setElemText("stage-val-time-1", (state.stage1.wall_seconds || 0).toFixed(1) + "s");
-  }
-  if (state.stage2) {
-    setElemText("stage-val-steps", `${Number(state.stage2.timesteps || 0).toLocaleString()} / ${Number(state.stage2.total_steps || 4000).toLocaleString()}`);
-    setElemText("stage-val-reward", (state.stage2.mean_reward >= 0 ? "+" : "") + Number(state.stage2.mean_reward || 0).toFixed(2));
-    setElemText("stage-val-speedup", Number(state.stage2.mean_speedup || 1.0).toFixed(2) + "x");
-    setElemText("stage-val-time-2", (state.stage2.wall_seconds || 0).toFixed(1) + "s");
-  }
-  if (state.stage3) {
-    const isFt = (state.stage3.total_steps || 0) > 0;
-    setElemText("stage-val-mode", isFt ? "Live Calibration" : "Simulated Skip");
-    setElemText("stage-val-ftsteps", Number(state.stage3.total_steps || 0).toLocaleString());
-    setElemText("stage-val-time-3", (state.stage3.wall_seconds || 0).toFixed(1) + "s");
-  }
-  if (state.stage4) {
-    if (state.stage4.artefact_name) setElemText("stage-val-artefact", state.stage4.artefact_name);
-    if (state.stage4.sha256) setElemText("stage-val-sha", state.stage4.sha256.substring(0, 12) + "...");
-    setElemText("stage-val-final-speedup", Number(state.stage4.speedup_final || 1.0).toFixed(2) + "x");
-  }
-
-  // Update Logs in Terminal
-  if (state.new_logs && state.new_logs.length > 0) {
-    appendLogs(state.new_logs);
-    lastLogIdx = (state.log_count !== undefined) ? state.log_count : (lastLogIdx + state.new_logs.length);
-  }
-
-  // Update History and render charts
-  if (state.history && state.history.length > 0) {
-    historyData = state.history;
-    renderAllCharts();
-  }
-}
-
-function updateStageCard(stageNum, stageData, isCurrent) {
-  const card = document.getElementById(`stage-card-${stageNum}`);
-  const tag = document.getElementById(`stage-tag-${stageNum}`);
-  const progFill = document.getElementById(`stage-prog-${stageNum}`);
-  if (!card || !stageData) return;
-
-  const status = (stageData.status || "pending").toLowerCase();
-  card.className = `stepper-card ${status === "running" ? "active" : (status === "completed" ? "completed" : "")}`;
-
-  if (tag) {
-    tag.textContent = status.toUpperCase();
-    tag.className = `status-tag tag-${status}`;
-  }
-
-  if (progFill) {
-    let pct = stageData.progress || 0;
-    if (status === "completed") pct = 100;
-    progFill.style.width = `${Math.min(100, Math.max(0, pct))}%`;
-  }
-}
-
-function setElemText(id, text) {
+function setText(id, val) {
   const el = document.getElementById(id);
-  if (el) el.textContent = text;
+  if (el) el.textContent = val;
 }
 
-function appendLogs(logs) {
-  const terminal = document.getElementById("console-terminal");
-  const chk = document.getElementById("chk-autoscroll");
-  if (!terminal) return;
-
-  for (const line of logs) {
-    const div = document.createElement("div");
-    div.className = "log-line";
-
-    if (line.includes("[Stage") || line.includes("[*]")) {
-      div.className += " log-stage";
-    } else if (line.includes("[✓") || line.includes("[✨")) {
-      div.className += " log-success";
-    } else if (line.includes("[PPO")) {
-      div.className += " log-ppo";
-    } else if (line.includes("[USER]")) {
-      div.className += " log-user";
-    } else if (line.includes("[!")) {
-      div.className += " log-warning";
-    }
-    div.textContent = line;
-    terminal.appendChild(div);
-  }
-
-  if (chk && chk.checked) {
-    terminal.scrollTop = terminal.scrollHeight;
-  }
+function showBanner(msg) {
+  const b = document.getElementById("system-banner");
+  const t = document.getElementById("system-banner-text");
+  if (!b || !t) return;
+  t.textContent = msg;
+  b.classList.add("visible");
 }
 
-function clearLogs() {
-  const terminal = document.getElementById("console-terminal");
-  if (terminal) {
-    terminal.innerHTML = '<div class="log-line log-system">[GPUHive RL Studio] Console cleared.</div>';
-  }
+function hideBanner() {
+  document.getElementById("system-banner")?.classList.remove("visible");
 }
 
-function copyLogs() {
-  const terminal = document.getElementById("console-terminal");
-  if (terminal) {
-    navigator.clipboard.writeText(terminal.innerText).then(() => {
-      const line = document.createElement("div");
-      line.className = "log-line log-system";
-      line.textContent = `[${new Date().toLocaleTimeString()}] [Clipboard] Logs copied to clipboard.`;
-      terminal.appendChild(line);
-      terminal.scrollTop = terminal.scrollHeight;
-    });
-  }
-}
-
-// -------------------------------------------------------------
-// Canvas Convergence Curves Rendering Engine (Zero CDN Dependency)
-// -------------------------------------------------------------
-function renderAllCharts() {
-  if (!historyData || historyData.length === 0) return;
-
-  const lastItem = historyData[historyData.length - 1];
-  const totalSteps = lastItem && (lastItem.step || lastItem.timesteps)
-    ? (lastItem.step || lastItem.timesteps)
-    : (historyData.length * 40);
-
-  // Chart 1: Reward & Speedup
-  const rewards = historyData.map(d => d.reward);
-  const speedups = historyData.map(d => d.speedup);
-  drawDualSeriesChart(
-    "chart-reward-speedup",
-    rewards,
-    speedups,
-    "Reward",
-    "Speedup (x)",
-    COLORS.green,
-    COLORS.blue,
-    false,
-    totalSteps
-  );
-
-  // Chart 2: Losses (Policy & Value Loss)
-  const polLosses = historyData.map(d => d.policy_loss);
-  const valLosses = historyData.map(d => d.value_loss);
-  drawDualSeriesChart(
-    "chart-losses",
-    polLosses,
-    valLosses,
-    "Actor Loss",
-    "Critic Loss",
-    COLORS.purple,
-    COLORS.orange,
-    true,
-    totalSteps
-  );
-
-  // Chart 3: Entropy & Single Device Fallback Rate
-  const entropies = historyData.map(d => d.entropy);
-  const singleRates = historyData.map(d => d.single_rate);
-  drawDualSeriesChart(
-    "chart-entropy",
-    entropies,
-    singleRates,
-    "Entropy",
-    "Single-GPU Fallback (%)",
-    COLORS.cyan,
-    COLORS.red,
-    true,
-    totalSteps
-  );
-}
-
-function drawDualSeriesChart(canvasId, s1, s2, label1, label2, color1, color2, clampZero = false, maxSteps = null) {
-  const canvas = document.getElementById(canvasId);
-  if (!canvas) return;
-  const ctx = canvas.getContext("2d");
-  const dpr = window.devicePixelRatio || 1;
-
-  // Setup HiDPI sizing
-  const rect = canvas.getBoundingClientRect();
-  if (rect.width > 0 && rect.height > 0) {
-    canvas.width = rect.width * dpr;
-    canvas.height = rect.height * dpr;
-    ctx.scale(dpr, dpr);
-  }
-
-  const w = rect.width;
-  const h = rect.height;
-  ctx.clearRect(0, 0, w, h);
-
-  const padLeft = 42;
-  const padRight = 42;
-  const padTop = 16;
-  const padBottom = 22;
-  const plotW = w - padLeft - padRight;
-  const plotH = h - padTop - padBottom;
-
-  if (plotW <= 0 || plotH <= 0 || s1.length < 2) {
-    // Draw placeholder
-    ctx.fillStyle = "#94a3b8";
-    ctx.font = "11px sans-serif";
-    ctx.textAlign = "center";
-    ctx.fillText("Awaiting initial PPO training iterations...", w / 2, h / 2);
-    return;
-  }
-
-  // Draw Grid lines
-  const isDark = document.documentElement.getAttribute("data-theme") === "dark";
-  ctx.strokeStyle = isDark ? "rgba(255, 255, 255, 0.08)" : COLORS.grid;
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  for (let i = 0; i <= 4; i++) {
-    const y = padTop + (plotH / 4) * i;
-    ctx.moveTo(padLeft, y);
-    ctx.lineTo(w - padRight, y);
-  }
-  ctx.stroke();
-
-  // Compute Bounds for Series 1 (Left Y-Axis)
-  let min1 = Math.min(...s1);
-  let max1 = Math.max(...s1);
-  if (clampZero && min1 > 0) min1 = 0;
-  if (max1 === min1) { max1 += 1; min1 -= 1; }
-  const range1 = max1 - min1;
-
-  // Compute Bounds for Series 2 (Right Y-Axis)
-  let min2 = Math.min(...s2);
-  let max2 = Math.max(...s2);
-  if (clampZero && min2 > 0) min2 = 0;
-  if (max2 === min2) { max2 += 1; min2 -= 1; }
-  const range2 = max2 - min2;
-
-  // Draw Series 1 Line
-  drawLineSeries(ctx, s1, min1, range1, padLeft, padTop, plotW, plotH, color1);
-
-  // Draw Series 2 Line
-  drawLineSeries(ctx, s2, min2, range2, padLeft, padTop, plotW, plotH, color2);
-
-  // Axis Labels Left (Series 1)
-  ctx.fillStyle = color1;
-  ctx.font = "9.5px monospace";
-  ctx.textAlign = "right";
-  ctx.fillText(formatNum(max1), padLeft - 6, padTop + 8);
-  ctx.fillText(formatNum(min1), padLeft - 6, padTop + plotH);
-
-  // Axis Labels Right (Series 2)
-  ctx.fillStyle = color2;
-  ctx.textAlign = "left";
-  ctx.fillText(formatNum(max2), w - padRight + 6, padTop + 8);
-  ctx.fillText(formatNum(min2), w - padRight + 6, padTop + plotH);
-
-  // X Axis endpoints
-  ctx.fillStyle = isDark ? "#94a3b8" : COLORS.slate;
-  ctx.textAlign = "left";
-  ctx.fillText("0", padLeft, h - 6);
-  ctx.textAlign = "right";
-  const stepLabel = maxSteps !== null ? `${Number(maxSteps).toLocaleString()} steps` : `${s1.length * 40} steps`;
-  ctx.fillText(stepLabel, w - padRight, h - 6);
-}
-
-function drawLineSeries(ctx, series, minVal, rangeVal, padLeft, padTop, plotW, plotH, color) {
-  ctx.strokeStyle = color;
-  ctx.lineWidth = 1.8;
-  ctx.lineJoin = "round";
-  ctx.lineCap = "round";
-  ctx.beginPath();
-
-  const stepX = plotW / (series.length - 1);
-  for (let i = 0; i < series.length; i++) {
-    const val = series[i];
-    const normY = (val - minVal) / rangeVal;
-    const x = padLeft + i * stepX;
-    const y = padTop + plotH - (normY * plotH);
-    if (i === 0) ctx.moveTo(x, y);
-    else ctx.lineTo(x, y);
-  }
-  ctx.stroke();
-
-  // Draw subtle gradient area under curve
-  ctx.lineTo(padLeft + (series.length - 1) * stepX, padTop + plotH);
-  ctx.lineTo(padLeft, padTop + plotH);
-  ctx.closePath();
-  ctx.fillStyle = hexToRgba(color, 0.08);
-  ctx.fill();
-}
-
-function formatNum(n) {
-  if (Math.abs(n) >= 100) return n.toFixed(0);
-  if (Math.abs(n) >= 1) return n.toFixed(2);
-  return n.toFixed(3);
-}
-
-function hexToRgba(hex, alpha) {
-  const r = parseInt(hex.slice(1, 3), 16);
-  const g = parseInt(hex.slice(3, 5), 16);
-  const b = parseInt(hex.slice(5, 7), 16);
-  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-}
-
-// -------------------------------------------------------------
-// Interactive Operations (Start, Stop, Reset, Test Policy)
-// -------------------------------------------------------------
-async function startTraining() {
-  const machine = document.getElementById("cfg-machine")?.value || "hetero-4";
-  const pretrain_steps = parseInt(document.getElementById("cfg-pretrain-steps")?.value || "4000");
-  const envs = parseInt(document.getElementById("cfg-envs")?.value || "4");
-  const lr = parseFloat(document.getElementById("cfg-lr")?.value || "0.0003");
-  const finetune_steps = parseInt(document.getElementById("cfg-finetune-steps")?.value || "0");
-  const clone = document.getElementById("cfg-clone")?.checked ?? true;
-  const clone_samples = parseInt(document.getElementById("cfg-clone-samples")?.value || "2048");
-  const clone_epochs = parseInt(document.getElementById("cfg-clone-epochs")?.value || "10");
-
-  const payload = {
-    machine,
-    pretrain_steps,
-    envs,
-    lr,
-    finetune_steps,
-    clone,
-    clone_samples,
-    clone_epochs,
-  };
-
-  const btnStart = document.getElementById("btn-train-start");
-  if (btnStart) btnStart.disabled = true;
-
-  try {
-    const res = await fetch("/api/train_start", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    const result = await res.json();
-    if (!result.success) {
-      alert("Could not start training: " + (result.message || "Unknown error"));
-      if (btnStart) btnStart.disabled = false;
-    } else {
-      lastLogIdx = 0;
-      const terminal = document.getElementById("console-terminal");
-      if (terminal && terminal.children.length > 1) {
-        const divider = document.createElement("div");
-        divider.className = "log-line log-stage";
-        divider.style.marginTop = "12px";
-        divider.style.paddingTop = "8px";
-        divider.style.borderTop = "1px dashed #64748b";
-        divider.textContent = `[GPUHive RL Studio] ---------------- New Run (${new Date().toLocaleTimeString()}) ----------------`;
-        terminal.appendChild(divider);
-      }
-    }
-  } catch (err) {
-    alert("Network error starting training: " + err);
-    if (btnStart) btnStart.disabled = false;
-  }
-}
-
-async function stopTraining() {
-  try {
-    await fetch("/api/train_stop", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({}),
-    });
-  } catch (err) {
-    console.error("Stop training error:", err);
-  }
-}
-
-async function resetTraining() {
-  if (currentStatus === "running") {
-    if (!confirm("Training is currently in progress. Reset session anyway?")) return;
-  }
-  try {
-    await fetch("/api/reset", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({}),
-    });
-    lastLogIdx = 0;
-    historyData = [];
-    clearLogs();
-    fetchInitialStatus();
-  } catch (err) {
-    console.error("Reset error:", err);
-  }
-}
-
-async function testPolicyInference() {
-  const task = document.getElementById("eval-task")?.value || "matmul";
-  const size = parseInt(document.getElementById("eval-size")?.value || "2048");
-  const btn = document.getElementById("btn-eval");
-  const resultBox = document.getElementById("eval-result-box");
-
-  if (btn) {
-    btn.disabled = true;
-    btn.textContent = "Inferring...";
-  }
-
-  try {
-    const res = await fetch("/api/test_policy", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ task, size }),
-    });
-    const data = await res.json();
-    if (data.success && data.result) {
-      renderPolicyDecision(data.result);
-      if (resultBox) resultBox.style.display = "block";
-    } else {
-      alert("Policy inference failed: " + (data.error || "Unknown error"));
-    }
-  } catch (err) {
-    alert("Error executing policy test: " + err);
-  } finally {
-    if (btn) {
-      btn.disabled = false;
-      btn.innerHTML = "<span>⚡ Test Policy</span>";
-    }
-  }
-}
-
-function renderPolicyDecision(result) {
-  setElemText("eval-speedup", `${result.predicted_speedup}x`);
-  const labels = result.node_labels || {};
-  const devText = (result.selected_gpus || []).map(g => labels[g] || `GPU ${g}`).join(", ") || "GPU 0";
-  setElemText("eval-devices", devText);
-  setElemText("eval-chunk", result.chunk_size || "Default");
-  setElemText("eval-comm", result.comm_path || "P2P_DIRECT");
-
-  const gateBadge = document.getElementById("eval-gate1-badge");
-  if (gateBadge) {
-    if (result.gate1_approved) {
-      gateBadge.className = "badge-gate-pass";
-      gateBadge.textContent = "Gate 1: Approved (Feasible)";
-    } else {
-      gateBadge.className = "status-tag tag-warning";
-      gateBadge.textContent = "Gate 1: Fallback (" + (result.gate1_reason || "Masked") + ")";
-    }
-  }
-
-  // Render distribution bar
-  const distBar = document.getElementById("eval-dist-bar");
-  if (distBar && result.work_distribution) {
-    distBar.innerHTML = "";
-    const shares = result.work_distribution;
-    const gpus = result.selected_gpus || [];
-
-    shares.forEach((share, idx) => {
-      const slice = document.createElement("div");
-      slice.className = "dist-slice";
-      const pct = (share * 100).toFixed(1);
-      slice.style.width = `${pct}%`;
-      slice.style.backgroundColor = GPU_PALETTE[idx % GPU_PALETTE.length];
-      const gId = gpus[idx] ?? idx;
-      const label = labels[gId] ? labels[gId].replace("GPU ", "G") : `GPU${gId}`;
-      slice.textContent = `${label}: ${pct}%`;
-      slice.title = `${labels[gId] || 'GPU ' + gId}: ${share * 100}% workload share`;
-      distBar.appendChild(slice);
-    });
-  }
-}
-
-// ---------------------------------------------------------------------------
-// THEME & SIDEBAR STATE MANAGEMENT (Shopeers Glass UX)
-// ---------------------------------------------------------------------------
+/* ==========================================================================
+   THEME, SIDEBAR & NAVIGATION
+   ========================================================================== */
 function initTheme() {
   const saved = localStorage.getItem("gpuhive-theme") || "light";
   document.documentElement.setAttribute("data-theme", saved);
 }
 
 function toggleTheme() {
-  const current = document.documentElement.getAttribute("data-theme") || "light";
-  const next = current === "dark" ? "light" : "dark";
+  const cur = document.documentElement.getAttribute("data-theme") || "light";
+  const next = cur === "dark" ? "light" : "dark";
   document.documentElement.setAttribute("data-theme", next);
   localStorage.setItem("gpuhive-theme", next);
-  logConsole(`[Theme] Switched to ${next === "dark" ? "Obsidian Dark Glass" : "Light Professional"} mode.`);
   renderAllCharts();
+  if (lastHardwareData) renderFleetTopologySvg(lastHardwareData);
+  renderExperimentComparison();
 }
 
 function toggleSidebar() {
-  const sidebar = document.getElementById("sidebar");
-  if (!sidebar) return;
-  sidebar.classList.toggle("collapsed");
+  document.getElementById("sidebar")?.classList.toggle("collapsed");
 }
 
-function initSidebar() {
-  const sidebar = document.getElementById("sidebar");
-  if (sidebar) {
-    sidebar.classList.remove("collapsed");
-    try { localStorage.removeItem("gpuhive-sidebar-collapsed"); } catch (e) {}
-  }
+function openMobileSidebar() {
+  document.getElementById("sidebar")?.classList.add("mobile-open");
+  document.getElementById("sidebar-backdrop")?.classList.add("open");
 }
 
-// ---------------------------------------------------------------------------
-// FOCUSED TAB VIEW SWITCHER (Single Active Pane, Zero Clutter)
-// ---------------------------------------------------------------------------
+function closeMobileSidebar() {
+  document.getElementById("sidebar")?.classList.remove("mobile-open");
+  document.getElementById("sidebar-backdrop")?.classList.remove("open");
+}
+
 function switchTrainingTab(tabId, ev) {
   if (ev) ev.preventDefault();
+  if (tabId === "stepper") tabId = "config";
+  if (tabId === "metrics") tabId = "curves";
+  const valid = ["config", "curves", "experiments", "eval", "fleet", "console"];
+  if (!valid.includes(tabId)) tabId = "config";
 
-  const validTabs = ["config", "stepper", "curves", "metrics", "eval", "fleet", "console"];
-  if (!validTabs.includes(tabId)) {
-    tabId = "config";
-  }
-
-  // 1. Switch active view pane
-  validTabs.forEach(id => {
-    const view = document.getElementById(`view-${id}`);
-    if (view) {
-      if (id === tabId) {
-        view.classList.add("active");
-      } else {
-        view.classList.remove("active");
-      }
-    }
+  valid.forEach(id => {
+    document.getElementById(`view-${id}`)?.classList.toggle("active", id === tabId);
+    document.getElementById(`nav-item-${id}`)?.classList.toggle("active", id === tabId);
   });
 
-  // 2. Switch active top view-tab-pill
-  validTabs.forEach(id => {
-    const btn = document.getElementById(`tab-btn-${id}`);
-    if (btn) {
-      if (id === tabId) {
-        btn.classList.add("active");
-      } else {
-        btn.classList.remove("active");
-      }
-    }
-  });
-
-  // 3. Switch active sidebar nav item
-  validTabs.forEach(id => {
-    const navItem = document.getElementById(`nav-item-${id}`);
-    if (navItem) {
-      if (id === tabId) {
-        navItem.classList.add("active");
-      } else {
-        navItem.classList.remove("active");
-      }
-    }
-  });
-
+  const meta = VIEW_META[tabId] || VIEW_META.config;
+  setText("header-page-title", meta.title);
+  setText("header-page-subtitle", meta.subtitle);
   localStorage.setItem("gpuhive-training-active-tab", tabId);
+  closeMobileSidebar();
 
-  // Tab-specific responsive layout updates
-  if (tabId === "curves") {
-    setTimeout(renderAllCharts, 60);
-  } else if (tabId === "console") {
-    setTimeout(scrollConsoleToBottom, 50);
+  if (tabId === "curves") setTimeout(renderAllCharts, 40);
+  else if (tabId === "experiments") loadExperiments();
+  else if (tabId === "fleet" && lastHardwareData) setTimeout(() => renderFleetTopologySvg(lastHardwareData), 40);
+  else if (tabId === "console") setTimeout(scrollConsoleToBottom, 40);
+}
+
+/* ==========================================================================
+   INITIAL STATUS & POLLING
+   ========================================================================== */
+async function fetchInitialStatus() {
+  try {
+    const res = await fetch("/api/status", { cache: "no-store" });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    hideBanner();
+
+    if (data.hardware) {
+      lastHardwareData = data.hardware;
+      renderHardwareInfo(data.hardware);
+      renderFleetTopologySvg(data.hardware);
+      renderFleetCards(data.hardware);
+    }
+
+    if (data.presets && Array.isArray(data.presets)) {
+      syncPresetsDropdown(data.presets);
+    }
+
+    if (data.active_policy) {
+      renderActivePolicy(data.active_policy);
+    }
+
+    if (data.experiments_count !== undefined) {
+      setText("nav-badge-exp", String(data.experiments_count));
+    }
+
+    if (data.training) {
+      applyTrainingState(data.training);
+      if (Array.isArray(data.training.logs) && data.training.logs.length > rawLogs.length) {
+        rawLogs = [...data.training.logs];
+        lastLogIdx = rawLogs.length;
+        renderFilteredLogs();
+      }
+    }
+  } catch (err) {
+    showBanner(`Unable to connect to Training Studio API (${err.message}).`);
+    const pill = document.getElementById("header-cluster-pill");
+    if (pill) pill.className = "pill pill-err";
+    setText("gpu-info-text", "Disconnected");
+    const sbPill = document.getElementById("sidebar-conn-pill");
+    if (sbPill) sbPill.className = "pill pill-err";
+    setText("sidebar-conn-text", "Offline");
   }
 }
 
-function logConsole(msg) {
-  appendLogs([msg]);
+async function pollProgress() {
+  try {
+    const res = await fetch(`/api/train_progress?from_log=${lastLogIdx}`, { cache: "no-store" });
+    if (!res.ok) return;
+    const data = await res.json();
+    applyTrainingState(data);
+
+    if (Array.isArray(data.new_logs) && data.new_logs.length > 0) {
+      rawLogs.push(...data.new_logs);
+      lastLogIdx = data.log_count ?? rawLogs.length;
+      renderFilteredLogs();
+    }
+  } catch (_) {}
+}
+
+function syncPresetsDropdown(presets) {
+  const sel = document.getElementById("cfg-machine");
+  if (!sel) return;
+  const currentVal = sel.value;
+  const labels = {
+    "cluster-fleet-3node": "cluster-fleet-3node (Live 3-Node Cluster)",
+    "hetero-4": "hetero-4 (Heterogeneous 4-GPU Profile)",
+    "uni-server-2gpu": "uni-server-2gpu (2-GPU Server)",
+    "uni-server-1gpu": "uni-server-1gpu (1-GPU Server)",
+    "extreme-8": "extreme-8 (8-GPU Cluster Profile)",
+    "auto": "auto (Live Detected Hardware)"
+  };
+  sel.innerHTML = presets.map(p => `<option value="${escHtml(p)}">${escHtml(labels[p] || p)}</option>`).join("");
+  if (presets.includes(currentVal)) sel.value = currentVal;
+}
+
+/* ==========================================================================
+   HARDWARE & FLEET RENDERING (100% REAL TELEMETRY)
+   ========================================================================== */
+function stateMeta(state) {
+  switch (state) {
+    case "busy": return { label: "Busy", pill: "pill-warn", color: "#d97706" };
+    case "offline": return { label: "Disconnected", pill: "pill-offline", color: "#64748b" };
+    default: return { label: "Connected", pill: "pill-ok", color: "#059669" };
+  }
+}
+
+function renderHardwareInfo(hw) {
+  const cudaStr = hw.cuda_version && hw.cuda_version !== "unavailable" && hw.cuda_version !== "N/A"
+    ? `CUDA ${hw.cuda_version}`
+    : "CPU Mode";
+  const drvStr = hw.driver_version && hw.driver_version !== "unavailable" && hw.driver_version !== "N/A"
+    ? `Driver ${hw.driver_version}`
+    : "No NVML";
+
+  const dev0 = (hw.devices || [])[0];
+  const shortModel = dev0 ? dev0.name.replace(/NVIDIA (GeForce )?/i, "") : "No GPU Detected";
+  const vramGb = dev0 ? `${(dev0.vram_total_mb / 1024).toFixed(0)} GB` : "0 GB";
+
+  setText("sidebar-gpu-model", shortModel);
+  setText("sidebar-gpu-specs", `${vramGb} • ${cudaStr} • ${drvStr}`);
+
+  const sbPill = document.getElementById("sidebar-conn-pill");
+  if (sbPill) sbPill.className = "pill pill-ok";
+  setText("sidebar-conn-text", "Online");
+
+  const cluster = hw.cluster;
+  const headerPill = document.getElementById("header-cluster-pill");
+  const fleetBadge = document.getElementById("fleet-status-badge");
+
+  if (cluster && cluster.is_multi_node) {
+    const on = cluster.online_nodes || 0;
+    const tot = cluster.total_nodes || 0;
+    const off = cluster.offline_nodes || 0;
+    setText("nav-badge-fleet", `${on}/${tot}`);
+    setText("gpu-info-text", `${on}/${tot} Nodes (${Math.round((cluster.total_fleet_vram_mb || 0) / 1024)} GB)`);
+    if (headerPill) headerPill.className = off > 0 ? "pill pill-warn" : "pill pill-ok";
+    if (fleetBadge) {
+      fleetBadge.className = off > 0 ? "pill pill-warn" : "pill pill-ok";
+      fleetBadge.textContent = `${on}/${tot} Online${off > 0 ? ` • ${off} Disconnected` : ""}`;
+    }
+  } else {
+    setText("nav-badge-fleet", `${(hw.devices || []).length} GPU`);
+    setText("gpu-info-text", `${shortModel} (${vramGb})`);
+    if (headerPill) headerPill.className = hw.has_real_gpu ? "pill pill-ok" : "pill pill-warn";
+    if (fleetBadge) {
+      fleetBadge.className = "pill pill-info";
+      fleetBadge.textContent = hw.has_real_gpu ? "Single-Node CUDA" : "Simulated Profile";
+    }
+  }
+}
+
+function renderFleetTopologySvg(hw) {
+  const container = document.getElementById("fleet-topology-svg");
+  if (!container || !hw) return;
+
+  const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+  const surface = isDark ? "#111a2e" : "#ffffff";
+  const border = isDark ? "#2d3f5e" : "#cbd5e1";
+  const textPrimary = isDark ? "#f1f5f9" : "#0f172a";
+  const textMuted = isDark ? "#94a3b8" : "#64748b";
+  const pillBg = isDark ? "#18233a" : "#f1f5f9";
+
+  const nodes = (hw.cluster && Array.isArray(hw.cluster.nodes) && hw.cluster.nodes.length)
+    ? hw.cluster.nodes
+    : [{
+        name: "local-host", host: "127.0.0.1", port: 8081, is_local: true, online: true, state: "connected",
+        ping_ms: 0.0, network_gbps: 12.0, gpus: hw.devices || []
+      }];
+
+  const master = nodes.find(n => n.is_local) || nodes[0];
+  const workers = nodes.filter(n => n !== master);
+
+  const W = 820;
+  const H = Math.max(195, workers.length * 84 + 32);
+  const mX = 36, mY = H / 2 - 40, mW = 240, mH = 80;
+  const wX = 530, wW = 250, wH = 70;
+  const masterMeta = stateMeta(master.state || (master.online ? "connected" : "offline"));
+  const masterGpu = (master.gpus && master.gpus[0]) || null;
+
+  let linksSvg = "";
+  let workersSvg = "";
+
+  if (!workers.length) {
+    workersSvg = `
+      <rect x="${wX}" y="${H / 2 - 34}" width="${wW}" height="68" rx="10" fill="${surface}" stroke="${border}" stroke-dasharray="5,4" />
+      <text x="${wX + wW / 2}" y="${H / 2 - 4}" text-anchor="middle" fill="${textMuted}" font-size="12" font-weight="600">Single-Node Training Host</text>
+      <text x="${wX + wW / 2}" y="${H / 2 + 14}" text-anchor="middle" fill="${textMuted}" font-size="10.5">Simulation + local calibration</text>
+    `;
+  } else {
+    const spacing = H / workers.length;
+    workers.forEach((w, i) => {
+      const wy = Math.round(spacing * i + (spacing - wH) / 2);
+      const sm = stateMeta(w.state || (w.online ? "connected" : "offline"));
+      const g = (w.gpus && w.gpus[0]) || null;
+      const sx = mX + mW, sy = mY + mH / 2, ex = wX, ey = wy + wH / 2, mx = (sx + ex) / 2;
+      const dash = w.online ? "" : 'stroke-dasharray="6,5"';
+      const label = w.online ? `${w.ping_ms ?? 0} ms • ${w.network_gbps || 1} Gbps` : "DISCONNECTED";
+
+      linksSvg += `
+        <path d="M ${sx} ${sy} C ${mx} ${sy}, ${mx} ${ey}, ${ex} ${ey}" fill="none" stroke="${sm.color}" stroke-width="${w.online ? 2 : 1.5}" ${dash} />
+        <rect x="${mx - 68}" y="${(sy + ey) / 2 - 10}" width="136" height="20" rx="10" fill="${pillBg}" stroke="${border}" />
+        <text x="${mx}" y="${(sy + ey) / 2 + 3.5}" text-anchor="middle" fill="${w.online ? textPrimary : sm.color}" font-size="10" font-family="JetBrains Mono, monospace" font-weight="600">${escHtml(label)}</text>
+      `;
+
+      const gpuLine = w.online && g
+        ? `${g.name.replace(/NVIDIA (GeForce )?/i, "")} • ${g.util_pct ?? 0}% • ${(g.vram_used_mb / 1024).toFixed(1)}/${(g.vram_total_mb / 1024).toFixed(0)} GB`
+        : "Worker unreachable on port " + (w.port || 8765);
+
+      workersSvg += `
+        <rect x="${wX}" y="${wy}" width="${wW}" height="${wH}" rx="10" fill="${surface}" stroke="${sm.color}" stroke-width="1.5" opacity="${w.online ? 1 : 0.78}" />
+        <circle cx="${wX + 15}" cy="${wy + 19}" r="4.5" fill="${sm.color}" />
+        <text x="${wX + 26}" y="${wy + 23}" fill="${textPrimary}" font-size="12.5" font-weight="700">${escHtml(w.name)}</text>
+        <text x="${wX + wW - 12}" y="${wy + 23}" text-anchor="end" fill="${sm.color}" font-size="10" font-weight="700">${sm.label.toUpperCase()}</text>
+        <text x="${wX + 14}" y="${wy + 41}" fill="${textMuted}" font-size="10.5" font-family="JetBrains Mono, monospace">${escHtml(w.host)}:${w.port || 8765}</text>
+        <text x="${wX + 14}" y="${wy + 57}" fill="${textMuted}" font-size="10.5" font-family="JetBrains Mono, monospace">${escHtml(gpuLine.slice(0, 36))}</text>
+      `;
+    });
+  }
+
+  const mGpuLine = masterGpu
+    ? `${masterGpu.name.replace(/NVIDIA (GeForce )?/i, "")} • ${masterGpu.util_pct ?? 0}%`
+    : "Coordinator";
+
+  container.innerHTML = `
+    <svg class="topology-svg" viewBox="0 0 ${W} ${H}" style="height:${H}px;">
+      ${linksSvg}
+      <rect x="${mX}" y="${mY}" width="${mW}" height="${mH}" rx="11" fill="${surface}" stroke="#4f46e5" stroke-width="2" />
+      <circle cx="${mX + 15}" cy="${mY + 20}" r="4.5" fill="${masterMeta.color}" />
+      <text x="${mX + 27}" y="${mY + 24}" fill="${textPrimary}" font-size="13" font-weight="800">${escHtml(master.name)}</text>
+      <text x="${mX + mW - 12}" y="${mY + 23}" text-anchor="end" fill="#4f46e5" font-size="10" font-weight="700">MASTER</text>
+      <text x="${mX + 14}" y="${mY + 44}" fill="${textMuted}" font-size="10.5" font-family="JetBrains Mono, monospace">${escHtml(master.host)} • PPO Trainer</text>
+      <text x="${mX + 14}" y="${mY + 62}" fill="${textPrimary}" font-size="10.5" font-family="JetBrains Mono, monospace">${escHtml(mGpuLine.slice(0, 34))}</text>
+    </svg>
+  `;
+}
+
+function renderFleetCards(hw) {
+  const grid = document.getElementById("fleet-nodes-grid");
+  if (!grid || !hw) return;
+
+  const nodes = (hw.cluster && Array.isArray(hw.cluster.nodes) && hw.cluster.nodes.length)
+    ? hw.cluster.nodes
+    : [{
+        name: "local-host", host: "127.0.0.1", port: 8081, is_local: true, online: true, state: "connected",
+        ping_ms: 0.0, network_gbps: 12.0, gpus: hw.devices || []
+      }];
+
+  grid.innerHTML = nodes.map(node => {
+    const st = node.state || (node.online ? "connected" : "offline");
+    const sm = stateMeta(st);
+    const gpusHtml = !node.online
+      ? `<div class="gpu-box" style="border-style:dashed;">
+           <div style="font-size:12px; font-weight:600; color:var(--text-muted);">Worker Disconnected</div>
+           <div style="font-size:11.5px; color:var(--text-muted);">No telemetry from <code>${escHtml(node.host)}:${node.port || 8765}</code>. Training &amp; inference use online nodes only.</div>
+         </div>`
+      : (node.gpus || []).map(g => {
+          const totMb = Number(g.vram_total_mb || 0);
+          const usedMb = Number(g.vram_used_mb || 0);
+          const freeMb = Number(g.vram_free_mb || Math.max(0, totMb - usedMb));
+          const vramPct = totMb > 0 ? Math.round((usedMb / totMb) * 100) : 0;
+          const util = Math.max(0, Math.min(100, Number(g.util_pct ?? g.utilization_pct ?? 0)));
+          const temp = Number(g.temp_c ?? g.temperature_c ?? 0);
+          return `
+            <div class="gpu-box">
+              <div style="display:flex; justify-content:space-between; align-items:center; font-size:12px; font-weight:600;">
+                <span>GPU ${g.id}: ${escHtml(g.name.replace(/NVIDIA (GeForce )?/i, ""))}</span>
+                <span class="pill pill-mono" style="padding:1px 7px; font-size:10.5px;">${temp > 0 ? temp + "°C" : "--°C"}</span>
+              </div>
+              <div class="metric-bar-row">
+                <div class="metric-bar-label"><span>GPU Utilization</span><span>${util}%</span></div>
+                <div class="bar-track"><div class="bar-fill bar-fill-green" style="width:${util}%;"></div></div>
+              </div>
+              <div class="metric-bar-row">
+                <div class="metric-bar-label"><span>VRAM (${(usedMb / 1024).toFixed(1)} / ${(totMb / 1024).toFixed(1)} GB)</span><span>${(freeMb / 1024).toFixed(1)} GB free (${vramPct}%)</span></div>
+                <div class="bar-track"><div class="bar-fill ${vramPct >= 90 ? "bar-fill-red" : "bar-fill-blue"}" style="width:${vramPct}%;"></div></div>
+              </div>
+            </div>
+          `;
+        }).join("");
+
+    return `
+      <article class="node-card state-${escHtml(st)}">
+        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+          <div>
+            <div style="display:flex; align-items:center; gap:7px;">
+              <strong style="font-size:14px;">${escHtml(node.name)}</strong>
+              <span class="pill ${node.is_local ? "pill-accent" : "pill-offline"}" style="padding:1px 7px; font-size:10px;">${node.is_local ? "Master" : "Worker"}</span>
+            </div>
+            <div class="mono" style="font-size:11px; color:var(--text-muted);">${escHtml(node.host)}:${node.port || 8765} • RTT ${node.online ? `${node.ping_ms ?? 0} ms` : "timeout"}</div>
+          </div>
+          <span class="pill ${sm.pill}" style="padding:2px 8px; font-size:11px;"><span class="status-dot"></span> ${sm.label}</span>
+        </div>
+        ${gpusHtml}
+      </article>
+    `;
+  }).join("");
+}
+
+/* ==========================================================================
+   TRAINING STATE, STEPPER & ACTIVE POLICY
+   ========================================================================== */
+function renderActivePolicy(pol) {
+  if (!pol || !pol.loaded) {
+    setText("pol-artefact-name", "None loaded");
+    const badge = document.getElementById("active-seal-badge");
+    if (badge) { badge.className = "pill pill-warn"; badge.textContent = "Not Sealed"; }
+    return;
+  }
+  setText("pol-artefact-name", pol.name || "--");
+  setText("pol-algorithm", pol.algorithm || "PPO");
+  setText("pol-timesteps", (pol.timesteps || 0).toLocaleString());
+  setText("pol-params", (pol.parameters || 0).toLocaleString());
+  setText("pol-sha256", pol.sha256_short || (pol.sha256 || "").slice(0, 12) || "--");
+  setText("pol-machine", pol.machine || "auto");
+
+  const badge = document.getElementById("active-seal-badge");
+  if (badge) {
+    badge.className = pol.sealed ? "pill pill-ok" : "pill pill-warn";
+    badge.textContent = pol.sealed ? "SHA-256 Verified" : "Unsealed";
+  }
+}
+
+function applyTrainingState(state) {
+  currentStatus = state.status || "idle";
+  const isRunning = currentStatus === "running";
+
+  const btnStart = document.getElementById("btn-start");
+  const btnStop = document.getElementById("btn-stop");
+  if (btnStart) btnStart.disabled = isRunning;
+  if (btnStop) btnStop.disabled = !isRunning;
+
+  const statusPill = document.getElementById("pipeline-status-pill");
+  const statusDot = document.getElementById("status-dot-indicator");
+  setText("pipeline-status-text", currentStatus.toUpperCase());
+  if (statusPill) {
+    if (isRunning) statusPill.className = "pill pill-accent";
+    else if (currentStatus === "completed") statusPill.className = "pill pill-ok";
+    else if (currentStatus === "error") statusPill.className = "pill pill-err";
+    else if (currentStatus === "stopped") statusPill.className = "pill pill-warn";
+    else statusPill.className = "pill pill-offline";
+  }
+  if (statusDot) statusDot.classList.toggle("pulse", isRunning);
+
+  setText("elapsed-time-pill", `Elapsed: ${Number(state.elapsed_seconds || 0).toFixed(1)}s`);
+
+  // Show real error banner if training failed
+  const errBox = document.getElementById("training-error-box");
+  if (errBox) {
+    if (state.error) {
+      setText("training-error-text", `Training error: ${state.error}`);
+      errBox.classList.add("visible");
+    } else {
+      errBox.classList.remove("visible");
+    }
+  }
+
+  // Update 4 stages
+  updateStageCard(1, state.stage1, s =>
+    s.status === "completed" ? `${s.samples} samples • loss ${s.loss} (${s.wall_seconds}s)`
+      : s.status === "running" ? `Epoch ${s.epochs} • loss ${s.loss}`
+      : s.status === "skipped" ? "Skipped" : "Heuristic teacher warmstart"
+  );
+  updateStageCard(2, state.stage2, s =>
+    s.status === "completed" || s.status === "running"
+      ? `${(s.timesteps || 0).toLocaleString()} / ${(s.total_steps || 0).toLocaleString()} steps • ${s.mean_speedup}x`
+      : s.status === "skipped" ? "Skipped" : "Cost-model PPO rollouts"
+  );
+  updateStageCard(3, state.stage3, s =>
+    s.status === "completed" || s.status === "running"
+      ? `${(s.timesteps || 0).toLocaleString()} / ${(s.total_steps || 0).toLocaleString()} steps (${s.wall_seconds}s)`
+      : s.status === "skipped" ? "Skipped (0 steps)" : "Real CUDA kernel calibration"
+  );
+  updateStageCard(4, state.stage4, s =>
+    s.status === "completed" ? `${s.artefact_name} (${(s.sha256 || "").slice(0, 10)}…)`
+      : s.status === "running" ? "Verifying Gate 1 & writing SHA-256 seal…" : "SHA-256 artefact verification"
+  );
+
+  // Metrics & KPIs
+  const m = state.metrics || {};
+  setText("stat-timesteps", Number(m.timesteps || 0).toLocaleString());
+  setText("kpi-iter-pill", `It ${m.iteration || 0}`);
+  setText("stat-wall-meta", `Wall time: ${Number(state.elapsed_seconds || m.wall_seconds || 0).toFixed(1)}s`);
+  setText("stat-reward", historyData.length || m.timesteps ? Number(m.mean_reward || 0).toFixed(3) : "--");
+  setText("stat-speedup", historyData.length || m.timesteps ? `${Number(m.mean_speedup || 1).toFixed(2)}x` : "--");
+  setText("stat-devices-meta", `Avg active GPUs: ${Number(m.active_devices || 0).toFixed(1)} / ${m.max_devices || "--"}`);
+  setText("stat-loss", historyData.length || m.timesteps ? Number(m.policy_loss || 0).toFixed(4) : "--");
+  setText("stat-entropy-meta", `Val loss: ${Number(m.value_loss || 0).toFixed(4)} • Entropy: ${Number(m.entropy || 0).toFixed(3)}`);
+
+  setText("diag-ploss", Number(m.policy_loss || 0).toFixed(4));
+  setText("diag-vloss", Number(m.value_loss || 0).toFixed(4));
+  setText("diag-entropy", Number(m.entropy || 0).toFixed(4));
+  setText("diag-srate", `${Number(m.single_rate || 0).toFixed(1)}%`);
+  setText("diag-devs", `${Number(m.active_devices || 0).toFixed(2)} / ${m.max_devices || "--"}`);
+  setText("diag-lr", String(m.learning_rate || 0.0003));
+  setText("diag-gate1-pill", `Gate 1 Feasibility: ${Number(m.gate1_pass_rate ?? 100).toFixed(1)}%`);
+
+  if (Array.isArray(state.history)) {
+    const changed = state.history.length !== historyData.length || isRunning;
+    historyData = state.history;
+    setText("curves-points-pill", `${historyData.length} rollout checkpoints`);
+    if (changed) renderAllCharts();
+  }
+
+  if (state.stage4 && state.stage4.status === "completed" && state.stage4.sha256) {
+    setText("pol-artefact-name", state.stage4.artefact_name || "policy_studio_latest.npz");
+    setText("pol-sha256", state.stage4.sha256.slice(0, 12));
+  }
+}
+
+function updateStageCard(num, stageObj, metaFn) {
+  if (!stageObj) return;
+  const card = document.getElementById(`stage-card-${num}`);
+  const badge = document.getElementById(`stage-status-${num}`);
+  const bar = document.getElementById(`stage-bar-${num}`);
+  const meta = document.getElementById(`stage-meta-${num}`);
+  const st = stageObj.status || "pending";
+
+  if (card) card.className = `stage-card ${st}`;
+  if (badge) {
+    badge.className = `pill ${st === "completed" ? "pill-ok" : (st === "running" ? "pill-accent" : "pill-offline")}`;
+    badge.textContent = st.charAt(0).toUpperCase() + st.slice(1);
+  }
+  const pct = st === "completed" ? 100 : (st === "running" ? Math.max(8, Number(stageObj.progress || 0)) : 0);
+  if (bar) bar.style.width = `${pct}%`;
+  if (meta) meta.textContent = metaFn(stageObj);
+}
+
+/* ==========================================================================
+   TRAINING CONTROLS
+   ========================================================================== */
+async function startTraining() {
+  const payload = {
+    machine: document.getElementById("cfg-machine")?.value || "hetero-4",
+    pretrain_steps: parseInt(document.getElementById("cfg-pretrain-steps")?.value || "4000", 10),
+    envs: parseInt(document.getElementById("cfg-envs")?.value || "4", 10),
+    lr: parseFloat(document.getElementById("cfg-lr")?.value || "0.0003"),
+    finetune_steps: parseInt(document.getElementById("cfg-finetune-steps")?.value || "0", 10),
+    clone: Boolean(document.getElementById("cfg-clone")?.checked),
+    clone_samples: parseInt(document.getElementById("cfg-clone-samples")?.value || "1024", 10),
+    clone_epochs: parseInt(document.getElementById("cfg-clone-epochs")?.value || "8", 10)
+  };
+
+  try {
+    const res = await fetch("/api/train_start", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (!data.success) {
+      showBanner(data.message || "Could not start training.");
+      return;
+    }
+    hideBanner();
+    lastLogIdx = 0;
+    rawLogs = [];
+    renderFilteredLogs();
+    pollProgress();
+  } catch (err) {
+    showBanner(`Failed to start training: ${err.message}`);
+  }
+}
+
+async function stopTraining() {
+  try {
+    await fetch("/api/train_stop", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+  } catch (err) {
+    showBanner(`Stop request failed: ${err.message}`);
+  }
+}
+
+async function resetTraining() {
+  if (currentStatus === "running" && !confirm("Training is running. Stop and reset session?")) return;
+  try {
+    await fetch("/api/reset", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    lastLogIdx = 0;
+    rawLogs = [];
+    historyData = [];
+    renderFilteredLogs();
+    renderAllCharts();
+    fetchInitialStatus();
+  } catch (err) {
+    showBanner(`Reset failed: ${err.message}`);
+  }
+}
+
+/* ==========================================================================
+   INTERACTIVE HIDPI CANVAS CHARTS WITH HOVER TOOLTIPS
+   ========================================================================== */
+function drawInteractiveChart(canvasId, tipId, seriesList, emptyText) {
+  const canvas = document.getElementById(canvasId);
+  const tip = document.getElementById(tipId);
+  if (!canvas) return;
+  const wrap = canvas.parentElement;
+  const width = Math.max(260, wrap.clientWidth - 24);
+  const height = Math.max(170, wrap.clientHeight - 20);
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = width * dpr;
+  canvas.height = height * dpr;
+
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+  const gridCol = isDark ? "#23324d" : "#e2e8f0";
+  const textCol = isDark ? "#94a3b8" : "#64748b";
+
+  ctx.clearRect(0, 0, width, height);
+
+  if (!historyData || historyData.length < 2) {
+    ctx.fillStyle = textCol;
+    ctx.font = "12px 'Plus Jakarta Sans', sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(emptyText || "Start a training run to record live PPO curves", width / 2, height / 2);
+    canvas._chartMeta = null;
+    return;
+  }
+
+  const padL = 48, padR = 16, padT = 14, padB = 26;
+  const cw = width - padL - padR;
+  const ch = height - padT - padB;
+
+  const allVals = seriesList.flatMap(s => historyData.map(d => Number(d[s.key] ?? 0)));
+  let minV = Math.min(...allVals);
+  let maxV = Math.max(...allVals);
+  if (minV === maxV) { minV -= 0.5; maxV += 0.5; }
+  const margin = (maxV - minV) * 0.1;
+  minV -= margin;
+  maxV += margin;
+
+  const getX = (i) => padL + (i / Math.max(1, historyData.length - 1)) * cw;
+  const getY = (v) => padT + ch - ((v - minV) / (maxV - minV)) * ch;
+
+  // Grid & Y labels
+  ctx.strokeStyle = gridCol;
+  ctx.lineWidth = 1;
+  ctx.fillStyle = textCol;
+  ctx.font = "10px 'JetBrains Mono', monospace";
+  ctx.textAlign = "right";
+  for (let g = 0; g <= 4; g++) {
+    const frac = g / 4;
+    const y = padT + ch * (1 - frac);
+    const val = minV + (maxV - minV) * frac;
+    ctx.beginPath();
+    ctx.setLineDash([3, 3]);
+    ctx.moveTo(padL, y);
+    ctx.lineTo(width - padR, y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillText(val.toFixed(Math.abs(maxV) >= 10 ? 1 : 2), padL - 6, y + 3);
+  }
+
+  // X axis labels
+  ctx.textAlign = "center";
+  const xTicks = [0, Math.floor((historyData.length - 1) / 2), historyData.length - 1];
+  xTicks.forEach(idx => {
+    const step = historyData[idx]?.step ?? idx;
+    const lbl = step >= 1000 ? `${(step / 1000).toFixed(1)}k` : String(step);
+    ctx.fillText(lbl, getX(idx), height - 8);
+  });
+
+  // Series lines
+  seriesList.forEach(s => {
+    ctx.beginPath();
+    ctx.strokeStyle = s.color;
+    ctx.lineWidth = 2.2;
+    ctx.lineJoin = "round";
+    historyData.forEach((pt, i) => {
+      const x = getX(i);
+      const y = getY(Number(pt[s.key] ?? 0));
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+  });
+
+  canvas._chartMeta = { padL, padR, padT, ch, cw, seriesList, tip };
+  if (!canvas._hoverBound) {
+    canvas._hoverBound = true;
+    canvas.addEventListener("mousemove", (e) => {
+      const meta = canvas._chartMeta;
+      if (!meta || !historyData.length || !meta.tip) return;
+      const rect = canvas.getBoundingClientRect();
+      const mx = e.clientX - rect.left;
+      const frac = Math.max(0, Math.min(1, (mx - meta.padL) / Math.max(1, meta.cw)));
+      const idx = Math.round(frac * (historyData.length - 1));
+      const pt = historyData[idx];
+      if (!pt) return;
+      const lines = [`Step ${Number(pt.step || 0).toLocaleString()}`];
+      meta.seriesList.forEach(s => {
+        lines.push(`${s.label}: ${Number(pt[s.key] ?? 0).toFixed(s.digits ?? 3)}${s.unit || ""}`);
+      });
+      meta.tip.innerHTML = lines.map(escHtml).join("<br>");
+      meta.tip.style.display = "block";
+      meta.tip.style.left = `${Math.min(rect.width - 145, Math.max(8, mx + 12))}px`;
+      meta.tip.style.top = "12px";
+    });
+    canvas.addEventListener("mouseleave", () => {
+      const meta = canvas._chartMeta;
+      if (meta?.tip) meta.tip.style.display = "none";
+    });
+  }
+}
+
+function renderAllCharts() {
+  const last = historyData[historyData.length - 1];
+  setText("badge-chart-reward", last ? `${Number(last.reward).toFixed(3)}` : "--");
+  setText("badge-chart-speedup", last ? `${Number(last.speedup).toFixed(2)}x` : "--");
+
+  drawInteractiveChart("chart-reward", "tip-reward", [
+    { key: "reward", label: "Reward", color: "#059669", digits: 3 }
+  ]);
+  drawInteractiveChart("chart-speedup", "tip-speedup", [
+    { key: "speedup", label: "Speedup", color: "#2563eb", digits: 2, unit: "x" }
+  ]);
+  drawInteractiveChart("chart-loss", "tip-loss", [
+    { key: "policy_loss", label: "Policy Loss", color: "#4f46e5", digits: 4 },
+    { key: "value_loss", label: "Value Loss", color: "#d97706", digits: 4 }
+  ]);
+  drawInteractiveChart("chart-entropy", "tip-entropy", [
+    { key: "entropy", label: "Entropy", color: "#059669", digits: 4 },
+    { key: "single_rate", label: "Fallback", color: "#dc2626", digits: 1, unit: "%" }
+  ]);
+}
+
+/* ==========================================================================
+   EXPERIMENTS & SIDE-BY-SIDE COMPARISON (REAL /api/experiments)
+   ========================================================================== */
+async function loadExperiments() {
+  const wrap = document.getElementById("experiments-table-wrap");
+  if (!wrap) return;
+  try {
+    const res = await fetch("/api/experiments", { cache: "no-store" });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    allExperiments = data.experiments || [];
+    setText("nav-badge-exp", String(allExperiments.length));
+    if (data.active_policy) renderActivePolicy(data.active_policy);
+
+    if (!allExperiments.length) {
+      wrap.innerHTML = `<div class="empty-state"><div class="empty-state-title">No saved checkpoints found on disk</div><div class="empty-state-desc">Run a training pipeline in Curriculum &amp; Setup to generate sealed policy artefacts.</div></div>`;
+      return;
+    }
+
+    wrap.innerHTML = `
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th style="width:36px;">Cmp</th>
+            <th>Run / Artefact</th>
+            <th>Profile</th>
+            <th>Timesteps</th>
+            <th>Final Reward</th>
+            <th>Speedup</th>
+            <th>Wall Time</th>
+            <th>SHA-256 Seal</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${allExperiments.map(exp => {
+            const checked = selectedExperimentIds.has(exp.id) ? "checked" : "";
+            const sealPill = exp.seal_verified === true
+              ? `<span class="pill pill-ok" style="padding:1px 7px; font-size:10.5px;">Verified</span>`
+              : (exp.seal_verified === false
+                  ? `<span class="pill pill-err" style="padding:1px 7px; font-size:10.5px;">Mismatch</span>`
+                  : `<span class="pill pill-offline" style="padding:1px 7px; font-size:10.5px;">No Seal</span>`);
+            return `
+              <tr>
+                <td><input type="checkbox" ${checked} onchange="toggleExperimentCompare('${escHtml(exp.id)}', this.checked)" aria-label="Compare ${escHtml(exp.run_name)}"></td>
+                <td>
+                  <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                    <strong style="color:var(--text-primary);">${escHtml(exp.run_name)}</strong>
+                    ${exp.is_active ? `<span class="pill pill-accent" style="padding:1px 6px; font-size:10px;">Active</span>` : ""}
+                  </div>
+                  <div class="mono" style="font-size:11px; color:var(--text-muted);">${escHtml(exp.filename)} • ${exp.size_kb} KB • ${escHtml(exp.sha256_short)}</div>
+                </td>
+                <td class="mono" style="font-size:11.5px;">${escHtml(exp.machine)}</td>
+                <td class="mono" style="font-weight:600;">${(exp.timesteps || 0).toLocaleString()}</td>
+                <td class="mono">${exp.final_reward !== null && exp.final_reward !== undefined ? Number(exp.final_reward).toFixed(3) : "--"}</td>
+                <td class="mono" style="color:var(--green); font-weight:700;">${exp.final_speedup !== null && exp.final_speedup !== undefined ? `${Number(exp.final_speedup).toFixed(2)}x` : "--"}</td>
+                <td class="mono">${exp.wall_seconds ? `${exp.wall_seconds}s` : "--"}</td>
+                <td>${sealPill}</td>
+              </tr>
+            `;
+          }).join("")}
+        </tbody>
+      </table>
+    `;
+    renderExperimentComparison();
+  } catch (err) {
+    wrap.innerHTML = `<div class="empty-state"><div class="empty-state-title">Failed to load experiments</div><div class="empty-state-desc">${escHtml(err.message)}</div></div>`;
+  }
+}
+
+function toggleExperimentCompare(expId, isChecked) {
+  if (isChecked) {
+    if (selectedExperimentIds.size >= 4) {
+      showBanner("Select up to 4 experiments at once for side-by-side comparison.");
+      loadExperiments();
+      return;
+    }
+    selectedExperimentIds.add(expId);
+  } else {
+    selectedExperimentIds.delete(expId);
+  }
+  setText("exp-selected-pill", `${selectedExperimentIds.size} selected for comparison`);
+  renderExperimentComparison();
+}
+
+function clearExperimentSelection() {
+  selectedExperimentIds.clear();
+  setText("exp-selected-pill", "0 selected for comparison");
+  loadExperiments();
+}
+
+function renderExperimentComparison() {
+  const card = document.getElementById("exp-compare-card");
+  const tbl = document.getElementById("exp-compare-table");
+  const chartWrap = document.getElementById("exp-compare-chart-wrap");
+  const svgWrap = document.getElementById("exp-compare-svg");
+  if (!card || !tbl) return;
+
+  const chosen = allExperiments.filter(e => selectedExperimentIds.has(e.id));
+  if (!chosen.length) {
+    card.style.display = "none";
+    return;
+  }
+  card.style.display = "block";
+
+  const rows = [
+    ["Algorithm", e => e.algorithm],
+    ["Target Profile", e => e.machine],
+    ["Timesteps", e => (e.timesteps || 0).toLocaleString()],
+    ["Parameters", e => (e.parameters || 0).toLocaleString()],
+    ["Learning Rate", e => e.lr ? String(e.lr) : "--"],
+    ["Final Reward", e => e.final_reward !== null && e.final_reward !== undefined ? Number(e.final_reward).toFixed(3) : "--"],
+    ["Final Speedup", e => e.final_speedup !== null && e.final_speedup !== undefined ? `${Number(e.final_speedup).toFixed(2)}x` : "--"],
+    ["Wall Time", e => e.wall_seconds ? `${e.wall_seconds}s` : "--"],
+    ["SHA-256 Seal", e => e.seal_verified === true ? "Verified" : (e.seal_verified === false ? "Mismatch" : "None")]
+  ];
+
+  tbl.innerHTML = `
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Metric</th>
+          ${chosen.map((e, i) => `<th><span class="status-dot" style="display:inline-block; color:${COMPARE_PALETTE[i % COMPARE_PALETTE.length]}; margin-right:6px;"></span>${escHtml(e.run_name)} (${escHtml(e.stage)})</th>`).join("")}
+        </tr>
+      </thead>
+      <tbody>
+        ${rows.map(([lbl, fn]) => `
+          <tr>
+            <td style="font-weight:600; color:var(--text-primary);">${escHtml(lbl)}</td>
+            ${chosen.map(e => `<td class="mono">${escHtml(fn(e))}</td>`).join("")}
+          </tr>
+        `).join("")}
+      </tbody>
+    </table>
+  `;
+
+  const withHistory = chosen.filter(e => Array.isArray(e.history) && e.history.length >= 2);
+  if (!withHistory.length || !chartWrap || !svgWrap) {
+    if (chartWrap) chartWrap.style.display = "none";
+    return;
+  }
+  chartWrap.style.display = "block";
+
+  const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+  const gridCol = isDark ? "#263348" : "#e2e8f0";
+  const labelCol = isDark ? "#94a3b8" : "#64748b";
+  const W = 720, H = 190, padL = 50, padR = 20, padT = 14, padB = 26;
+  const cw = W - padL - padR, ch = H - padT - padB;
+  const allRew = withHistory.flatMap(e => e.history.map(h => Number(h.reward || 0)));
+  let minR = Math.min(...allRew), maxR = Math.max(...allRew);
+  if (minR === maxR) { minR -= 0.5; maxR += 0.5; }
+
+  const paths = withHistory.map((e, idx) => {
+    const color = COMPARE_PALETTE[chosen.indexOf(e) % COMPARE_PALETTE.length];
+    const pts = e.history;
+    const d = pts.map((p, i) => {
+      const x = padL + (i / Math.max(1, pts.length - 1)) * cw;
+      const y = padT + ch - ((Number(p.reward || 0) - minR) / (maxR - minR)) * ch;
+      return `${i === 0 ? "M" : "L"} ${x.toFixed(1)} ${y.toFixed(1)}`;
+    }).join(" ");
+    return `<path d="${d}" fill="none" stroke="${color}" stroke-width="2.4" />`;
+  }).join("");
+
+  const grid = [0, 0.5, 1].map(f => {
+    const y = padT + ch * (1 - f);
+    const val = (minR + (maxR - minR) * f).toFixed(2);
+    return `
+      <line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="${gridCol}" stroke-dasharray="3,3" />
+      <text x="${padL - 8}" y="${y + 3}" fill="${labelCol}" font-size="10" text-anchor="end" font-family="JetBrains Mono, monospace">${val}</text>
+    `;
+  }).join("");
+
+  svgWrap.innerHTML = `
+    <svg viewBox="0 0 ${W} ${H}" style="width:100%; height:190px; display:block;">
+      ${grid}
+      ${paths}
+    </svg>
+  `;
+}
+
+/* ==========================================================================
+   POLICY PLAYGROUND (INFERENCE EVALUATION)
+   ========================================================================== */
+async function testPolicyInference() {
+  const task = document.getElementById("eval-task")?.value || "matmul";
+  const size = parseInt(document.getElementById("eval-size")?.value || "2048", 10);
+  const btn = document.getElementById("btn-eval");
+  if (btn) { btn.disabled = true; btn.textContent = "Evaluating…"; }
+
+  try {
+    const res = await fetch("/api/test_policy", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ task, size })
+    });
+    const data = await res.json();
+    if (!data.success || !data.result) {
+      showBanner(`Policy inference failed: ${data.error || "Unknown error"}`);
+      return;
+    }
+
+    const r = data.result;
+    const emptyEl = document.getElementById("eval-empty");
+    const box = document.getElementById("eval-result-box");
+    if (emptyEl) emptyEl.style.display = "none";
+    if (box) box.style.display = "flex";
+
+    setText("eval-speedup", `${r.predicted_speedup}x`);
+    const labels = r.node_labels || {};
+    const devText = (r.selected_gpus || []).map(g => labels[g] || `GPU ${g}`).join(", ") || "GPU 0";
+    setText("eval-devices", devText);
+    setText("eval-chunk", String(r.chunk_size || 1));
+    setText("eval-comm", String(r.comm_path || "auto"));
+
+    const gateBadge = document.getElementById("eval-gate1-badge");
+    if (gateBadge) {
+      gateBadge.className = r.gate1_approved ? "pill pill-ok" : "pill pill-warn";
+      gateBadge.textContent = r.gate1_approved ? "Gate 1: Approved (Feasible)" : `Gate 1: Fallback (${r.gate1_reason || "Masked"})`;
+    }
+
+    const bar = document.getElementById("eval-dist-bar");
+    if (bar && Array.isArray(r.work_distribution)) {
+      const gpus = r.selected_gpus || [];
+      bar.innerHTML = r.work_distribution.map((share, idx) => {
+        const pct = (Number(share) * 100).toFixed(1);
+        const gid = gpus[idx] ?? idx;
+        const lbl = labels[gid] || `GPU ${gid}`;
+        return `<div class="share-seg" style="width:${Math.max(8, pct)}%; background:${GPU_PALETTE[idx % GPU_PALETTE.length]};" title="${escHtml(lbl)}: ${pct}%">${escHtml(lbl.replace("GPU ", "G"))} ${pct}%</div>`;
+      }).join("");
+    }
+
+    inferenceHistory.unshift({
+      time: new Date().toLocaleTimeString(),
+      task: r.task,
+      size: r.size,
+      devices: devText,
+      split: (r.work_distribution || []).map(s => `${Math.round(s * 100)}%`).join(" / "),
+      speedup: `${r.predicted_speedup}x`,
+      gate1: r.gate1_approved
+    });
+    renderInferenceHistory();
+  } catch (err) {
+    showBanner(`Inference error: ${err.message}`);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "Evaluate Policy"; }
+  }
+}
+
+function renderInferenceHistory() {
+  const card = document.getElementById("eval-history-card");
+  const tbody = document.getElementById("eval-history-tbody");
+  if (!card || !tbody || !inferenceHistory.length) return;
+  card.style.display = "block";
+  tbody.innerHTML = inferenceHistory.slice(0, 10).map(item => `
+    <tr>
+      <td class="mono" style="font-size:11.5px; color:var(--text-muted);">${escHtml(item.time)}</td>
+      <td style="font-weight:600; color:var(--text-primary);">${escHtml(item.task)}</td>
+      <td class="mono">${escHtml(item.size)}</td>
+      <td class="mono" style="font-size:11.5px;">${escHtml(item.devices)}</td>
+      <td class="mono">${escHtml(item.split)}</td>
+      <td class="mono" style="color:var(--green); font-weight:700;">${escHtml(item.speedup)}</td>
+      <td><span class="pill ${item.gate1 ? "pill-ok" : "pill-warn"}" style="padding:1px 7px; font-size:10.5px;">${item.gate1 ? "Pass" : "Fallback"}</span></td>
+    </tr>
+  `).join("");
+}
+
+/* ==========================================================================
+   FILTERABLE TRAINING LOGS CONSOLE
+   ========================================================================== */
+function classifyLog(line) {
+  const s = String(line || "");
+  if (s.includes("[ERROR]") || s.toLowerCase().includes("traceback")) return "err";
+  if (s.includes("[!]") || s.toLowerCase().includes("warning")) return "warn";
+  if (s.includes("[✓") || s.includes("[✨")) return "success";
+  if (s.includes("[Stage")) return "stage";
+  if (s.includes("[PPO")) return "ppo";
+  return "default";
+}
+
+function setLogFilter(filter) {
+  activeLogFilter = filter;
+  document.querySelectorAll("#log-filter-pills .filter-pill").forEach(btn => {
+    btn.classList.toggle("active", btn.dataset.filter === filter);
+  });
+  renderFilteredLogs();
+}
+
+function renderFilteredLogs() {
+  const term = document.getElementById("console-terminal");
+  if (!term) return;
+  const q = (document.getElementById("log-search-input")?.value || "").toLowerCase().trim();
+
+  const filtered = rawLogs.filter(line => {
+    const cls = classifyLog(line);
+    if (activeLogFilter === "stage" && cls !== "stage" && cls !== "success") return false;
+    if (activeLogFilter === "ppo" && cls !== "ppo") return false;
+    if (activeLogFilter === "warn" && cls !== "warn" && cls !== "err") return false;
+    if (q && !String(line).toLowerCase().includes(q)) return false;
+    return true;
+  });
+
+  if (!filtered.length) {
+    term.innerHTML = `<div class="log-line log-muted">${rawLogs.length ? "No logs match the active filter." : "[GPUHive RL Studio] Ready. Start training to stream PPO step logs."}</div>`;
+    return;
+  }
+
+  term.innerHTML = filtered.map(line => {
+    const cls = classifyLog(line);
+    return `<div class="log-line ${cls !== "default" ? `log-${cls}` : ""}">${escHtml(line)}</div>`;
+  }).join("");
+
+  if (document.getElementById("chk-autoscroll")?.checked) {
+    scrollConsoleToBottom();
+  }
 }
 
 function scrollConsoleToBottom() {
-  const terminal = document.getElementById("console-terminal");
-  if (terminal) {
-    terminal.scrollTop = terminal.scrollHeight;
-  }
+  const term = document.getElementById("console-terminal");
+  if (term) term.scrollTop = term.scrollHeight;
 }
 
-function handleSearchKey(ev) {
-  if (ev.key === "Enter") {
-    const q = ev.target.value.toLowerCase().trim();
-    if (!q) return;
-    if (q.includes("step") || q.includes("stage") || q.includes("pipe")) {
-      switchTrainingTab("stepper");
-    } else if (q.includes("curve") || q.includes("loss") || q.includes("chart") || q.includes("graph")) {
-      switchTrainingTab("curves");
-    } else if (q.includes("metric") || q.includes("telemet") || q.includes("stat")) {
-      switchTrainingTab("metrics");
-    } else if (q.includes("eval") || q.includes("play") || q.includes("infer") || q.includes("test")) {
-      switchTrainingTab("eval");
-    } else if (q.includes("fleet") || q.includes("topo") || q.includes("cluster") || q.includes("gpu")) {
-      switchTrainingTab("fleet");
-    } else if (q.includes("log") || q.includes("console") || q.includes("term")) {
-      switchTrainingTab("console");
-    } else {
-      switchTrainingTab("config");
-      const cfg = document.getElementById("cfg-machine");
-      if (cfg) {
-        for (let i = 0; i < cfg.options.length; i++) {
-          if (cfg.options[i].text.toLowerCase().includes(q)) {
-            cfg.selectedIndex = i;
-            updateFleetVisibility();
-            updateDevicesStat();
-            break;
-          }
-        }
-      }
-    }
-  }
+function clearLogs() {
+  rawLogs = [];
+  renderFilteredLogs();
 }
 
-window.addEventListener("keydown", (e) => {
-  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
-    e.preventDefault();
-    const searchInput = document.getElementById("global-search-input");
-    if (searchInput) {
-      searchInput.focus();
-      searchInput.select();
-    }
-  }
+function copyLogs() {
+  if (navigator.clipboard) navigator.clipboard.writeText(rawLogs.join("\n"));
+}
+
+/* ==========================================================================
+   BOOTSTRAP
+   ========================================================================== */
+window.addEventListener("resize", () => {
+  if (document.getElementById("view-curves")?.classList.contains("active")) renderAllCharts();
 });
 
+window.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") closeMobileSidebar();
+});
+
+window.addEventListener("DOMContentLoaded", () => {
+  initTheme();
+  const infLink = document.getElementById("link-inference-studio");
+  if (infLink && window.location.hostname) {
+    infLink.href = `http://${window.location.hostname}:8080`;
+  }
+
+  const savedTab = localStorage.getItem("gpuhive-training-active-tab") || "config";
+  switchTrainingTab(savedTab);
+
+  fetchInitialStatus();
+  loadExperiments();
+
+  pollIntervalId = setInterval(pollProgress, 1200);
+  setInterval(fetchInitialStatus, 5000);
+});
