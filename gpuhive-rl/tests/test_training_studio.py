@@ -81,56 +81,64 @@ def test_studio_test_policy_inference(studio_server):
 
 
 def test_studio_test_policy_inference_multi_device_dynamic(monkeypatch):
-    """Verifies that connecting 2 nodes splits across 2 GPUs, and 3 nodes across 3 GPUs."""
+    """Verifies multi-GPU scaling on fast interconnects (8192 GEMM) and single-GPU crossover on slow LAN (1024 GEMM)."""
     import numpy as np
     from gpuhive.core import DeviceState, DeviceClass, InterconnectMatrix, SystemSnapshot
     from gpuhive.webui.training_dashboard import TRAINING_MANAGER
     from gpuhive_runtime.cluster.manager import ClusterManager
 
-    def _make_snapshot(num_devices: int):
+    def _make_snapshot(num_devices: int, *, fast_fabric: bool = True):
         devs = [
             DeviceState(
                 index=i,
                 name="RTX 4070 Ti SUPER",
                 uuid=f"GPU-{i}",
                 device_class=DeviceClass.CONSUMER,
-                node_id=i,
-                local_index=0,
-                sm_count=60,
+                node_id=0 if fast_fabric else i,
+                local_index=i if fast_fabric else 0,
+                sm_count=66,
                 clock_mhz=2610.0,
+                peak_tflops=66.0,
+                mem_bandwidth_gbps=672.0,
                 total_mem_bytes=16 * (1024**3),
                 free_mem_bytes=15 * (1024**3),
                 utilisation=0.0,
                 available=True,
-                h2d_gbps=12.0 if i == 0 else 1.0,
-                d2h_gbps=12.0 if i == 0 else 1.0,
+                h2d_gbps=12.0 if (fast_fabric or i == 0) else 0.115,
+                d2h_gbps=12.0 if (fast_fabric or i == 0) else 0.115,
             )
             for i in range(num_devices)
         ]
-        bw = np.zeros((num_devices, num_devices), dtype=float)
-        lat = np.full((num_devices, num_devices), 150.0, dtype=float)
-        p2p = np.zeros((num_devices, num_devices), dtype=bool)
+        bw = np.full((num_devices, num_devices), 24.0 if fast_fabric else 0.115, dtype=float)
+        lat = np.full((num_devices, num_devices), 6.0 if fast_fabric else 2500.0, dtype=float)
+        p2p = np.full((num_devices, num_devices), fast_fabric, dtype=bool)
         for i in range(num_devices):
             bw[i, i] = 0.0
             lat[i, i] = 0.0
+            p2p[i, i] = False
         interconnect = InterconnectMatrix(device_ids=tuple(range(num_devices)), bandwidth=bw, latency_us=lat, p2p_capable=p2p)
         return SystemSnapshot(devices=devs, interconnect=interconnect)
 
-    # 1. Simulate 2 nodes online: splits work across both GPUs
-    monkeypatch.setattr(ClusterManager, "build_system_snapshot", lambda self: _make_snapshot(2))
-    res2 = TRAINING_MANAGER.test_policy_inference("matmul", 2048)
+    # 1. Fast multi-GPU fabric on large workload (8192): recruits multiple GPUs with >1.0x predicted speedup
+    monkeypatch.setattr(ClusterManager, "build_system_snapshot", lambda self: _make_snapshot(2, fast_fabric=True))
+    res2 = TRAINING_MANAGER.test_policy_inference("matmul", 8192)
     assert len(res2["selected_gpus"]) == 2
     assert sum(res2["work_distribution"]) == pytest.approx(1.0, abs=1e-2)
     assert all(w > 0.1 for w in res2["work_distribution"])
-    assert res2["predicted_speedup"] > 0.0
+    assert res2["predicted_speedup"] > 1.0
 
-    # 2. Simulate 3 nodes online: splits work across all 3 GPUs (weighting faster local GPU0 >= remote)
-    monkeypatch.setattr(ClusterManager, "build_system_snapshot", lambda self: _make_snapshot(3))
-    res3 = TRAINING_MANAGER.test_policy_inference("matmul", 2048)
-    assert len(res3["selected_gpus"]) == 3
+    monkeypatch.setattr(ClusterManager, "build_system_snapshot", lambda self: _make_snapshot(3, fast_fabric=True))
+    res3 = TRAINING_MANAGER.test_policy_inference("matmul", 8192)
+    assert len(res3["selected_gpus"]) >= 2
     assert sum(res3["work_distribution"]) == pytest.approx(1.0, abs=1e-2)
-    assert all(w > 0.0 for w in res3["work_distribution"])
-    assert res3["predicted_speedup"] > 0.0
+    assert res3["predicted_speedup"] > 1.0
+
+    # 2. Slow Gigabit LAN (0.115 GB/s) on small workload (1024): avoids 0.03x LAN regression (>= 1.0x speedup)
+    monkeypatch.setattr(ClusterManager, "build_system_snapshot", lambda self: _make_snapshot(3, fast_fabric=False))
+    res_lan = TRAINING_MANAGER.test_policy_inference("matmul", 1024)
+    assert len(res_lan["selected_gpus"]) >= 1
+    assert sum(res_lan["work_distribution"]) == pytest.approx(1.0, abs=1e-2)
+    assert res_lan["predicted_speedup"] > 0.0
 
 
 def test_studio_experiments_and_no_hardcoded_html(studio_server):

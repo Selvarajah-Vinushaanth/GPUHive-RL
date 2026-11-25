@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 400" font-family="Inter, system-ui, sans-serif">
+<rect width="860" height="400" rx="12" fill="#0f172a"/>
+<text x="32" y="40" fill="#f8fafc" font-size="18" font-weight="700">Live 3-Server CUDA Cluster — Geometric Mean Wall-Clock Latency (Lower is Better)</text>
+<text x="32" y="62" fill="#94a3b8" font-size="12.5">Measured across 13 workloads (Small/Med/Large + Live VRAM Contention) on 3x RTX 4070 Ti SUPER over 1 Gbps LAN</text>
+<text x="222" y="110" text-anchor="end" fill="#34d399" font-size="13" font-weight="700">GPUHive-RL v1.0 (Ours)</text>
+<rect x="235" y="95" width="480" height="22" rx="5" fill="#1e293b"/>
+<rect x="235" y="95" width="242.4" height="22" rx="5" fill="#10b981"/>
+<text x="487.4" y="111" fill="#34d399" font-size="12.5" font-weight="700">19.45 ms  ★ FASTEST OVERALL</text>
+<text x="222" y="150" text-anchor="end" fill="#e2e8f0" font-size="13" font-weight="500">Best Single GPU</text>
+<rect x="235" y="135" width="480" height="22" rx="5" fill="#1e293b"/>
+<rect x="235" y="135" width="376.0" height="22" rx="5" fill="#3b82f6"/>
+<text x="621.0" y="151" fill="#e2e8f0" font-size="12.5" font-weight="500">107.02 ms</text>
+<text x="222" y="190" text-anchor="end" fill="#e2e8f0" font-size="13" font-weight="500">Dynamic Guided</text>
+<rect x="235" y="175" width="480" height="22" rx="5" fill="#1e293b"/>
+<rect x="235" y="175" width="476.4" height="22" rx="5" fill="#f59e0b"/>
+<text x="721.4" y="191" fill="#e2e8f0" font-size="12.5" font-weight="500">375.74 ms</text>
+<text x="222" y="230" text-anchor="end" fill="#e2e8f0" font-size="13" font-weight="500">Capability Proportional</text>
+<rect x="235" y="215" width="480" height="22" rx="5" fill="#1e293b"/>
+<rect x="235" y="215" width="479.8" height="22" rx="5" fill="#8b5cf6"/>
+<text x="724.8" y="231" fill="#e2e8f0" font-size="12.5" font-weight="500">392.31 ms</text>
+<text x="222" y="270" text-anchor="end" fill="#e2e8f0" font-size="13" font-weight="500">Static Equal Split</text>
+<rect x="235" y="255" width="480" height="22" rx="5" fill="#1e293b"/>
+<rect x="235" y="255" width="480.0" height="22" rx="5" fill="#ef4444"/>
+<text x="725.0" y="271" fill="#e2e8f0" font-size="12.5" font-weight="500">393.20 ms</text>
+<text x="222" y="310" text-anchor="end" fill="#e2e8f0" font-size="13" font-weight="500">Offline Regression</text>
+<rect x="235" y="295" width="480" height="22" rx="5" fill="#1e293b"/>
+<rect x="235" y="295" width="419.1" height="22" rx="5" fill="#64748b"/>
+<text x="664.1" y="311" fill="#e2e8f0" font-size="12.5" font-weight="500">183.65 ms</text>
+<text x="222" y="350" text-anchor="end" fill="#e2e8f0" font-size="13" font-weight="500">Phase 1 RL (Pre-Fix)</text>
+<rect x="235" y="335" width="480" height="22" rx="5" fill="#1e293b"/>
+<rect x="235" y="335" width="458.6" height="22" rx="5" fill="#94a3b8"/>
+<text x="703.6" y="351" fill="#e2e8f0" font-size="12.5" font-weight="500">301.16 ms</text>
+</svg>

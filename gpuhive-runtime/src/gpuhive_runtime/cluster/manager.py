@@ -286,23 +286,38 @@ class ClusterManager:
                     node.ping_ms = 0.05
                     node.last_seen = time.time()
             else:
-                # Remote query
+                # Remote query with TCP_NODELAY to avoid Linux Nagle/Delayed-ACK ~35 ms stalls
+                import http.client
                 t0 = time.perf_counter()
+                conn = None
                 try:
-                    req = urllib.request.Request(f"{node.url}/api/telemetry", headers={"User-Agent": "GPUHive-Coordinator"})
-                    with urllib.request.urlopen(req, timeout=timeout) as resp:
-                        if resp.status == 200:
-                            data = json.loads(resp.read().decode("utf-8"))
-                            node.gpus = data.get("devices", [])
-                            node.online = True
-                            node.ping_ms = (time.perf_counter() - t0) * 1000.0
-                            node.last_seen = time.time()
-                        else:
-                            node.online = False
-                            node.ping_ms = 999.0
+                    conn = http.client.HTTPConnection(node.host, node.port, timeout=timeout)
+                    conn.connect()
+                    if conn.sock is not None:
+                        try:
+                            conn.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                        except OSError:
+                            pass
+                    conn.request("GET", "/api/telemetry", headers={"User-Agent": "GPUHive-Coordinator", "Connection": "close"})
+                    resp = conn.getresponse()
+                    if resp.status == 200:
+                        data = json.loads(resp.read().decode("utf-8"))
+                        node.gpus = data.get("devices", [])
+                        node.online = True
+                        node.ping_ms = (time.perf_counter() - t0) * 1000.0
+                        node.last_seen = time.time()
+                    else:
+                        node.online = False
+                        node.ping_ms = 999.0
                 except Exception:
                     node.online = False
                     node.ping_ms = 999.0
+                finally:
+                    if conn is not None:
+                        try:
+                            conn.close()
+                        except Exception:
+                            pass
 
         if self.nodes:
             with ThreadPoolExecutor(max_workers=max(1, len(self.nodes))) as executor:
@@ -391,7 +406,7 @@ class ClusterManager:
                 else:
                     # Different physical nodes: real effective network fabric bandwidth (GB/s)
                     bw[i, j] = min(devices[i].h2d_gbps, devices[j].h2d_gbps)
-                    lat[i, j] = 250.0  # ~250 us cross-node LAN RTT
+                    lat[i, j] = 2500.0 if bw[i, j] <= 0.5 else 250.0
                     p2p[i, j] = False
 
         interconnect = InterconnectMatrix(

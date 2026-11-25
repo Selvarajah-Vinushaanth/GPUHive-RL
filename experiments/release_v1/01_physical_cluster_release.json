@@ -1,0 +1,3114 @@
+{
+  "cluster_pings_ms": {
+    "gpuhive1": 0.05,
+    "gpuhive2": 3.15,
+    "gpuhive3": 2.81
+  },
+  "geomean_exec_ms_by_strategy": {
+    "BestSingle": 107.02,
+    "Equal": 393.204,
+    "Proportional": 392.314,
+    "Regression": 183.653,
+    "Dynamic": 375.736,
+    "GPUHive-RL": 19.455,
+    "GPUHive-RL-Phase1": 301.162
+  },
+  "total_suite_wall_ms_by_strategy": {
+    "BestSingle": 11683.28,
+    "Equal": 13726.1,
+    "Proportional": 13870.14,
+    "Regression": 9539.45,
+    "Dynamic": 13421.27,
+    "GPUHive-RL": 8129.29,
+    "GPUHive-RL-Phase1": 9715.9
+  },
+  "summaries": [
+    {
+      "workload_id": "matmul_small_512_3gpu",
+      "category": "Small / Compute",
+      "kind": "matmul",
+      "strategy": "BestSingle",
+      "n_trials": 5,
+      "mean_exec_ms": 38.602,
+      "median_exec_ms": 36.846,
+      "std_exec_ms": 3.615,
+      "ci95_low_ms": 35.433,
+      "ci95_high_ms": 41.771,
+      "mean_compute_ms": 36.819,
+      "mean_comm_ms": 1.596,
+      "mean_inference_ms": 0.1138,
+      "throughput_gflops": 6.954,
+      "n_selected_gpus": 1,
+      "selected_gpus": [
+        1
+      ],
+      "work_distribution": {
+        "GPU1": 1.0
+      },
+      "participating_nodes": [
+        "gpuhive2"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 1.0,
+      "speedup_vs_equal": 1.0761,
+      "rl_speedup_over_this_baseline": 26.7512
+    },
+    {
+      "workload_id": "matmul_small_512_3gpu",
+      "category": "Small / Compute",
+      "kind": "matmul",
+      "strategy": "Equal",
+      "n_trials": 5,
+      "mean_exec_ms": 41.538,
+      "median_exec_ms": 41.538,
+      "std_exec_ms": 0.491,
+      "ci95_low_ms": 41.108,
+      "ci95_high_ms": 41.968,
+      "mean_compute_ms": 25.544,
+      "mean_comm_ms": 15.685,
+      "mean_inference_ms": 0.3187,
+      "throughput_gflops": 6.462,
+      "n_selected_gpus": 3,
+      "selected_gpus": [
+        0,
+        1,
+        2
+      ],
+      "work_distribution": {
+        "GPU0": 0.3333333333333333,
+        "GPU1": 0.3333333333333333,
+        "GPU2": 0.3333333333333333
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2",
+        "gpuhive3"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 0.9293,
+      "speedup_vs_equal": 1.0,
+      "rl_speedup_over_this_baseline": 28.7859
+    },
+    {
+      "workload_id": "matmul_small_512_3gpu",
+      "category": "Small / Compute",
+      "kind": "matmul",
+      "strategy": "Proportional",
+      "n_trials": 5,
+      "mean_exec_ms": 41.322,
+      "median_exec_ms": 41.815,
+      "std_exec_ms": 1.535,
+      "ci95_low_ms": 39.976,
+      "ci95_high_ms": 42.668,
+      "mean_compute_ms": 25.064,
+      "mean_comm_ms": 15.911,
+      "mean_inference_ms": 0.3414,
+      "throughput_gflops": 6.496,
+      "n_selected_gpus": 3,
+      "selected_gpus": [
+        0,
+        1,
+        2
+      ],
+      "work_distribution": {
+        "GPU0": 0.3127147766323024,
+        "GPU1": 0.3436426116838488,
+        "GPU2": 0.3436426116838488
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2",
+        "gpuhive3"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 0.9342,
+      "speedup_vs_equal": 1.0052,
+      "rl_speedup_over_this_baseline": 28.6362
+    },
+    {
+      "workload_id": "matmul_small_512_3gpu",
+      "category": "Small / Compute",
+      "kind": "matmul",
+      "strategy": "Regression",
+      "n_trials": 5,
+      "mean_exec_ms": 31.639,
+      "median_exec_ms": 31.526,
+      "std_exec_ms": 1.964,
+      "ci95_low_ms": 29.918,
+      "ci95_high_ms": 33.36,
+      "mean_compute_ms": 19.573,
+      "mean_comm_ms": 11.751,
+      "mean_inference_ms": 0.3067,
+      "throughput_gflops": 8.484,
+      "n_selected_gpus": 3,
+      "selected_gpus": [
+        0,
+        1,
+        2
+      ],
+      "work_distribution": {
+        "GPU0": 0.8666158618045372,
+        "GPU1": 0.06669206909773145,
+        "GPU2": 0.06669206909773145
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2",
+        "gpuhive3"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 1.2201,
+      "speedup_vs_equal": 1.3129,
+      "rl_speedup_over_this_baseline": 21.9258
+    },
+    {
+      "workload_id": "matmul_small_512_3gpu",
+      "category": "Small / Compute",
+      "kind": "matmul",
+      "strategy": "Dynamic",
+      "n_trials": 5,
+      "mean_exec_ms": 40.408,
+      "median_exec_ms": 41.02,
+      "std_exec_ms": 1.211,
+      "ci95_low_ms": 39.346,
+      "ci95_high_ms": 41.469,
+      "mean_compute_ms": 24.655,
+      "mean_comm_ms": 15.422,
+      "mean_inference_ms": 0.4327,
+      "throughput_gflops": 6.643,
+      "n_selected_gpus": 3,
+      "selected_gpus": [
+        0,
+        1,
+        2
+      ],
+      "work_distribution": {
+        "GPU0": 0.39453125,
+        "GPU1": 0.318359375,
+        "GPU2": 0.287109375
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2",
+        "gpuhive3"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 0.9553,
+      "speedup_vs_equal": 1.028,
+      "rl_speedup_over_this_baseline": 28.0028
+    },
+    {
+      "workload_id": "matmul_small_512_3gpu",
+      "category": "Small / Compute",
+      "kind": "matmul",
+      "strategy": "GPUHive-RL",
+      "n_trials": 5,
+      "mean_exec_ms": 1.443,
+      "median_exec_ms": 1.304,
+      "std_exec_ms": 0.504,
+      "ci95_low_ms": 1.002,
+      "ci95_high_ms": 1.885,
+      "mean_compute_ms": 0.093,
+      "mean_comm_ms": 0.465,
+      "mean_inference_ms": 1.2227,
+      "throughput_gflops": 186.012,
+      "n_selected_gpus": 1,
+      "selected_gpus": [
+        0
+      ],
+      "work_distribution": {
+        "GPU0": 1.0
+      },
+      "participating_nodes": [
+        "gpuhive1"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 26.7512,
+      "speedup_vs_equal": 28.7859,
+      "rl_speedup_over_this_baseline": 1.0
+    },
+    {
+      "workload_id": "matmul_small_512_3gpu",
+      "category": "Small / Compute",
+      "kind": "matmul",
+      "strategy": "GPUHive-RL-Phase1",
+      "n_trials": 5,
+      "mean_exec_ms": 29.904,
+      "median_exec_ms": 29.265,
+      "std_exec_ms": 1.711,
+      "ci95_low_ms": 28.405,
+      "ci95_high_ms": 31.404,
+      "mean_compute_ms": 15.207,
+      "mean_comm_ms": 14.379,
+      "mean_inference_ms": 1.8533,
+      "throughput_gflops": 8.977,
+      "n_selected_gpus": 2,
+      "selected_gpus": [
+        0,
+        1
+      ],
+      "work_distribution": {
+        "GPU0": 0.4956065395093223,
+        "GPU1": 0.5043934604906777
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 1.2909,
+      "speedup_vs_equal": 1.389,
+      "rl_speedup_over_this_baseline": 20.7235
+    },
+    {
+      "workload_id": "matmul_med_2048_3gpu",
+      "category": "Medium / Compute",
+      "kind": "matmul",
+      "strategy": "BestSingle",
+      "n_trials": 5,
+      "mean_exec_ms": 537.162,
+      "median_exec_ms": 535.084,
+      "std_exec_ms": 13.842,
+      "ci95_low_ms": 525.03,
+      "ci95_high_ms": 549.295,
+      "mean_compute_ms": 497.994,
+      "mean_comm_ms": 37.952,
+      "mean_inference_ms": 0.1235,
+      "throughput_gflops": 31.983,
+      "n_selected_gpus": 1,
+      "selected_gpus": [
+        1
+      ],
+      "work_distribution": {
+        "GPU1": 1.0
+      },
+      "participating_nodes": [
+        "gpuhive2"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 1.0,
+      "speedup_vs_equal": 1.0178,
+      "rl_speedup_over_this_baseline": 51.8696
+    },
+    {
+      "workload_id": "matmul_med_2048_3gpu",
+      "category": "Medium / Compute",
+      "kind": "matmul",
+      "strategy": "Equal",
+      "n_trials": 5,
+      "mean_exec_ms": 546.708,
+      "median_exec_ms": 546.653,
+      "std_exec_ms": 6.465,
+      "ci95_low_ms": 541.041,
+      "ci95_high_ms": 552.375,
+      "mean_compute_ms": 332.522,
+      "mean_comm_ms": 208.7,
+      "mean_inference_ms": 0.2069,
+      "throughput_gflops": 31.424,
+      "n_selected_gpus": 3,
+      "selected_gpus": [
+        0,
+        1,
+        2
+      ],
+      "work_distribution": {
+        "GPU0": 0.3333333333333333,
+        "GPU1": 0.3333333333333333,
+        "GPU2": 0.3333333333333333
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2",
+        "gpuhive3"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 0.9825,
+      "speedup_vs_equal": 1.0,
+      "rl_speedup_over_this_baseline": 52.7914
+    },
+    {
+      "workload_id": "matmul_med_2048_3gpu",
+      "category": "Medium / Compute",
+      "kind": "matmul",
+      "strategy": "Proportional",
+      "n_trials": 5,
+      "mean_exec_ms": 553.703,
+      "median_exec_ms": 552.303,
+      "std_exec_ms": 9.11,
+      "ci95_low_ms": 545.718,
+      "ci95_high_ms": 561.688,
+      "mean_compute_ms": 340.532,
+      "mean_comm_ms": 207.118,
+      "mean_inference_ms": 0.1778,
+      "throughput_gflops": 31.027,
+      "n_selected_gpus": 3,
+      "selected_gpus": [
+        0,
+        1,
+        2
+      ],
+      "work_distribution": {
+        "GPU0": 0.33221476510067116,
+        "GPU1": 0.33557046979865773,
+        "GPU2": 0.33221476510067116
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2",
+        "gpuhive3"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 0.9701,
+      "speedup_vs_equal": 0.9874,
+      "rl_speedup_over_this_baseline": 53.4669
+    },
+    {
+      "workload_id": "matmul_med_2048_3gpu",
+      "category": "Medium / Compute",
+      "kind": "matmul",
+      "strategy": "Regression",
+      "n_trials": 5,
+      "mean_exec_ms": 374.099,
+      "median_exec_ms": 372.042,
+      "std_exec_ms": 6.557,
+      "ci95_low_ms": 368.351,
+      "ci95_high_ms": 379.846,
+      "mean_compute_ms": 228.417,
+      "mean_comm_ms": 144.585,
+      "mean_inference_ms": 0.2318,
+      "throughput_gflops": 45.923,
+      "n_selected_gpus": 3,
+      "selected_gpus": [
+        0,
+        1,
+        2
+      ],
+      "work_distribution": {
+        "GPU0": 0.8730842270635766,
+        "GPU1": 0.06345788646821175,
+        "GPU2": 0.06345788646821175
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2",
+        "gpuhive3"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 1.4359,
+      "speedup_vs_equal": 1.4614,
+      "rl_speedup_over_this_baseline": 36.1239
+    },
+    {
+      "workload_id": "matmul_med_2048_3gpu",
+      "category": "Medium / Compute",
+      "kind": "matmul",
+      "strategy": "Dynamic",
+      "n_trials": 5,
+      "mean_exec_ms": 525.696,
+      "median_exec_ms": 525.299,
+      "std_exec_ms": 6.235,
+      "ci95_low_ms": 520.231,
+      "ci95_high_ms": 531.161,
+      "mean_compute_ms": 324.645,
+      "mean_comm_ms": 195.356,
+      "mean_inference_ms": 0.1485,
+      "throughput_gflops": 32.68,
+      "n_selected_gpus": 3,
+      "selected_gpus": [
+        0,
+        1,
+        2
+      ],
+      "work_distribution": {
+        "GPU0": 0.390625,
+        "GPU1": 0.318359375,
+        "GPU2": 0.291015625
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2",
+        "gpuhive3"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 1.0218,
+      "speedup_vs_equal": 1.04,
+      "rl_speedup_over_this_baseline": 50.7625
+    },
+    {
+      "workload_id": "matmul_med_2048_3gpu",
+      "category": "Medium / Compute",
+      "kind": "matmul",
+      "strategy": "GPUHive-RL",
+      "n_trials": 5,
+      "mean_exec_ms": 10.356,
+      "median_exec_ms": 10.352,
+      "std_exec_ms": 0.032,
+      "ci95_low_ms": 10.328,
+      "ci95_high_ms": 10.384,
+      "mean_compute_ms": 4.853,
+      "mean_comm_ms": 3.616,
+      "mean_inference_ms": 0.4598,
+      "throughput_gflops": 1658.991,
+      "n_selected_gpus": 1,
+      "selected_gpus": [
+        0
+      ],
+      "work_distribution": {
+        "GPU0": 1.0
+      },
+      "participating_nodes": [
+        "gpuhive1"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 51.8696,
+      "speedup_vs_equal": 52.7914,
+      "rl_speedup_over_this_baseline": 1.0
+    },
+    {
+      "workload_id": "matmul_med_2048_3gpu",
+      "category": "Medium / Compute",
+      "kind": "matmul",
+      "strategy": "GPUHive-RL-Phase1",
+      "n_trials": 5,
+      "mean_exec_ms": 352.585,
+      "median_exec_ms": 352.237,
+      "std_exec_ms": 5.767,
+      "ci95_low_ms": 347.531,
+      "ci95_high_ms": 357.64,
+      "mean_compute_ms": 166.737,
+      "mean_comm_ms": 182.446,
+      "mean_inference_ms": 0.561,
+      "throughput_gflops": 48.725,
+      "n_selected_gpus": 2,
+      "selected_gpus": [
+        0,
+        1
+      ],
+      "work_distribution": {
+        "GPU0": 0.4986194493413412,
+        "GPU1": 0.5013805506586587
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 1.5235,
+      "speedup_vs_equal": 1.5506,
+      "rl_speedup_over_this_baseline": 34.0464
+    },
+    {
+      "workload_id": "matmul_compute_2048x8192_3gpu",
+      "category": "Large / Compute-Intensive",
+      "kind": "matmul",
+      "strategy": "BestSingle",
+      "n_trials": 5,
+      "mean_exec_ms": 34.348,
+      "median_exec_ms": 34.168,
+      "std_exec_ms": 0.355,
+      "ci95_low_ms": 34.036,
+      "ci95_high_ms": 34.659,
+      "mean_compute_ms": 20.325,
+      "mean_comm_ms": 10.412,
+      "mean_inference_ms": 0.0516,
+      "throughput_gflops": 2000.705,
+      "n_selected_gpus": 1,
+      "selected_gpus": [
+        0
+      ],
+      "work_distribution": {
+        "GPU0": 1.0
+      },
+      "participating_nodes": [
+        "gpuhive1"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 1.0,
+      "speedup_vs_equal": 54.8741,
+      "rl_speedup_over_this_baseline": 0.9926
+    },
+    {
+      "workload_id": "matmul_compute_2048x8192_3gpu",
+      "category": "Large / Compute-Intensive",
+      "kind": "matmul",
+      "strategy": "Equal",
+      "n_trials": 5,
+      "mean_exec_ms": 1884.815,
+      "median_exec_ms": 1885.739,
+      "std_exec_ms": 6.588,
+      "ci95_low_ms": 1879.04,
+      "ci95_high_ms": 1890.589,
+      "mean_compute_ms": 1125.125,
+      "mean_comm_ms": 753.372,
+      "mean_inference_ms": 0.1139,
+      "throughput_gflops": 36.46,
+      "n_selected_gpus": 3,
+      "selected_gpus": [
+        0,
+        1,
+        2
+      ],
+      "work_distribution": {
+        "GPU0": 0.3333333333333333,
+        "GPU1": 0.3333333333333333,
+        "GPU2": 0.3333333333333333
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2",
+        "gpuhive3"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 0.0182,
+      "speedup_vs_equal": 1.0,
+      "rl_speedup_over_this_baseline": 54.4681
+    },
+    {
+      "workload_id": "matmul_compute_2048x8192_3gpu",
+      "category": "Large / Compute-Intensive",
+      "kind": "matmul",
+      "strategy": "Proportional",
+      "n_trials": 5,
+      "mean_exec_ms": 1870.08,
+      "median_exec_ms": 1869.33,
+      "std_exec_ms": 12.995,
+      "ci95_low_ms": 1858.69,
+      "ci95_high_ms": 1881.471,
+      "mean_compute_ms": 1111.711,
+      "mean_comm_ms": 752.117,
+      "mean_inference_ms": 0.1148,
+      "throughput_gflops": 36.747,
+      "n_selected_gpus": 3,
+      "selected_gpus": [
+        0,
+        1,
+        2
+      ],
+      "work_distribution": {
+        "GPU0": 0.3401360544217687,
+        "GPU1": 0.3197278911564626,
+        "GPU2": 0.3401360544217687
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2",
+        "gpuhive3"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 0.0184,
+      "speedup_vs_equal": 1.0079,
+      "rl_speedup_over_this_baseline": 54.0423
+    },
+    {
+      "workload_id": "matmul_compute_2048x8192_3gpu",
+      "category": "Large / Compute-Intensive",
+      "kind": "matmul",
+      "strategy": "Regression",
+      "n_trials": 5,
+      "mean_exec_ms": 1410.28,
+      "median_exec_ms": 1408.951,
+      "std_exec_ms": 4.551,
+      "ci95_low_ms": 1406.291,
+      "ci95_high_ms": 1414.269,
+      "mean_compute_ms": 850.845,
+      "mean_comm_ms": 546.854,
+      "mean_inference_ms": 0.2075,
+      "throughput_gflops": 48.728,
+      "n_selected_gpus": 3,
+      "selected_gpus": [
+        0,
+        1,
+        2
+      ],
+      "work_distribution": {
+        "GPU0": 0.9101007360274556,
+        "GPU1": 0.044949631986272214,
+        "GPU2": 0.044949631986272214
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2",
+        "gpuhive3"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 0.0244,
+      "speedup_vs_equal": 1.3365,
+      "rl_speedup_over_this_baseline": 40.7548
+    },
+    {
+      "workload_id": "matmul_compute_2048x8192_3gpu",
+      "category": "Large / Compute-Intensive",
+      "kind": "matmul",
+      "strategy": "Dynamic",
+      "n_trials": 5,
+      "mean_exec_ms": 1863.966,
+      "median_exec_ms": 1864.818,
+      "std_exec_ms": 14.725,
+      "ci95_low_ms": 1851.058,
+      "ci95_high_ms": 1876.873,
+      "mean_compute_ms": 1108.612,
+      "mean_comm_ms": 745.976,
+      "mean_inference_ms": 0.1999,
+      "throughput_gflops": 36.867,
+      "n_selected_gpus": 3,
+      "selected_gpus": [
+        0,
+        1,
+        2
+      ],
+      "work_distribution": {
+        "GPU0": 0.36328125,
+        "GPU1": 0.322265625,
+        "GPU2": 0.314453125
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2",
+        "gpuhive3"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 0.0184,
+      "speedup_vs_equal": 1.0112,
+      "rl_speedup_over_this_baseline": 53.8656
+    },
+    {
+      "workload_id": "matmul_compute_2048x8192_3gpu",
+      "category": "Large / Compute-Intensive",
+      "kind": "matmul",
+      "strategy": "GPUHive-RL",
+      "n_trials": 5,
+      "mean_exec_ms": 34.604,
+      "median_exec_ms": 34.754,
+      "std_exec_ms": 0.359,
+      "ci95_low_ms": 34.29,
+      "ci95_high_ms": 34.919,
+      "mean_compute_ms": 20.561,
+      "mean_comm_ms": 10.462,
+      "mean_inference_ms": 0.458,
+      "throughput_gflops": 1985.861,
+      "n_selected_gpus": 1,
+      "selected_gpus": [
+        0
+      ],
+      "work_distribution": {
+        "GPU0": 1.0
+      },
+      "participating_nodes": [
+        "gpuhive1"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 0.9926,
+      "speedup_vs_equal": 54.4681,
+      "rl_speedup_over_this_baseline": 1.0
+    },
+    {
+      "workload_id": "matmul_compute_2048x8192_3gpu",
+      "category": "Large / Compute-Intensive",
+      "kind": "matmul",
+      "strategy": "GPUHive-RL-Phase1",
+      "n_trials": 5,
+      "mean_exec_ms": 1114.698,
+      "median_exec_ms": 1113.993,
+      "std_exec_ms": 9.474,
+      "ci95_low_ms": 1106.394,
+      "ci95_high_ms": 1123.003,
+      "mean_compute_ms": 513.922,
+      "mean_comm_ms": 594.812,
+      "mean_inference_ms": 0.5739,
+      "throughput_gflops": 61.649,
+      "n_selected_gpus": 2,
+      "selected_gpus": [
+        0,
+        1
+      ],
+      "work_distribution": {
+        "GPU0": 0.49967782402271715,
+        "GPU1": 0.5003221759772828
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 0.0308,
+      "speedup_vs_equal": 1.6909,
+      "rl_speedup_over_this_baseline": 32.213
+    },
+    {
+      "workload_id": "conv2d_med_16x128_3gpu",
+      "category": "Medium / Spatial Conv",
+      "kind": "conv2d",
+      "strategy": "BestSingle",
+      "n_trials": 5,
+      "mean_exec_ms": 4.237,
+      "median_exec_ms": 4.221,
+      "std_exec_ms": 0.055,
+      "ci95_low_ms": 4.189,
+      "ci95_high_ms": 4.286,
+      "mean_compute_ms": 0.624,
+      "mean_comm_ms": 2.587,
+      "mean_inference_ms": 0.0385,
+      "throughput_gflops": 103.588,
+      "n_selected_gpus": 1,
+      "selected_gpus": [
+        0
+      ],
+      "work_distribution": {
+        "GPU0": 1.0
+      },
+      "participating_nodes": [
+        "gpuhive1"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 1.0,
+      "speedup_vs_equal": 46.4444,
+      "rl_speedup_over_this_baseline": 0.8853
+    },
+    {
+      "workload_id": "conv2d_med_16x128_3gpu",
+      "category": "Medium / Spatial Conv",
+      "kind": "conv2d",
+      "strategy": "Equal",
+      "n_trials": 5,
+      "mean_exec_ms": 196.785,
+      "median_exec_ms": 197.272,
+      "std_exec_ms": 2.788,
+      "ci95_low_ms": 194.341,
+      "ci95_high_ms": 199.229,
+      "mean_compute_ms": 98.466,
+      "mean_comm_ms": 98.113,
+      "mean_inference_ms": 0.1783,
+      "throughput_gflops": 2.231,
+      "n_selected_gpus": 2,
+      "selected_gpus": [
+        0,
+        1
+      ],
+      "work_distribution": {
+        "GPU0": 0.5,
+        "GPU1": 0.5
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 0.0215,
+      "speedup_vs_equal": 1.0,
+      "rl_speedup_over_this_baseline": 41.1168
+    },
+    {
+      "workload_id": "conv2d_med_16x128_3gpu",
+      "category": "Medium / Spatial Conv",
+      "kind": "conv2d",
+      "strategy": "Proportional",
+      "n_trials": 5,
+      "mean_exec_ms": 198.022,
+      "median_exec_ms": 197.986,
+      "std_exec_ms": 2.988,
+      "ci95_low_ms": 195.403,
+      "ci95_high_ms": 200.642,
+      "mean_compute_ms": 99.249,
+      "mean_comm_ms": 97.647,
+      "mean_inference_ms": 0.2336,
+      "throughput_gflops": 2.217,
+      "n_selected_gpus": 2,
+      "selected_gpus": [
+        0,
+        1
+      ],
+      "work_distribution": {
+        "GPU0": 0.5,
+        "GPU1": 0.5
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 0.0214,
+      "speedup_vs_equal": 0.9938,
+      "rl_speedup_over_this_baseline": 41.3753
+    },
+    {
+      "workload_id": "conv2d_med_16x128_3gpu",
+      "category": "Medium / Spatial Conv",
+      "kind": "conv2d",
+      "strategy": "Regression",
+      "n_trials": 5,
+      "mean_exec_ms": 62.532,
+      "median_exec_ms": 63.071,
+      "std_exec_ms": 2.162,
+      "ci95_low_ms": 60.637,
+      "ci95_high_ms": 64.428,
+      "mean_compute_ms": 33.196,
+      "mean_comm_ms": 29.012,
+      "mean_inference_ms": 0.2981,
+      "throughput_gflops": 7.019,
+      "n_selected_gpus": 2,
+      "selected_gpus": [
+        0,
+        1
+      ],
+      "work_distribution": {
+        "GPU0": 0.8476570777283282,
+        "GPU1": 0.1523429222716718
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 0.0678,
+      "speedup_vs_equal": 3.1469,
+      "rl_speedup_over_this_baseline": 13.0656
+    },
+    {
+      "workload_id": "conv2d_med_16x128_3gpu",
+      "category": "Medium / Spatial Conv",
+      "kind": "conv2d",
+      "strategy": "Dynamic",
+      "n_trials": 5,
+      "mean_exec_ms": 174.785,
+      "median_exec_ms": 175.677,
+      "std_exec_ms": 5.696,
+      "ci95_low_ms": 169.792,
+      "ci95_high_ms": 179.778,
+      "mean_compute_ms": 87.182,
+      "mean_comm_ms": 87.327,
+      "mean_inference_ms": 0.2908,
+      "throughput_gflops": 2.511,
+      "n_selected_gpus": 2,
+      "selected_gpus": [
+        0,
+        1
+      ],
+      "work_distribution": {
+        "GPU0": 0.578125,
+        "GPU1": 0.421875
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 0.0242,
+      "speedup_vs_equal": 1.1259,
+      "rl_speedup_over_this_baseline": 36.5201
+    },
+    {
+      "workload_id": "conv2d_med_16x128_3gpu",
+      "category": "Medium / Spatial Conv",
+      "kind": "conv2d",
+      "strategy": "GPUHive-RL",
+      "n_trials": 5,
+      "mean_exec_ms": 4.786,
+      "median_exec_ms": 4.232,
+      "std_exec_ms": 1.229,
+      "ci95_low_ms": 3.709,
+      "ci95_high_ms": 5.863,
+      "mean_compute_ms": 0.624,
+      "mean_comm_ms": 3.081,
+      "mean_inference_ms": 0.4144,
+      "throughput_gflops": 91.721,
+      "n_selected_gpus": 1,
+      "selected_gpus": [
+        0
+      ],
+      "work_distribution": {
+        "GPU0": 1.0
+      },
+      "participating_nodes": [
+        "gpuhive1"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 0.8853,
+      "speedup_vs_equal": 41.1168,
+      "rl_speedup_over_this_baseline": 1.0
+    },
+    {
+      "workload_id": "conv2d_med_16x128_3gpu",
+      "category": "Medium / Spatial Conv",
+      "kind": "conv2d",
+      "strategy": "GPUHive-RL-Phase1",
+      "n_trials": 5,
+      "mean_exec_ms": 197.524,
+      "median_exec_ms": 196.2,
+      "std_exec_ms": 4.677,
+      "ci95_low_ms": 193.424,
+      "ci95_high_ms": 201.623,
+      "mean_compute_ms": 97.548,
+      "mean_comm_ms": 99.015,
+      "mean_inference_ms": 0.8508,
+      "throughput_gflops": 2.222,
+      "n_selected_gpus": 2,
+      "selected_gpus": [
+        0,
+        1
+      ],
+      "work_distribution": {
+        "GPU0": 0.4984405913237646,
+        "GPU1": 0.5015594086762354
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 0.0215,
+      "speedup_vs_equal": 0.9963,
+      "rl_speedup_over_this_baseline": 41.2712
+    },
+    {
+      "workload_id": "conv2d_heavy_32x192r5_3gpu",
+      "category": "Large / Compute-Intensive Conv",
+      "kind": "conv2d",
+      "strategy": "BestSingle",
+      "n_trials": 5,
+      "mean_exec_ms": 3252.035,
+      "median_exec_ms": 3246.694,
+      "std_exec_ms": 19.336,
+      "ci95_low_ms": 3235.086,
+      "ci95_high_ms": 3268.983,
+      "mean_compute_ms": 3206.243,
+      "mean_comm_ms": 41.4,
+      "mean_inference_ms": 0.0669,
+      "throughput_gflops": 3.339,
+      "n_selected_gpus": 1,
+      "selected_gpus": [
+        1
+      ],
+      "work_distribution": {
+        "GPU1": 1.0
+      },
+      "participating_nodes": [
+        "gpuhive2"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 1.0,
+      "speedup_vs_equal": 0.6224,
+      "rl_speedup_over_this_baseline": 1.693
+    },
+    {
+      "workload_id": "conv2d_heavy_32x192r5_3gpu",
+      "category": "Large / Compute-Intensive Conv",
+      "kind": "conv2d",
+      "strategy": "Equal",
+      "n_trials": 5,
+      "mean_exec_ms": 2024.106,
+      "median_exec_ms": 2027.361,
+      "std_exec_ms": 13.382,
+      "ci95_low_ms": 2012.377,
+      "ci95_high_ms": 2035.836,
+      "mean_compute_ms": 1281.661,
+      "mean_comm_ms": 737.937,
+      "mean_inference_ms": 0.1128,
+      "throughput_gflops": 5.364,
+      "n_selected_gpus": 3,
+      "selected_gpus": [
+        0,
+        1,
+        2
+      ],
+      "work_distribution": {
+        "GPU0": 0.3333333333333333,
+        "GPU1": 0.3333333333333333,
+        "GPU2": 0.3333333333333333
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2",
+        "gpuhive3"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 1.6067,
+      "speedup_vs_equal": 1.0,
+      "rl_speedup_over_this_baseline": 1.0537
+    },
+    {
+      "workload_id": "conv2d_heavy_32x192r5_3gpu",
+      "category": "Large / Compute-Intensive Conv",
+      "kind": "conv2d",
+      "strategy": "Proportional",
+      "n_trials": 5,
+      "mean_exec_ms": 2112.444,
+      "median_exec_ms": 2111.047,
+      "std_exec_ms": 9.33,
+      "ci95_low_ms": 2104.266,
+      "ci95_high_ms": 2120.622,
+      "mean_compute_ms": 1381.732,
+      "mean_comm_ms": 726.397,
+      "mean_inference_ms": 0.1145,
+      "throughput_gflops": 5.14,
+      "n_selected_gpus": 3,
+      "selected_gpus": [
+        0,
+        1,
+        2
+      ],
+      "work_distribution": {
+        "GPU0": 0.3288590604026846,
+        "GPU1": 0.33557046979865773,
+        "GPU2": 0.33557046979865773
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2",
+        "gpuhive3"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 1.5395,
+      "speedup_vs_equal": 0.9582,
+      "rl_speedup_over_this_baseline": 1.0997
+    },
+    {
+      "workload_id": "conv2d_heavy_32x192r5_3gpu",
+      "category": "Large / Compute-Intensive Conv",
+      "kind": "conv2d",
+      "strategy": "Regression",
+      "n_trials": 5,
+      "mean_exec_ms": 1462.54,
+      "median_exec_ms": 1465.981,
+      "std_exec_ms": 12.368,
+      "ci95_low_ms": 1451.699,
+      "ci95_high_ms": 1473.381,
+      "mean_compute_ms": 914.769,
+      "mean_comm_ms": 545.672,
+      "mean_inference_ms": 0.1193,
+      "throughput_gflops": 7.424,
+      "n_selected_gpus": 3,
+      "selected_gpus": [
+        0,
+        1,
+        2
+      ],
+      "work_distribution": {
+        "GPU0": 0.5286054332491597,
+        "GPU1": 0.2356972833754202,
+        "GPU2": 0.2356972833754202
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2",
+        "gpuhive3"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 2.2236,
+      "speedup_vs_equal": 1.384,
+      "rl_speedup_over_this_baseline": 0.7614
+    },
+    {
+      "workload_id": "conv2d_heavy_32x192r5_3gpu",
+      "category": "Large / Compute-Intensive Conv",
+      "kind": "conv2d",
+      "strategy": "Dynamic",
+      "n_trials": 5,
+      "mean_exec_ms": 1918.862,
+      "median_exec_ms": 1923.941,
+      "std_exec_ms": 11.308,
+      "ci95_low_ms": 1908.95,
+      "ci95_high_ms": 1928.773,
+      "mean_compute_ms": 1255.575,
+      "mean_comm_ms": 661.096,
+      "mean_inference_ms": 0.1489,
+      "throughput_gflops": 5.658,
+      "n_selected_gpus": 3,
+      "selected_gpus": [
+        0,
+        1,
+        2
+      ],
+      "work_distribution": {
+        "GPU0": 0.373046875,
+        "GPU1": 0.318359375,
+        "GPU2": 0.30859375
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2",
+        "gpuhive3"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 1.6948,
+      "speedup_vs_equal": 1.0548,
+      "rl_speedup_over_this_baseline": 0.999
+    },
+    {
+      "workload_id": "conv2d_heavy_32x192r5_3gpu",
+      "category": "Large / Compute-Intensive Conv",
+      "kind": "conv2d",
+      "strategy": "GPUHive-RL",
+      "n_trials": 5,
+      "mean_exec_ms": 1920.875,
+      "median_exec_ms": 1923.347,
+      "std_exec_ms": 8.025,
+      "ci95_low_ms": 1913.841,
+      "ci95_high_ms": 1927.909,
+      "mean_compute_ms": 1260.598,
+      "mean_comm_ms": 658.197,
+      "mean_inference_ms": 0.5612,
+      "throughput_gflops": 5.652,
+      "n_selected_gpus": 3,
+      "selected_gpus": [
+        0,
+        1,
+        2
+      ],
+      "work_distribution": {
+        "GPU0": 0.36157229142074804,
+        "GPU1": 0.32695792481776353,
+        "GPU2": 0.31146978376148843
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2",
+        "gpuhive3"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 1.693,
+      "speedup_vs_equal": 1.0537,
+      "rl_speedup_over_this_baseline": 1.0
+    },
+    {
+      "workload_id": "conv2d_heavy_32x192r5_3gpu",
+      "category": "Large / Compute-Intensive Conv",
+      "kind": "conv2d",
+      "strategy": "GPUHive-RL-Phase1",
+      "n_trials": 5,
+      "mean_exec_ms": 1677.123,
+      "median_exec_ms": 1676.362,
+      "std_exec_ms": 14.018,
+      "ci95_low_ms": 1664.835,
+      "ci95_high_ms": 1689.41,
+      "mean_compute_ms": 832.943,
+      "mean_comm_ms": 842.146,
+      "mean_inference_ms": 0.5663,
+      "throughput_gflops": 6.474,
+      "n_selected_gpus": 2,
+      "selected_gpus": [
+        0,
+        1
+      ],
+      "work_distribution": {
+        "GPU0": 0.5000484310358387,
+        "GPU1": 0.49995156896416126
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 1.9391,
+      "speedup_vs_equal": 1.2069,
+      "rl_speedup_over_this_baseline": 0.8731
+    },
+    {
+      "workload_id": "stencil_small_512s4_3gpu",
+      "category": "Small / Iterative Halo",
+      "kind": "stencil",
+      "strategy": "BestSingle",
+      "n_trials": 5,
+      "mean_exec_ms": 1.167,
+      "median_exec_ms": 0.567,
+      "std_exec_ms": 1.35,
+      "ci95_low_ms": -0.016,
+      "ci95_high_ms": 2.35,
+      "mean_compute_ms": 0.021,
+      "mean_comm_ms": 0.239,
+      "mean_inference_ms": 0.0371,
+      "throughput_gflops": 8.985,
+      "n_selected_gpus": 1,
+      "selected_gpus": [
+        0
+      ],
+      "work_distribution": {
+        "GPU0": 1.0
+      },
+      "participating_nodes": [
+        "gpuhive1"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 1.0,
+      "speedup_vs_equal": 71.5039,
+      "rl_speedup_over_this_baseline": 1.5215
+    },
+    {
+      "workload_id": "stencil_small_512s4_3gpu",
+      "category": "Small / Iterative Halo",
+      "kind": "stencil",
+      "strategy": "Equal",
+      "n_trials": 5,
+      "mean_exec_ms": 83.445,
+      "median_exec_ms": 81.949,
+      "std_exec_ms": 3.145,
+      "ci95_low_ms": 80.688,
+      "ci95_high_ms": 86.202,
+      "mean_compute_ms": 51.679,
+      "mean_comm_ms": 31.4,
+      "mean_inference_ms": 0.3322,
+      "throughput_gflops": 0.126,
+      "n_selected_gpus": 3,
+      "selected_gpus": [
+        0,
+        1,
+        2
+      ],
+      "work_distribution": {
+        "GPU0": 0.3333333333333333,
+        "GPU1": 0.3333333333333333,
+        "GPU2": 0.3333333333333333
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2",
+        "gpuhive3"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 0.014,
+      "speedup_vs_equal": 1.0,
+      "rl_speedup_over_this_baseline": 108.794
+    },
+    {
+      "workload_id": "stencil_small_512s4_3gpu",
+      "category": "Small / Iterative Halo",
+      "kind": "stencil",
+      "strategy": "Proportional",
+      "n_trials": 5,
+      "mean_exec_ms": 82.348,
+      "median_exec_ms": 83.117,
+      "std_exec_ms": 1.655,
+      "ci95_low_ms": 80.898,
+      "ci95_high_ms": 83.799,
+      "mean_compute_ms": 50.956,
+      "mean_comm_ms": 31.044,
+      "mean_inference_ms": 0.335,
+      "throughput_gflops": 0.127,
+      "n_selected_gpus": 3,
+      "selected_gpus": [
+        0,
+        1,
+        2
+      ],
+      "work_distribution": {
+        "GPU0": 0.3333333333333333,
+        "GPU1": 0.3333333333333333,
+        "GPU2": 0.3333333333333333
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2",
+        "gpuhive3"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 0.0142,
+      "speedup_vs_equal": 1.0133,
+      "rl_speedup_over_this_baseline": 107.3638
+    },
+    {
+      "workload_id": "stencil_small_512s4_3gpu",
+      "category": "Small / Iterative Halo",
+      "kind": "stencil",
+      "strategy": "Regression",
+      "n_trials": 5,
+      "mean_exec_ms": 43.258,
+      "median_exec_ms": 43.075,
+      "std_exec_ms": 1.299,
+      "ci95_low_ms": 42.12,
+      "ci95_high_ms": 44.397,
+      "mean_compute_ms": 27.593,
+      "mean_comm_ms": 15.314,
+      "mean_inference_ms": 0.3376,
+      "throughput_gflops": 0.242,
+      "n_selected_gpus": 3,
+      "selected_gpus": [
+        0,
+        1,
+        2
+      ],
+      "work_distribution": {
+        "GPU0": 0.8831374165677834,
+        "GPU1": 0.05843129171610831,
+        "GPU2": 0.05843129171610831
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2",
+        "gpuhive3"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 0.027,
+      "speedup_vs_equal": 1.929,
+      "rl_speedup_over_this_baseline": 56.399
+    },
+    {
+      "workload_id": "stencil_small_512s4_3gpu",
+      "category": "Small / Iterative Halo",
+      "kind": "stencil",
+      "strategy": "Dynamic",
+      "n_trials": 5,
+      "mean_exec_ms": 77.394,
+      "median_exec_ms": 77.481,
+      "std_exec_ms": 0.973,
+      "ci95_low_ms": 76.542,
+      "ci95_high_ms": 78.247,
+      "mean_compute_ms": 48.848,
+      "mean_comm_ms": 28.207,
+      "mean_inference_ms": 0.4293,
+      "throughput_gflops": 0.135,
+      "n_selected_gpus": 3,
+      "selected_gpus": [
+        0,
+        1,
+        2
+      ],
+      "work_distribution": {
+        "GPU0": 0.39453125,
+        "GPU1": 0.318359375,
+        "GPU2": 0.287109375
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2",
+        "gpuhive3"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 0.0151,
+      "speedup_vs_equal": 1.0782,
+      "rl_speedup_over_this_baseline": 100.9048
+    },
+    {
+      "workload_id": "stencil_small_512s4_3gpu",
+      "category": "Small / Iterative Halo",
+      "kind": "stencil",
+      "strategy": "GPUHive-RL",
+      "n_trials": 5,
+      "mean_exec_ms": 0.767,
+      "median_exec_ms": 0.561,
+      "std_exec_ms": 0.466,
+      "ci95_low_ms": 0.358,
+      "ci95_high_ms": 1.175,
+      "mean_compute_ms": 0.026,
+      "mean_comm_ms": 0.279,
+      "mean_inference_ms": 0.7682,
+      "throughput_gflops": 13.677,
+      "n_selected_gpus": 1,
+      "selected_gpus": [
+        0
+      ],
+      "work_distribution": {
+        "GPU0": 1.0
+      },
+      "participating_nodes": [
+        "gpuhive1"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 1.5215,
+      "speedup_vs_equal": 108.794,
+      "rl_speedup_over_this_baseline": 1.0
+    },
+    {
+      "workload_id": "stencil_small_512s4_3gpu",
+      "category": "Small / Iterative Halo",
+      "kind": "stencil",
+      "strategy": "GPUHive-RL-Phase1",
+      "n_trials": 5,
+      "mean_exec_ms": 74.52,
+      "median_exec_ms": 73.929,
+      "std_exec_ms": 3.859,
+      "ci95_low_ms": 71.137,
+      "ci95_high_ms": 77.903,
+      "mean_compute_ms": 39.27,
+      "mean_comm_ms": 33.939,
+      "mean_inference_ms": 1.8934,
+      "throughput_gflops": 0.141,
+      "n_selected_gpus": 2,
+      "selected_gpus": [
+        0,
+        1
+      ],
+      "work_distribution": {
+        "GPU0": 0.5108287706737986,
+        "GPU1": 0.4891712293262014
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 0.0157,
+      "speedup_vs_equal": 1.1198,
+      "rl_speedup_over_this_baseline": 97.1578
+    },
+    {
+      "workload_id": "stencil_large_2048s6_3gpu",
+      "category": "Large / Memory & Halo-Bound",
+      "kind": "stencil",
+      "strategy": "BestSingle",
+      "n_trials": 5,
+      "mean_exec_ms": 2127.327,
+      "median_exec_ms": 2124.869,
+      "std_exec_ms": 7.589,
+      "ci95_low_ms": 2120.675,
+      "ci95_high_ms": 2133.979,
+      "mean_compute_ms": 2032.459,
+      "mean_comm_ms": 85.65,
+      "mean_inference_ms": 0.1086,
+      "throughput_gflops": 0.118,
+      "n_selected_gpus": 1,
+      "selected_gpus": [
+        2
+      ],
+      "work_distribution": {
+        "GPU2": 1.0
+      },
+      "participating_nodes": [
+        "gpuhive3"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 1.0,
+      "speedup_vs_equal": 0.6203,
+      "rl_speedup_over_this_baseline": 420.3373
+    },
+    {
+      "workload_id": "stencil_large_2048s6_3gpu",
+      "category": "Large / Memory & Halo-Bound",
+      "kind": "stencil",
+      "strategy": "Equal",
+      "n_trials": 5,
+      "mean_exec_ms": 1319.616,
+      "median_exec_ms": 1324.876,
+      "std_exec_ms": 13.867,
+      "ci95_low_ms": 1307.461,
+      "ci95_high_ms": 1331.77,
+      "mean_compute_ms": 824.895,
+      "mean_comm_ms": 492.104,
+      "mean_inference_ms": 0.3698,
+      "throughput_gflops": 0.191,
+      "n_selected_gpus": 3,
+      "selected_gpus": [
+        0,
+        1,
+        2
+      ],
+      "work_distribution": {
+        "GPU0": 0.3333333333333333,
+        "GPU1": 0.3333333333333333,
+        "GPU2": 0.3333333333333333
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2",
+        "gpuhive3"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 1.6121,
+      "speedup_vs_equal": 1.0,
+      "rl_speedup_over_this_baseline": 260.7421
+    },
+    {
+      "workload_id": "stencil_large_2048s6_3gpu",
+      "category": "Large / Memory & Halo-Bound",
+      "kind": "stencil",
+      "strategy": "Proportional",
+      "n_trials": 5,
+      "mean_exec_ms": 1334.562,
+      "median_exec_ms": 1335.658,
+      "std_exec_ms": 13.133,
+      "ci95_low_ms": 1323.051,
+      "ci95_high_ms": 1346.073,
+      "mean_compute_ms": 823.354,
+      "mean_comm_ms": 509.157,
+      "mean_inference_ms": 0.1174,
+      "throughput_gflops": 0.189,
+      "n_selected_gpus": 3,
+      "selected_gpus": [
+        0,
+        1,
+        2
+      ],
+      "work_distribution": {
+        "GPU0": 0.33221476510067116,
+        "GPU1": 0.33221476510067116,
+        "GPU2": 0.33557046979865773
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2",
+        "gpuhive3"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 1.594,
+      "speedup_vs_equal": 0.9888,
+      "rl_speedup_over_this_baseline": 263.6953
+    },
+    {
+      "workload_id": "stencil_large_2048s6_3gpu",
+      "category": "Large / Memory & Halo-Bound",
+      "kind": "stencil",
+      "strategy": "Regression",
+      "n_trials": 5,
+      "mean_exec_ms": 172.816,
+      "median_exec_ms": 172.071,
+      "std_exec_ms": 3.322,
+      "ci95_low_ms": 169.905,
+      "ci95_high_ms": 175.728,
+      "mean_compute_ms": 112.303,
+      "mean_comm_ms": 60.116,
+      "mean_inference_ms": 0.3625,
+      "throughput_gflops": 1.456,
+      "n_selected_gpus": 3,
+      "selected_gpus": [
+        0,
+        1,
+        2
+      ],
+      "work_distribution": {
+        "GPU0": 0.9452036295866952,
+        "GPU1": 0.027398185206652357,
+        "GPU2": 0.027398185206652357
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2",
+        "gpuhive3"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 12.3098,
+      "speedup_vs_equal": 7.636,
+      "rl_speedup_over_this_baseline": 34.1466
+    },
+    {
+      "workload_id": "stencil_large_2048s6_3gpu",
+      "category": "Large / Memory & Halo-Bound",
+      "kind": "stencil",
+      "strategy": "Dynamic",
+      "n_trials": 5,
+      "mean_exec_ms": 1253.537,
+      "median_exec_ms": 1256.483,
+      "std_exec_ms": 14.226,
+      "ci95_low_ms": 1241.067,
+      "ci95_high_ms": 1266.007,
+      "mean_compute_ms": 781.463,
+      "mean_comm_ms": 468.574,
+      "mean_inference_ms": 0.4841,
+      "throughput_gflops": 0.201,
+      "n_selected_gpus": 3,
+      "selected_gpus": [
+        0,
+        1,
+        2
+      ],
+      "work_distribution": {
+        "GPU0": 0.373046875,
+        "GPU1": 0.318359375,
+        "GPU2": 0.30859375
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2",
+        "gpuhive3"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 1.6971,
+      "speedup_vs_equal": 1.0527,
+      "rl_speedup_over_this_baseline": 247.6856
+    },
+    {
+      "workload_id": "stencil_large_2048s6_3gpu",
+      "category": "Large / Memory & Halo-Bound",
+      "kind": "stencil",
+      "strategy": "GPUHive-RL",
+      "n_trials": 5,
+      "mean_exec_ms": 5.061,
+      "median_exec_ms": 4.32,
+      "std_exec_ms": 1.644,
+      "ci95_low_ms": 3.62,
+      "ci95_high_ms": 6.503,
+      "mean_compute_ms": 0.179,
+      "mean_comm_ms": 2.527,
+      "mean_inference_ms": 0.4627,
+      "throughput_gflops": 49.724,
+      "n_selected_gpus": 1,
+      "selected_gpus": [
+        0
+      ],
+      "work_distribution": {
+        "GPU0": 1.0
+      },
+      "participating_nodes": [
+        "gpuhive1"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 420.3373,
+      "speedup_vs_equal": 260.7421,
+      "rl_speedup_over_this_baseline": 1.0
+    },
+    {
+      "workload_id": "stencil_large_2048s6_3gpu",
+      "category": "Large / Memory & Halo-Bound",
+      "kind": "stencil",
+      "strategy": "GPUHive-RL-Phase1",
+      "n_trials": 5,
+      "mean_exec_ms": 1082.113,
+      "median_exec_ms": 1087.362,
+      "std_exec_ms": 11.643,
+      "ci95_low_ms": 1071.907,
+      "ci95_high_ms": 1092.318,
+      "mean_compute_ms": 383.805,
+      "mean_comm_ms": 695.452,
+      "mean_inference_ms": 0.7446,
+      "throughput_gflops": 0.233,
+      "n_selected_gpus": 3,
+      "selected_gpus": [
+        0,
+        1,
+        2
+      ],
+      "work_distribution": {
+        "GPU0": 0.5023368327176474,
+        "GPU1": 0.4817406039449105,
+        "GPU2": 0.0159225633374421
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2",
+        "gpuhive3"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 1.9659,
+      "speedup_vs_equal": 1.2195,
+      "rl_speedup_over_this_baseline": 213.8141
+    },
+    {
+      "workload_id": "reduce_small_256k_3gpu",
+      "category": "Small / Memory-Bound",
+      "kind": "reduce",
+      "strategy": "BestSingle",
+      "n_trials": 5,
+      "mean_exec_ms": 19.814,
+      "median_exec_ms": 20.341,
+      "std_exec_ms": 2.038,
+      "ci95_low_ms": 18.027,
+      "ci95_high_ms": 21.6,
+      "mean_compute_ms": 17.302,
+      "mean_comm_ms": 2.206,
+      "mean_inference_ms": 0.1932,
+      "throughput_gflops": 0.013,
+      "n_selected_gpus": 1,
+      "selected_gpus": [
+        2
+      ],
+      "work_distribution": {
+        "GPU2": 1.0
+      },
+      "participating_nodes": [
+        "gpuhive3"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 1.0,
+      "speedup_vs_equal": 0.8079,
+      "rl_speedup_over_this_baseline": 19.7942
+    },
+    {
+      "workload_id": "reduce_small_256k_3gpu",
+      "category": "Small / Memory-Bound",
+      "kind": "reduce",
+      "strategy": "Equal",
+      "n_trials": 5,
+      "mean_exec_ms": 16.007,
+      "median_exec_ms": 16.429,
+      "std_exec_ms": 1.227,
+      "ci95_low_ms": 14.932,
+      "ci95_high_ms": 17.082,
+      "mean_compute_ms": 9.922,
+      "mean_comm_ms": 5.787,
+      "mean_inference_ms": 0.3074,
+      "throughput_gflops": 0.016,
+      "n_selected_gpus": 3,
+      "selected_gpus": [
+        0,
+        1,
+        2
+      ],
+      "work_distribution": {
+        "GPU0": 0.3333333333333333,
+        "GPU1": 0.3333333333333333,
+        "GPU2": 0.3333333333333333
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2",
+        "gpuhive3"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 1.2378,
+      "speedup_vs_equal": 1.0,
+      "rl_speedup_over_this_baseline": 15.991
+    },
+    {
+      "workload_id": "reduce_small_256k_3gpu",
+      "category": "Small / Memory-Bound",
+      "kind": "reduce",
+      "strategy": "Proportional",
+      "n_trials": 5,
+      "mean_exec_ms": 14.774,
+      "median_exec_ms": 14.514,
+      "std_exec_ms": 1.546,
+      "ci95_low_ms": 13.419,
+      "ci95_high_ms": 16.13,
+      "mean_compute_ms": 8.76,
+      "mean_comm_ms": 5.764,
+      "mean_inference_ms": 0.2848,
+      "throughput_gflops": 0.018,
+      "n_selected_gpus": 3,
+      "selected_gpus": [
+        0,
+        1,
+        2
+      ],
+      "work_distribution": {
+        "GPU0": 0.32996632996632996,
+        "GPU1": 0.3333333333333333,
+        "GPU2": 0.3367003367003367
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2",
+        "gpuhive3"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 1.3411,
+      "speedup_vs_equal": 1.0835,
+      "rl_speedup_over_this_baseline": 14.7592
+    },
+    {
+      "workload_id": "reduce_small_256k_3gpu",
+      "category": "Small / Memory-Bound",
+      "kind": "reduce",
+      "strategy": "Regression",
+      "n_trials": 5,
+      "mean_exec_ms": 9.756,
+      "median_exec_ms": 9.897,
+      "std_exec_ms": 1.024,
+      "ci95_low_ms": 8.859,
+      "ci95_high_ms": 10.654,
+      "mean_compute_ms": 5.858,
+      "mean_comm_ms": 3.596,
+      "mean_inference_ms": 0.3509,
+      "throughput_gflops": 0.027,
+      "n_selected_gpus": 3,
+      "selected_gpus": [
+        0,
+        1,
+        2
+      ],
+      "work_distribution": {
+        "GPU0": 0.9339077329861045,
+        "GPU1": 0.033046133506947795,
+        "GPU2": 0.033046133506947795
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2",
+        "gpuhive3"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 2.031,
+      "speedup_vs_equal": 1.6407,
+      "rl_speedup_over_this_baseline": 9.7463
+    },
+    {
+      "workload_id": "reduce_small_256k_3gpu",
+      "category": "Small / Memory-Bound",
+      "kind": "reduce",
+      "strategy": "Dynamic",
+      "n_trials": 5,
+      "mean_exec_ms": 15.058,
+      "median_exec_ms": 15.61,
+      "std_exec_ms": 1.104,
+      "ci95_low_ms": 14.09,
+      "ci95_high_ms": 16.025,
+      "mean_compute_ms": 9.064,
+      "mean_comm_ms": 5.705,
+      "mean_inference_ms": 0.4224,
+      "throughput_gflops": 0.017,
+      "n_selected_gpus": 3,
+      "selected_gpus": [
+        0,
+        1,
+        2
+      ],
+      "work_distribution": {
+        "GPU0": 0.39453125,
+        "GPU1": 0.318359375,
+        "GPU2": 0.287109375
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2",
+        "gpuhive3"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 1.3158,
+      "speedup_vs_equal": 1.063,
+      "rl_speedup_over_this_baseline": 15.043
+    },
+    {
+      "workload_id": "reduce_small_256k_3gpu",
+      "category": "Small / Memory-Bound",
+      "kind": "reduce",
+      "strategy": "GPUHive-RL",
+      "n_trials": 5,
+      "mean_exec_ms": 1.001,
+      "median_exec_ms": 1.078,
+      "std_exec_ms": 0.29,
+      "ci95_low_ms": 0.747,
+      "ci95_high_ms": 1.255,
+      "mean_compute_ms": 0.009,
+      "mean_comm_ms": 0.189,
+      "mean_inference_ms": 1.3273,
+      "throughput_gflops": 0.262,
+      "n_selected_gpus": 1,
+      "selected_gpus": [
+        0
+      ],
+      "work_distribution": {
+        "GPU0": 1.0
+      },
+      "participating_nodes": [
+        "gpuhive1"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 19.7942,
+      "speedup_vs_equal": 15.991,
+      "rl_speedup_over_this_baseline": 1.0
+    },
+    {
+      "workload_id": "reduce_small_256k_3gpu",
+      "category": "Small / Memory-Bound",
+      "kind": "reduce",
+      "strategy": "GPUHive-RL-Phase1",
+      "n_trials": 5,
+      "mean_exec_ms": 13.598,
+      "median_exec_ms": 13.083,
+      "std_exec_ms": 1.317,
+      "ci95_low_ms": 12.444,
+      "ci95_high_ms": 14.752,
+      "mean_compute_ms": 7.468,
+      "mean_comm_ms": 5.8,
+      "mean_inference_ms": 1.8709,
+      "throughput_gflops": 0.019,
+      "n_selected_gpus": 2,
+      "selected_gpus": [
+        0,
+        1
+      ],
+      "work_distribution": {
+        "GPU0": 0.5016954679346528,
+        "GPU1": 0.49830453206534714
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 1.4571,
+      "speedup_vs_equal": 1.1772,
+      "rl_speedup_over_this_baseline": 13.5844
+    },
+    {
+      "workload_id": "reduce_large_16m_3gpu",
+      "category": "Large / Memory-Intensive",
+      "kind": "reduce",
+      "strategy": "BestSingle",
+      "n_trials": 5,
+      "mean_exec_ms": 693.376,
+      "median_exec_ms": 691.126,
+      "std_exec_ms": 7.2,
+      "ci95_low_ms": 687.065,
+      "ci95_high_ms": 699.687,
+      "mean_compute_ms": 621.447,
+      "mean_comm_ms": 64.37,
+      "mean_inference_ms": 0.1888,
+      "throughput_gflops": 0.024,
+      "n_selected_gpus": 1,
+      "selected_gpus": [
+        1
+      ],
+      "work_distribution": {
+        "GPU1": 1.0
+      },
+      "participating_nodes": [
+        "gpuhive2"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 1.0,
+      "speedup_vs_equal": 0.6503,
+      "rl_speedup_over_this_baseline": 103.8299
+    },
+    {
+      "workload_id": "reduce_large_16m_3gpu",
+      "category": "Large / Memory-Intensive",
+      "kind": "reduce",
+      "strategy": "Equal",
+      "n_trials": 5,
+      "mean_exec_ms": 450.916,
+      "median_exec_ms": 447.599,
+      "std_exec_ms": 4.92,
+      "ci95_low_ms": 446.604,
+      "ci95_high_ms": 455.229,
+      "mean_compute_ms": 267.863,
+      "mean_comm_ms": 173.623,
+      "mean_inference_ms": 0.1598,
+      "throughput_gflops": 0.037,
+      "n_selected_gpus": 3,
+      "selected_gpus": [
+        0,
+        1,
+        2
+      ],
+      "work_distribution": {
+        "GPU0": 0.3333333333333333,
+        "GPU1": 0.3333333333333333,
+        "GPU2": 0.3333333333333333
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2",
+        "gpuhive3"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 1.5377,
+      "speedup_vs_equal": 1.0,
+      "rl_speedup_over_this_baseline": 67.5226
+    },
+    {
+      "workload_id": "reduce_large_16m_3gpu",
+      "category": "Large / Memory-Intensive",
+      "kind": "reduce",
+      "strategy": "Proportional",
+      "n_trials": 5,
+      "mean_exec_ms": 450.821,
+      "median_exec_ms": 450.527,
+      "std_exec_ms": 4.525,
+      "ci95_low_ms": 446.855,
+      "ci95_high_ms": 454.788,
+      "mean_compute_ms": 270.671,
+      "mean_comm_ms": 171.541,
+      "mean_inference_ms": 0.1128,
+      "throughput_gflops": 0.037,
+      "n_selected_gpus": 3,
+      "selected_gpus": [
+        0,
+        1,
+        2
+      ],
+      "work_distribution": {
+        "GPU0": 0.3311036789297659,
+        "GPU1": 0.33444816053511706,
+        "GPU2": 0.33444816053511706
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2",
+        "gpuhive3"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 1.538,
+      "speedup_vs_equal": 1.0002,
+      "rl_speedup_over_this_baseline": 67.5084
+    },
+    {
+      "workload_id": "reduce_large_16m_3gpu",
+      "category": "Large / Memory-Intensive",
+      "kind": "reduce",
+      "strategy": "Regression",
+      "n_trials": 5,
+      "mean_exec_ms": 30.52,
+      "median_exec_ms": 30.428,
+      "std_exec_ms": 1.258,
+      "ci95_low_ms": 29.417,
+      "ci95_high_ms": 31.623,
+      "mean_compute_ms": 23.208,
+      "mean_comm_ms": 6.988,
+      "mean_inference_ms": 0.3823,
+      "throughput_gflops": 0.55,
+      "n_selected_gpus": 3,
+      "selected_gpus": [
+        0,
+        1,
+        2
+      ],
+      "work_distribution": {
+        "GPU0": 0.9686992903709968,
+        "GPU1": 0.015650354814501603,
+        "GPU2": 0.015650354814501603
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2",
+        "gpuhive3"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 22.7187,
+      "speedup_vs_equal": 14.7744,
+      "rl_speedup_over_this_baseline": 4.5702
+    },
+    {
+      "workload_id": "reduce_large_16m_3gpu",
+      "category": "Large / Memory-Intensive",
+      "kind": "reduce",
+      "strategy": "Dynamic",
+      "n_trials": 5,
+      "mean_exec_ms": 411.011,
+      "median_exec_ms": 409.92,
+      "std_exec_ms": 6.204,
+      "ci95_low_ms": 405.572,
+      "ci95_high_ms": 416.449,
+      "mean_compute_ms": 237.565,
+      "mean_comm_ms": 164.386,
+      "mean_inference_ms": 0.1442,
+      "throughput_gflops": 0.041,
+      "n_selected_gpus": 3,
+      "selected_gpus": [
+        0,
+        1,
+        2
+      ],
+      "work_distribution": {
+        "GPU0": 0.39453125,
+        "GPU1": 0.318359375,
+        "GPU2": 0.287109375
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2",
+        "gpuhive3"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 1.687,
+      "speedup_vs_equal": 1.0971,
+      "rl_speedup_over_this_baseline": 61.547
+    },
+    {
+      "workload_id": "reduce_large_16m_3gpu",
+      "category": "Large / Memory-Intensive",
+      "kind": "reduce",
+      "strategy": "GPUHive-RL",
+      "n_trials": 5,
+      "mean_exec_ms": 6.678,
+      "median_exec_ms": 6.297,
+      "std_exec_ms": 0.804,
+      "ci95_low_ms": 5.974,
+      "ci95_high_ms": 7.383,
+      "mean_compute_ms": 0.115,
+      "mean_comm_ms": 4.853,
+      "mean_inference_ms": 0.4764,
+      "throughput_gflops": 2.512,
+      "n_selected_gpus": 1,
+      "selected_gpus": [
+        0
+      ],
+      "work_distribution": {
+        "GPU0": 1.0
+      },
+      "participating_nodes": [
+        "gpuhive1"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 103.8299,
+      "speedup_vs_equal": 67.5226,
+      "rl_speedup_over_this_baseline": 1.0
+    },
+    {
+      "workload_id": "reduce_large_16m_3gpu",
+      "category": "Large / Memory-Intensive",
+      "kind": "reduce",
+      "strategy": "GPUHive-RL-Phase1",
+      "n_trials": 5,
+      "mean_exec_ms": 355.719,
+      "median_exec_ms": 355.96,
+      "std_exec_ms": 9.08,
+      "ci95_low_ms": 347.76,
+      "ci95_high_ms": 363.678,
+      "mean_compute_ms": 160.406,
+      "mean_comm_ms": 186.703,
+      "mean_inference_ms": 0.8625,
+      "throughput_gflops": 0.047,
+      "n_selected_gpus": 2,
+      "selected_gpus": [
+        0,
+        1
+      ],
+      "work_distribution": {
+        "GPU0": 0.5060833222164735,
+        "GPU1": 0.4939166777835265
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 1.9492,
+      "speedup_vs_equal": 1.2676,
+      "rl_speedup_over_this_baseline": 53.2673
+    },
+    {
+      "workload_id": "batched_infer_med_1024_3gpu",
+      "category": "Medium / Batched Inference",
+      "kind": "batched_infer",
+      "strategy": "BestSingle",
+      "n_trials": 5,
+      "mean_exec_ms": 3.334,
+      "median_exec_ms": 2.482,
+      "std_exec_ms": 2.441,
+      "ci95_low_ms": 1.194,
+      "ci95_high_ms": 5.473,
+      "mean_compute_ms": 0.223,
+      "mean_comm_ms": 0.753,
+      "mean_inference_ms": 0.1245,
+      "throughput_gflops": 161.038,
+      "n_selected_gpus": 1,
+      "selected_gpus": [
+        0
+      ],
+      "work_distribution": {
+        "GPU0": 1.0
+      },
+      "participating_nodes": [
+        "gpuhive1"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 1.0,
+      "speedup_vs_equal": 16.7603,
+      "rl_speedup_over_this_baseline": 1.2539
+    },
+    {
+      "workload_id": "batched_infer_med_1024_3gpu",
+      "category": "Medium / Batched Inference",
+      "kind": "batched_infer",
+      "strategy": "Equal",
+      "n_trials": 5,
+      "mean_exec_ms": 55.879,
+      "median_exec_ms": 55.532,
+      "std_exec_ms": 1.273,
+      "ci95_low_ms": 54.763,
+      "ci95_high_ms": 56.995,
+      "mean_compute_ms": 33.845,
+      "mean_comm_ms": 21.704,
+      "mean_inference_ms": 0.3167,
+      "throughput_gflops": 9.608,
+      "n_selected_gpus": 3,
+      "selected_gpus": [
+        0,
+        1,
+        2
+      ],
+      "work_distribution": {
+        "GPU0": 0.3333333333333333,
+        "GPU1": 0.3333333333333333,
+        "GPU2": 0.3333333333333333
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2",
+        "gpuhive3"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 0.0597,
+      "speedup_vs_equal": 1.0,
+      "rl_speedup_over_this_baseline": 21.015
+    },
+    {
+      "workload_id": "batched_infer_med_1024_3gpu",
+      "category": "Medium / Batched Inference",
+      "kind": "batched_infer",
+      "strategy": "Proportional",
+      "n_trials": 5,
+      "mean_exec_ms": 55.351,
+      "median_exec_ms": 54.984,
+      "std_exec_ms": 0.679,
+      "ci95_low_ms": 54.755,
+      "ci95_high_ms": 55.946,
+      "mean_compute_ms": 33.494,
+      "mean_comm_ms": 21.525,
+      "mean_inference_ms": 0.344,
+      "throughput_gflops": 9.699,
+      "n_selected_gpus": 3,
+      "selected_gpus": [
+        0,
+        1,
+        2
+      ],
+      "work_distribution": {
+        "GPU0": 0.3367003367003367,
+        "GPU1": 0.3265993265993266,
+        "GPU2": 0.3367003367003367
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2",
+        "gpuhive3"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 0.0602,
+      "speedup_vs_equal": 1.0095,
+      "rl_speedup_over_this_baseline": 20.8165
+    },
+    {
+      "workload_id": "batched_infer_med_1024_3gpu",
+      "category": "Medium / Batched Inference",
+      "kind": "batched_infer",
+      "strategy": "Regression",
+      "n_trials": 5,
+      "mean_exec_ms": 34.033,
+      "median_exec_ms": 33.906,
+      "std_exec_ms": 0.905,
+      "ci95_low_ms": 33.239,
+      "ci95_high_ms": 34.826,
+      "mean_compute_ms": 21.197,
+      "mean_comm_ms": 12.541,
+      "mean_inference_ms": 0.3053,
+      "throughput_gflops": 15.775,
+      "n_selected_gpus": 3,
+      "selected_gpus": [
+        0,
+        1,
+        2
+      ],
+      "work_distribution": {
+        "GPU0": 0.8924294524078558,
+        "GPU1": 0.05378527379607211,
+        "GPU2": 0.05378527379607211
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2",
+        "gpuhive3"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 0.098,
+      "speedup_vs_equal": 1.6419,
+      "rl_speedup_over_this_baseline": 12.7992
+    },
+    {
+      "workload_id": "batched_infer_med_1024_3gpu",
+      "category": "Medium / Batched Inference",
+      "kind": "batched_infer",
+      "strategy": "Dynamic",
+      "n_trials": 5,
+      "mean_exec_ms": 54.059,
+      "median_exec_ms": 53.342,
+      "std_exec_ms": 2.403,
+      "ci95_low_ms": 51.953,
+      "ci95_high_ms": 56.165,
+      "mean_compute_ms": 33.26,
+      "mean_comm_ms": 20.465,
+      "mean_inference_ms": 0.4362,
+      "throughput_gflops": 9.931,
+      "n_selected_gpus": 3,
+      "selected_gpus": [
+        0,
+        1,
+        2
+      ],
+      "work_distribution": {
+        "GPU0": 0.39453125,
+        "GPU1": 0.318359375,
+        "GPU2": 0.287109375
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2",
+        "gpuhive3"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 0.0617,
+      "speedup_vs_equal": 1.0337,
+      "rl_speedup_over_this_baseline": 20.3306
+    },
+    {
+      "workload_id": "batched_infer_med_1024_3gpu",
+      "category": "Medium / Batched Inference",
+      "kind": "batched_infer",
+      "strategy": "GPUHive-RL",
+      "n_trials": 5,
+      "mean_exec_ms": 2.659,
+      "median_exec_ms": 2.824,
+      "std_exec_ms": 0.416,
+      "ci95_low_ms": 2.295,
+      "ci95_high_ms": 3.024,
+      "mean_compute_ms": 0.221,
+      "mean_comm_ms": 0.869,
+      "mean_inference_ms": 1.6579,
+      "throughput_gflops": 201.876,
+      "n_selected_gpus": 1,
+      "selected_gpus": [
+        0
+      ],
+      "work_distribution": {
+        "GPU0": 1.0
+      },
+      "participating_nodes": [
+        "gpuhive1"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 1.2539,
+      "speedup_vs_equal": 21.015,
+      "rl_speedup_over_this_baseline": 1.0
+    },
+    {
+      "workload_id": "batched_infer_med_1024_3gpu",
+      "category": "Medium / Batched Inference",
+      "kind": "batched_infer",
+      "strategy": "GPUHive-RL-Phase1",
+      "n_trials": 5,
+      "mean_exec_ms": 42.14,
+      "median_exec_ms": 42.311,
+      "std_exec_ms": 2.53,
+      "ci95_low_ms": 39.922,
+      "ci95_high_ms": 44.358,
+      "mean_compute_ms": 21.889,
+      "mean_comm_ms": 19.96,
+      "mean_inference_ms": 1.6101,
+      "throughput_gflops": 12.74,
+      "n_selected_gpus": 2,
+      "selected_gpus": [
+        0,
+        1
+      ],
+      "work_distribution": {
+        "GPU0": 0.5101417854807329,
+        "GPU1": 0.4898582145192672
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 0.0791,
+      "speedup_vs_equal": 1.326,
+      "rl_speedup_over_this_baseline": 15.8481
+    },
+    {
+      "workload_id": "batched_infer_large_4096_3gpu",
+      "category": "Large / Batched Inference",
+      "kind": "batched_infer",
+      "strategy": "BestSingle",
+      "n_trials": 5,
+      "mean_exec_ms": 878.705,
+      "median_exec_ms": 880.425,
+      "std_exec_ms": 6.619,
+      "ci95_low_ms": 872.903,
+      "ci95_high_ms": 884.507,
+      "mean_compute_ms": 829.001,
+      "mean_comm_ms": 47.724,
+      "mean_inference_ms": 0.0659,
+      "throughput_gflops": 39.103,
+      "n_selected_gpus": 1,
+      "selected_gpus": [
+        2
+      ],
+      "work_distribution": {
+        "GPU2": 1.0
+      },
+      "participating_nodes": [
+        "gpuhive3"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 1.0,
+      "speedup_vs_equal": 0.8865,
+      "rl_speedup_over_this_baseline": 43.0147
+    },
+    {
+      "workload_id": "batched_infer_large_4096_3gpu",
+      "category": "Large / Batched Inference",
+      "kind": "batched_infer",
+      "strategy": "Equal",
+      "n_trials": 5,
+      "mean_exec_ms": 778.997,
+      "median_exec_ms": 780.318,
+      "std_exec_ms": 5.119,
+      "ci95_low_ms": 774.51,
+      "ci95_high_ms": 783.484,
+      "mean_compute_ms": 474.04,
+      "mean_comm_ms": 303.893,
+      "mean_inference_ms": 0.191,
+      "throughput_gflops": 44.108,
+      "n_selected_gpus": 3,
+      "selected_gpus": [
+        0,
+        1,
+        2
+      ],
+      "work_distribution": {
+        "GPU0": 0.3333333333333333,
+        "GPU1": 0.3333333333333333,
+        "GPU2": 0.3333333333333333
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2",
+        "gpuhive3"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 1.128,
+      "speedup_vs_equal": 1.0,
+      "rl_speedup_over_this_baseline": 38.1338
+    },
+    {
+      "workload_id": "batched_infer_large_4096_3gpu",
+      "category": "Large / Batched Inference",
+      "kind": "batched_infer",
+      "strategy": "Proportional",
+      "n_trials": 5,
+      "mean_exec_ms": 782.084,
+      "median_exec_ms": 782.463,
+      "std_exec_ms": 6.66,
+      "ci95_low_ms": 776.245,
+      "ci95_high_ms": 787.922,
+      "mean_compute_ms": 479.689,
+      "mean_comm_ms": 301.426,
+      "mean_inference_ms": 0.196,
+      "throughput_gflops": 43.934,
+      "n_selected_gpus": 3,
+      "selected_gpus": [
+        0,
+        1,
+        2
+      ],
+      "work_distribution": {
+        "GPU0": 0.33221476510067116,
+        "GPU1": 0.33221476510067116,
+        "GPU2": 0.33557046979865773
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2",
+        "gpuhive3"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 1.1235,
+      "speedup_vs_equal": 0.9961,
+      "rl_speedup_over_this_baseline": 38.2849
+    },
+    {
+      "workload_id": "batched_infer_large_4096_3gpu",
+      "category": "Large / Batched Inference",
+      "kind": "batched_infer",
+      "strategy": "Regression",
+      "n_trials": 5,
+      "mean_exec_ms": 389.411,
+      "median_exec_ms": 388.432,
+      "std_exec_ms": 4.826,
+      "ci95_low_ms": 385.181,
+      "ci95_high_ms": 393.641,
+      "mean_compute_ms": 240.933,
+      "mean_comm_ms": 147.348,
+      "mean_inference_ms": 0.2199,
+      "throughput_gflops": 88.235,
+      "n_selected_gpus": 3,
+      "selected_gpus": [
+        0,
+        1,
+        2
+      ],
+      "work_distribution": {
+        "GPU0": 0.9061474081562165,
+        "GPU1": 0.046926295921891764,
+        "GPU2": 0.046926295921891764
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2",
+        "gpuhive3"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 2.2565,
+      "speedup_vs_equal": 2.0004,
+      "rl_speedup_over_this_baseline": 19.0626
+    },
+    {
+      "workload_id": "batched_infer_large_4096_3gpu",
+      "category": "Large / Batched Inference",
+      "kind": "batched_infer",
+      "strategy": "Dynamic",
+      "n_trials": 5,
+      "mean_exec_ms": 762.834,
+      "median_exec_ms": 767.355,
+      "std_exec_ms": 17.361,
+      "ci95_low_ms": 747.617,
+      "ci95_high_ms": 778.052,
+      "mean_compute_ms": 462.003,
+      "mean_comm_ms": 299.822,
+      "mean_inference_ms": 0.2666,
+      "throughput_gflops": 45.042,
+      "n_selected_gpus": 3,
+      "selected_gpus": [
+        0,
+        1,
+        2
+      ],
+      "work_distribution": {
+        "GPU0": 0.3515625,
+        "GPU1": 0.328125,
+        "GPU2": 0.3203125
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2",
+        "gpuhive3"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 1.1519,
+      "speedup_vs_equal": 1.0212,
+      "rl_speedup_over_this_baseline": 37.3426
+    },
+    {
+      "workload_id": "batched_infer_large_4096_3gpu",
+      "category": "Large / Batched Inference",
+      "kind": "batched_infer",
+      "strategy": "GPUHive-RL",
+      "n_trials": 5,
+      "mean_exec_ms": 20.428,
+      "median_exec_ms": 20.438,
+      "std_exec_ms": 0.115,
+      "ci95_low_ms": 20.328,
+      "ci95_high_ms": 20.529,
+      "mean_compute_ms": 12.553,
+      "mean_comm_ms": 5.915,
+      "mean_inference_ms": 0.4355,
+      "throughput_gflops": 1681.981,
+      "n_selected_gpus": 1,
+      "selected_gpus": [
+        0
+      ],
+      "work_distribution": {
+        "GPU0": 1.0
+      },
+      "participating_nodes": [
+        "gpuhive1"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 43.0147,
+      "speedup_vs_equal": 38.1338,
+      "rl_speedup_over_this_baseline": 1.0
+    },
+    {
+      "workload_id": "batched_infer_large_4096_3gpu",
+      "category": "Large / Batched Inference",
+      "kind": "batched_infer",
+      "strategy": "GPUHive-RL-Phase1",
+      "n_trials": 5,
+      "mean_exec_ms": 698.976,
+      "median_exec_ms": 699.865,
+      "std_exec_ms": 11.737,
+      "ci95_low_ms": 688.688,
+      "ci95_high_ms": 709.264,
+      "mean_compute_ms": 322.061,
+      "mean_comm_ms": 375.869,
+      "mean_inference_ms": 0.5772,
+      "throughput_gflops": 49.157,
+      "n_selected_gpus": 3,
+      "selected_gpus": [
+        0,
+        1,
+        2
+      ],
+      "work_distribution": {
+        "GPU0": 0.5004463717874157,
+        "GPU1": 0.48356565441073684,
+        "GPU2": 0.015987973801847556
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2",
+        "gpuhive3"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 1.2571,
+      "speedup_vs_equal": 1.1145,
+      "rl_speedup_over_this_baseline": 34.2166
+    },
+    {
+      "workload_id": "matmul_large_4096_3gpu",
+      "category": "Large / Compute (4096^3)",
+      "kind": "matmul",
+      "strategy": "BestSingle",
+      "n_trials": 5,
+      "mean_exec_ms": 61.102,
+      "median_exec_ms": 60.919,
+      "std_exec_ms": 0.509,
+      "ci95_low_ms": 60.656,
+      "ci95_high_ms": 61.549,
+      "mean_compute_ms": 39.741,
+      "mean_comm_ms": 18.246,
+      "mean_inference_ms": 0.0523,
+      "throughput_gflops": 2249.33,
+      "n_selected_gpus": 1,
+      "selected_gpus": [
+        0
+      ],
+      "work_distribution": {
+        "GPU0": 1.0
+      },
+      "participating_nodes": [
+        "gpuhive1"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 1.0,
+      "speedup_vs_equal": 36.2226,
+      "rl_speedup_over_this_baseline": 0.0284
+    },
+    {
+      "workload_id": "matmul_large_4096_3gpu",
+      "category": "Large / Compute (4096^3)",
+      "kind": "matmul",
+      "strategy": "Equal",
+      "n_trials": 5,
+      "mean_exec_ms": 2213.272,
+      "median_exec_ms": 2214.167,
+      "std_exec_ms": 6.829,
+      "ci95_low_ms": 2207.286,
+      "ci95_high_ms": 2219.258,
+      "mean_compute_ms": 1341.393,
+      "mean_comm_ms": 863.752,
+      "mean_inference_ms": 0.1095,
+      "throughput_gflops": 62.098,
+      "n_selected_gpus": 3,
+      "selected_gpus": [
+        0,
+        1,
+        2
+      ],
+      "work_distribution": {
+        "GPU0": 0.3333333333333333,
+        "GPU1": 0.3333333333333333,
+        "GPU2": 0.3333333333333333
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2",
+        "gpuhive3"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 0.0276,
+      "speedup_vs_equal": 1.0,
+      "rl_speedup_over_this_baseline": 1.0298
+    },
+    {
+      "workload_id": "matmul_large_4096_3gpu",
+      "category": "Large / Compute (4096^3)",
+      "kind": "matmul",
+      "strategy": "Proportional",
+      "n_trials": 5,
+      "mean_exec_ms": 2205.41,
+      "median_exec_ms": 2206.02,
+      "std_exec_ms": 19.005,
+      "ci95_low_ms": 2188.752,
+      "ci95_high_ms": 2222.068,
+      "mean_compute_ms": 1336.955,
+      "mean_comm_ms": 860.885,
+      "mean_inference_ms": 0.113,
+      "throughput_gflops": 62.319,
+      "n_selected_gpus": 3,
+      "selected_gpus": [
+        0,
+        1,
+        2
+      ],
+      "work_distribution": {
+        "GPU0": 0.3333333333333333,
+        "GPU1": 0.3333333333333333,
+        "GPU2": 0.3333333333333333
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2",
+        "gpuhive3"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 0.0277,
+      "speedup_vs_equal": 1.0036,
+      "rl_speedup_over_this_baseline": 1.0261
+    },
+    {
+      "workload_id": "matmul_large_4096_3gpu",
+      "category": "Large / Compute (4096^3)",
+      "kind": "matmul",
+      "strategy": "Regression",
+      "n_trials": 5,
+      "mean_exec_ms": 1490.48,
+      "median_exec_ms": 1491.54,
+      "std_exec_ms": 3.951,
+      "ci95_low_ms": 1487.017,
+      "ci95_high_ms": 1493.944,
+      "mean_compute_ms": 909.35,
+      "mean_comm_ms": 576.658,
+      "mean_inference_ms": 0.1203,
+      "throughput_gflops": 92.211,
+      "n_selected_gpus": 3,
+      "selected_gpus": [
+        0,
+        1,
+        2
+      ],
+      "work_distribution": {
+        "GPU0": 0.8762073188586179,
+        "GPU1": 0.0618963405706911,
+        "GPU2": 0.0618963405706911
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2",
+        "gpuhive3"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 0.041,
+      "speedup_vs_equal": 1.4849,
+      "rl_speedup_over_this_baseline": 0.6935
+    },
+    {
+      "workload_id": "matmul_large_4096_3gpu",
+      "category": "Large / Compute (4096^3)",
+      "kind": "matmul",
+      "strategy": "Dynamic",
+      "n_trials": 5,
+      "mean_exec_ms": 2187.265,
+      "median_exec_ms": 2187.686,
+      "std_exec_ms": 4.878,
+      "ci95_low_ms": 2182.989,
+      "ci95_high_ms": 2191.541,
+      "mean_compute_ms": 1328.901,
+      "mean_comm_ms": 850.549,
+      "mean_inference_ms": 0.1521,
+      "throughput_gflops": 62.836,
+      "n_selected_gpus": 3,
+      "selected_gpus": [
+        0,
+        1,
+        2
+      ],
+      "work_distribution": {
+        "GPU0": 0.3515625,
+        "GPU1": 0.328125,
+        "GPU2": 0.3203125
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2",
+        "gpuhive3"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 0.0279,
+      "speedup_vs_equal": 1.0119,
+      "rl_speedup_over_this_baseline": 1.0177
+    },
+    {
+      "workload_id": "matmul_large_4096_3gpu",
+      "category": "Large / Compute (4096^3)",
+      "kind": "matmul",
+      "strategy": "GPUHive-RL",
+      "n_trials": 5,
+      "mean_exec_ms": 2149.282,
+      "median_exec_ms": 2150.846,
+      "std_exec_ms": 4.754,
+      "ci95_low_ms": 2145.115,
+      "ci95_high_ms": 2153.449,
+      "mean_compute_ms": 1295.722,
+      "mean_comm_ms": 845.943,
+      "mean_inference_ms": 0.5871,
+      "throughput_gflops": 63.946,
+      "n_selected_gpus": 3,
+      "selected_gpus": [
+        0,
+        1,
+        2
+      ],
+      "work_distribution": {
+        "GPU0": 0.3781967152357943,
+        "GPU1": 0.32275733706564064,
+        "GPU2": 0.29904594769856513
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2",
+        "gpuhive3"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 0.0284,
+      "speedup_vs_equal": 1.0298,
+      "rl_speedup_over_this_baseline": 1.0
+    },
+    {
+      "workload_id": "matmul_large_4096_3gpu",
+      "category": "Large / Compute (4096^3)",
+      "kind": "matmul",
+      "strategy": "GPUHive-RL-Phase1",
+      "n_trials": 5,
+      "mean_exec_ms": 1400.086,
+      "median_exec_ms": 1401.528,
+      "std_exec_ms": 7.545,
+      "ci95_low_ms": 1393.472,
+      "ci95_high_ms": 1406.699,
+      "mean_compute_ms": 662.533,
+      "mean_comm_ms": 733.668,
+      "mean_inference_ms": 0.5903,
+      "throughput_gflops": 98.165,
+      "n_selected_gpus": 2,
+      "selected_gpus": [
+        0,
+        1
+      ],
+      "work_distribution": {
+        "GPU0": 0.49947136992724944,
+        "GPU1": 0.5005286300727506
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 0.0436,
+      "speedup_vs_equal": 1.5808,
+      "rl_speedup_over_this_baseline": 0.6514
+    },
+    {
+      "workload_id": "matmul_vram_asymmetric_5632_3gpu",
+      "category": "Large / Live Asymmetric VRAM Contention (5632^3)",
+      "kind": "matmul",
+      "strategy": "BestSingle",
+      "n_trials": 5,
+      "mean_exec_ms": 4032.069,
+      "median_exec_ms": 4034.248,
+      "std_exec_ms": 8.054,
+      "ci95_low_ms": 4025.009,
+      "ci95_high_ms": 4039.129,
+      "mean_compute_ms": 3778.79,
+      "mean_comm_ms": 244.397,
+      "mean_inference_ms": 0.0672,
+      "throughput_gflops": 88.611,
+      "n_selected_gpus": 1,
+      "selected_gpus": [
+        1
+      ],
+      "work_distribution": {
+        "GPU1": 1.0
+      },
+      "participating_nodes": [
+        "gpuhive2"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 1.0,
+      "speedup_vs_equal": 1.0203,
+      "rl_speedup_over_this_baseline": 1.0153
+    },
+    {
+      "workload_id": "matmul_vram_asymmetric_5632_3gpu",
+      "category": "Large / Live Asymmetric VRAM Contention (5632^3)",
+      "kind": "matmul",
+      "strategy": "Equal",
+      "n_trials": 5,
+      "mean_exec_ms": 4114.015,
+      "median_exec_ms": 4152.997,
+      "std_exec_ms": 76.195,
+      "ci95_low_ms": 4047.227,
+      "ci95_high_ms": 4180.802,
+      "mean_compute_ms": 2514.397,
+      "mean_comm_ms": 1589.095,
+      "mean_inference_ms": 0.1121,
+      "throughput_gflops": 86.846,
+      "n_selected_gpus": 3,
+      "selected_gpus": [
+        0,
+        1,
+        2
+      ],
+      "work_distribution": {
+        "GPU0": 0.3333333333333333,
+        "GPU1": 0.3333333333333333,
+        "GPU2": 0.3333333333333333
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2",
+        "gpuhive3"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 0.9801,
+      "speedup_vs_equal": 1.0,
+      "rl_speedup_over_this_baseline": 1.0359
+    },
+    {
+      "workload_id": "matmul_vram_asymmetric_5632_3gpu",
+      "category": "Large / Live Asymmetric VRAM Contention (5632^3)",
+      "kind": "matmul",
+      "strategy": "Proportional",
+      "n_trials": 5,
+      "mean_exec_ms": 4169.224,
+      "median_exec_ms": 4167.856,
+      "std_exec_ms": 7.915,
+      "ci95_low_ms": 4162.286,
+      "ci95_high_ms": 4176.162,
+      "mean_compute_ms": 2571.346,
+      "mean_comm_ms": 1586.925,
+      "mean_inference_ms": 0.1203,
+      "throughput_gflops": 85.696,
+      "n_selected_gpus": 3,
+      "selected_gpus": [
+        0,
+        1,
+        2
+      ],
+      "work_distribution": {
+        "GPU0": 0.3333333333333333,
+        "GPU1": 0.3333333333333333,
+        "GPU2": 0.3333333333333333
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2",
+        "gpuhive3"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 0.9671,
+      "speedup_vs_equal": 0.9868,
+      "rl_speedup_over_this_baseline": 1.0498
+    },
+    {
+      "workload_id": "matmul_vram_asymmetric_5632_3gpu",
+      "category": "Large / Live Asymmetric VRAM Contention (5632^3)",
+      "kind": "matmul",
+      "strategy": "Regression",
+      "n_trials": 5,
+      "mean_exec_ms": 4028.083,
+      "median_exec_ms": 4029.201,
+      "std_exec_ms": 8.596,
+      "ci95_low_ms": 4020.549,
+      "ci95_high_ms": 4035.618,
+      "mean_compute_ms": 3772.931,
+      "mean_comm_ms": 246.124,
+      "mean_inference_ms": 0.1229,
+      "throughput_gflops": 88.699,
+      "n_selected_gpus": 1,
+      "selected_gpus": [
+        1
+      ],
+      "work_distribution": {
+        "GPU1": 1.0
+      },
+      "participating_nodes": [
+        "gpuhive2"
+      ],
+      "gate1_fallback_count": 5,
+      "speedup_vs_best_single": 1.001,
+      "speedup_vs_equal": 1.0213,
+      "rl_speedup_over_this_baseline": 1.0143
+    },
+    {
+      "workload_id": "matmul_vram_asymmetric_5632_3gpu",
+      "category": "Large / Live Asymmetric VRAM Contention (5632^3)",
+      "kind": "matmul",
+      "strategy": "Dynamic",
+      "n_trials": 5,
+      "mean_exec_ms": 4136.399,
+      "median_exec_ms": 4138.396,
+      "std_exec_ms": 6.702,
+      "ci95_low_ms": 4130.524,
+      "ci95_high_ms": 4142.273,
+      "mean_compute_ms": 2545.809,
+      "mean_comm_ms": 1580.043,
+      "mean_inference_ms": 0.1478,
+      "throughput_gflops": 86.376,
+      "n_selected_gpus": 3,
+      "selected_gpus": [
+        0,
+        1,
+        2
+      ],
+      "work_distribution": {
+        "GPU0": 0.34375,
+        "GPU1": 0.33203125,
+        "GPU2": 0.32421875
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2",
+        "gpuhive3"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 0.9748,
+      "speedup_vs_equal": 0.9946,
+      "rl_speedup_over_this_baseline": 1.0416
+    },
+    {
+      "workload_id": "matmul_vram_asymmetric_5632_3gpu",
+      "category": "Large / Live Asymmetric VRAM Contention (5632^3)",
+      "kind": "matmul",
+      "strategy": "GPUHive-RL",
+      "n_trials": 5,
+      "mean_exec_ms": 3971.35,
+      "median_exec_ms": 3986.127,
+      "std_exec_ms": 52.191,
+      "ci95_low_ms": 3925.603,
+      "ci95_high_ms": 4017.097,
+      "mean_compute_ms": 2408.617,
+      "mean_comm_ms": 1552.144,
+      "mean_inference_ms": 0.583,
+      "throughput_gflops": 89.966,
+      "n_selected_gpus": 3,
+      "selected_gpus": [
+        0,
+        1,
+        2
+      ],
+      "work_distribution": {
+        "GPU0": 0.3905238291175287,
+        "GPU1": 0.3242006168146484,
+        "GPU2": 0.28527555406782296
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2",
+        "gpuhive3"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 1.0153,
+      "speedup_vs_equal": 1.0359,
+      "rl_speedup_over_this_baseline": 1.0
+    },
+    {
+      "workload_id": "matmul_vram_asymmetric_5632_3gpu",
+      "category": "Large / Live Asymmetric VRAM Contention (5632^3)",
+      "kind": "matmul",
+      "strategy": "GPUHive-RL-Phase1",
+      "n_trials": 5,
+      "mean_exec_ms": 2676.916,
+      "median_exec_ms": 2679.127,
+      "std_exec_ms": 8.737,
+      "ci95_low_ms": 2669.258,
+      "ci95_high_ms": 2684.574,
+      "mean_compute_ms": 1283.984,
+      "mean_comm_ms": 1385.13,
+      "mean_inference_ms": 0.5758,
+      "throughput_gflops": 133.47,
+      "n_selected_gpus": 2,
+      "selected_gpus": [
+        0,
+        1
+      ],
+      "work_distribution": {
+        "GPU0": 0.5000376343040382,
+        "GPU1": 0.49996236569596175
+      },
+      "participating_nodes": [
+        "gpuhive1",
+        "gpuhive2"
+      ],
+      "gate1_fallback_count": 0,
+      "speedup_vs_best_single": 1.5062,
+      "speedup_vs_equal": 1.5368,
+      "rl_speedup_over_this_baseline": 0.6741
+    }
+  ]
+}

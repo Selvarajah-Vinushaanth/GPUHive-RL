@@ -247,7 +247,7 @@ def compare(
     variance that would otherwise swamp the effect.
     """
     a, b = results.paired(policy, reference, metric)
-    ratio = ratio_ci(a, b, seed=seed) if a.size else Interval(
+    ratio = ratio_ci(a, b, paired=True, seed=seed) if a.size else Interval(
         float("nan"), float("nan"), float("nan"), 0.95, 0
     )
     test = wilcoxon_signed_rank(a, b, name=f"{policy} vs {reference} [{metric}]")

@@ -63,7 +63,7 @@ DEFAULT_CURRICULUM: tuple[CurriculumStage, ...] = (
         regimes=("huge", "large"),
         load_range=(0.0, 0.0),
         free_mem_range=(0.88, 0.95),
-        fraction=0.30,
+        fraction=0.20,
         description=(
             "Large tasks on idle devices. The gap between a good and a bad split "
             "is far above the noise floor, so the throughput signal is learnable "
@@ -73,9 +73,9 @@ DEFAULT_CURRICULUM: tuple[CurriculumStage, ...] = (
     CurriculumStage(
         name="mixed-idle",
         regimes=("huge", "large", "medium"),
-        load_range=(0.0, 0.10),
+        load_range=(0.0, 0.15),
         free_mem_range=(0.80, 0.95),
-        fraction=0.25,
+        fraction=0.20,
         description=(
             "Medium tasks enter, where the merge and transfer terms start to "
             "matter relative to compute and the optimal participant count drops "
@@ -85,9 +85,9 @@ DEFAULT_CURRICULUM: tuple[CurriculumStage, ...] = (
     CurriculumStage(
         name="all-sizes",
         regimes=("huge", "large", "medium", "small", "tiny"),
-        load_range=(0.0, 0.25),
+        load_range=(0.0, 0.30),
         load_volatility=0.03,
-        free_mem_range=(0.70, 0.95),
+        free_mem_range=(0.65, 0.95),
         fraction=0.25,
         description=(
             "Small and tiny tasks enter. This is where the single-device "
@@ -101,7 +101,7 @@ DEFAULT_CURRICULUM: tuple[CurriculumStage, ...] = (
         load_range=(0.0, 0.85),
         load_volatility=0.10,
         free_mem_range=(0.35, 0.95),
-        fraction=0.20,
+        fraction=0.35,
         description=(
             "Heavy and volatile background load, plus memory pressure. This is "
             "the stage that separates a learned policy from any static ratio "
@@ -200,6 +200,11 @@ class Curriculum:
         if hi > 0.3 and self.rng.random() < 0.35:
             victim = int(self.rng.integers(0, n_devices))
             load[victim] = float(self.rng.uniform(0.5, 0.95))
+        # Also expose asymmetric single-device VRAM contention (e.g. a co-resident
+        # LLM engine holding >85% of GPU0 memory while peer GPUs remain free).
+        if (fhi - flo) > 0.12 and n_devices >= 2 and self.rng.random() < 0.18:
+            mem_victim = int(self.rng.integers(0, n_devices))
+            free[mem_victim] = float(self.rng.uniform(0.02, 0.16))
         return {
             "load": load,
             "free_fraction": free,

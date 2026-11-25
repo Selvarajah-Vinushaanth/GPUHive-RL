@@ -163,7 +163,16 @@ class GPUHiveOrchestrator:
         workload_lower = workload.lower()
 
         # 0. Check if multi-node distributed execution applies
-        is_worker_slice = bool(decision_override and decision_override.get("execution_mode") == "single_device")
+        is_worker_slice = bool(
+            decision_override
+            and (
+                decision_override.get("_worker_slice")
+                or (
+                    decision_override.get("execution_mode") == "single_device"
+                    and not self._decision_requires_remote(decision_override)
+                )
+            )
+        )
         if self.cluster.is_multi_node() and not self._in_cluster_dispatch and not is_worker_slice and workload_lower != "custom":
             self.cluster.probe_cluster()
             online_remote = [n for n in self.cluster.nodes if not n.is_local and n.online]
@@ -253,7 +262,16 @@ class GPUHiveOrchestrator:
         out_arr = np.zeros(output_shape, dtype=np.float32)
 
         # 0. Check if multi-node distributed execution applies
-        is_worker_slice = bool(decision_override and decision_override.get("execution_mode") == "single_device")
+        is_worker_slice = bool(
+            decision_override
+            and (
+                decision_override.get("_worker_slice")
+                or (
+                    decision_override.get("execution_mode") == "single_device"
+                    and not self._decision_requires_remote(decision_override)
+                )
+            )
+        )
         if self.cluster.is_multi_node() and not self._in_cluster_dispatch and not is_worker_slice:
             self.cluster.probe_cluster()
             online_remote = [n for n in self.cluster.nodes if not n.is_local and n.online]

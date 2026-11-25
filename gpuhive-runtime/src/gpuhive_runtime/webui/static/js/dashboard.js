@@ -1091,44 +1091,45 @@ function renderFleetBreakdown(metrics) {
    BENCHMARK LAB & SCALING SWEEP
    ========================================================================== */
 function buildCompCardsHtml(data) {
-  const rlMs = Number(data.total_latency_ms) || 0.01;
-  const eqMs = Number(data.baselines?.equal_split_ms) || 0.01;
-  const sgMs = Number(data.baselines?.single_gpu_ms) || 0.01;
-  const maxMs = Math.max(rlMs, eqMs, sgMs, 0.01);
+  const strategies = Array.isArray(data.baselines?.strategies) && data.baselines.strategies.length > 0
+    ? data.baselines.strategies
+    : (() => {
+        const rlMs = Number(data.total_latency_ms) || 0.01;
+        const eqMs = Number(data.baselines?.equal_split_ms) || 0.01;
+        const sgMs = Number(data.baselines?.single_gpu_ms) || 0.01;
+        const minMs = Math.min(rlMs, eqMs, sgMs);
+        const spSingle = data.baselines?.speedup_vs_single ?? (sgMs / rlMs).toFixed(2);
+        return [
+          { id: "gpuhive_rl", name: "GPUHive RL (PPO)", badge: `${spSingle}x vs Single`, ms: rlMs, feasible: true, winner: rlMs <= minMs * 1.01, meta: `${(eqMs / rlMs).toFixed(2)}x vs Equal Split` },
+          { id: "equal_split", name: "Static Equal Split", badge: "Baseline", ms: eqMs, feasible: true, winner: eqMs < rlMs * 0.99 && eqMs <= sgMs, meta: "Uniform static partitioning" },
+          { id: "single_gpu", name: "Best Single GPU", badge: "Reference", ms: sgMs, feasible: true, winner: sgMs < rlMs * 0.99 && sgMs < eqMs, meta: "Single device execution" },
+        ];
+      })();
 
-  const pct = (v) => Math.min(100, Math.max(10, Math.round((v / maxMs) * 100)));
-  const spSingle = data.baselines?.speedup_vs_single ?? (sgMs / rlMs).toFixed(2);
-  const spEqual = data.baselines?.speedup_vs_equal ?? (eqMs / rlMs).toFixed(2);
+  const validMs = strategies.filter((s) => s.feasible && Number(s.ms) > 0).map((s) => Number(s.ms));
+  const maxMs = Math.max(...validMs, 0.01);
+  const pct = (v) => Math.min(100, Math.max(8, Math.round((Number(v) / maxMs) * 100)));
 
-  return `
-    <div class="comp-card winner">
-      <div class="comp-head">
-        <span>GPUHive RL (PPO)</span>
-        <span class="pill pill-ok" style="padding:1px 7px; font-size:10.5px;">${spSingle}x vs Single</span>
+  return strategies.map((s) => {
+    const isWin = Boolean(s.winner);
+    const isOk = Boolean(s.feasible && s.ms !== null && s.ms !== undefined);
+    const pillClass = !isOk ? "pill-err" : (isWin ? "pill-ok" : (s.id === "single_gpu" ? "pill-info" : "pill-warn"));
+    const barClass = !isOk ? "bar-fill-amber" : (isWin ? "bar-fill-green" : (s.id === "single_gpu" ? "bar-fill-accent" : "bar-fill-amber"));
+    const valText = isOk ? `${Number(s.ms).toFixed(2)} ms` : "OOM / Blocked";
+    const widthPct = isOk ? pct(s.ms) : 100;
+    const winTag = isWin ? " · Fastest" : "";
+    return `
+      <div class="comp-card${isWin ? " winner" : ""}" style="min-width:0;">
+        <div class="comp-head" style="gap:6px; flex-wrap:wrap;">
+          <span style="font-weight:700; overflow-wrap:anywhere;">${escHtml(s.name)}</span>
+          <span class="pill ${pillClass}" style="padding:1px 7px; font-size:10.5px; white-space:nowrap;">${escHtml(s.badge || "Baseline")}${winTag}</span>
+        </div>
+        <div class="comp-val">${valText}</div>
+        <div class="bar-track"><div class="bar-fill ${barClass}" style="width:${widthPct}%;"></div></div>
+        <div class="kpi-meta" style="overflow-wrap:anywhere; line-height:1.35;">${escHtml(s.meta || "")}</div>
       </div>
-      <div class="comp-val">${rlMs.toFixed(2)} ms</div>
-      <div class="bar-track"><div class="bar-fill bar-fill-green" style="width:${pct(rlMs)}%;"></div></div>
-      <div class="kpi-meta">${spEqual}x vs Equal Split</div>
-    </div>
-    <div class="comp-card">
-      <div class="comp-head">
-        <span>Static Equal Split</span>
-        <span class="pill pill-warn" style="padding:1px 7px; font-size:10.5px;">Baseline</span>
-      </div>
-      <div class="comp-val">${eqMs.toFixed(2)} ms</div>
-      <div class="bar-track"><div class="bar-fill bar-fill-amber" style="width:${pct(eqMs)}%;"></div></div>
-      <div class="kpi-meta">Uniform static partitioning</div>
-    </div>
-    <div class="comp-card">
-      <div class="comp-head">
-        <span>Single GPU</span>
-        <span class="pill pill-info" style="padding:1px 7px; font-size:10.5px;">Reference</span>
-      </div>
-      <div class="comp-val">${sgMs.toFixed(2)} ms</div>
-      <div class="bar-track"><div class="bar-fill bar-fill-accent" style="width:${pct(sgMs)}%;"></div></div>
-      <div class="kpi-meta">Master device only (GPU 0)</div>
-    </div>
-  `;
+    `;
+  }).join("");
 }
 
 async function compareCurrentBaselines() {

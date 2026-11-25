@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 480" font-family="Inter, system-ui, sans-serif">
+<rect width="860" height="480" rx="12" fill="#0f172a"/>
+<text x="32" y="40" fill="#f8fafc" font-size="18" font-weight="700">Heterogeneous 4-GPU Suite (hetero-4) — Median Speedup vs Best Single GPU (Higher is Better)</text>
+<text x="32" y="62" fill="#94a3b8" font-size="12.5">A100-40GB + RTX 3090 + RTX 2080 Ti + Tesla T4 across 570 paired conditions (Idle + 35% + 70% Asymmetric Load)</text>
+<text x="222" y="108" text-anchor="end" fill="#34d399" font-size="12.5" font-weight="700">GPUHive-RL v1.0</text>
+<rect x="235" y="94" width="480" height="20" rx="5" fill="#1e293b"/>
+<rect x="235" y="94" width="407.3" height="20" rx="5" fill="#10b981"/>
+<text x="652.3" y="108" fill="#34d399" font-size="12.5" font-weight="700">1.69x</text>
+<text x="222" y="144" text-anchor="end" fill="#e2e8f0" font-size="12.5" font-weight="500">Exhaustive Oracle</text>
+<rect x="235" y="130" width="480" height="20" rx="5" fill="#1e293b"/>
+<rect x="235" y="130" width="428.6" height="20" rx="5" fill="#06b6d4"/>
+<text x="673.6" y="144" fill="#e2e8f0" font-size="12.5" font-weight="500">1.78x</text>
+<text x="222" y="180" text-anchor="end" fill="#e2e8f0" font-size="12.5" font-weight="500">Dynamic Guided</text>
+<rect x="235" y="166" width="480" height="20" rx="5" fill="#1e293b"/>
+<rect x="235" y="166" width="361.3" height="20" rx="5" fill="#f59e0b"/>
+<text x="606.3" y="180" fill="#e2e8f0" font-size="12.5" font-weight="500">1.50x</text>
+<text x="222" y="216" text-anchor="end" fill="#e2e8f0" font-size="12.5" font-weight="500">Hand-Tuned Heuristic</text>
+<rect x="235" y="202" width="480" height="20" rx="5" fill="#1e293b"/>
+<rect x="235" y="202" width="354.4" height="20" rx="5" fill="#3b82f6"/>
+<text x="599.4" y="216" fill="#e2e8f0" font-size="12.5" font-weight="500">1.47x</text>
+<text x="222" y="252" text-anchor="end" fill="#e2e8f0" font-size="12.5" font-weight="500">Proportional (Measured)</text>
+<rect x="235" y="238" width="480" height="20" rx="5" fill="#1e293b"/>
+<rect x="235" y="238" width="325.2" height="20" rx="5" fill="#8b5cf6"/>
+<text x="570.2" y="252" fill="#e2e8f0" font-size="12.5" font-weight="500">1.35x</text>
+<text x="222" y="288" text-anchor="end" fill="#e2e8f0" font-size="12.5" font-weight="500">Static Equal Split</text>
+<rect x="235" y="274" width="480" height="20" rx="5" fill="#1e293b"/>
+<rect x="235" y="274" width="345.6" height="20" rx="5" fill="#ef4444"/>
+<text x="590.6" y="288" fill="#e2e8f0" font-size="12.5" font-weight="500">1.43x</text>
+<text x="222" y="324" text-anchor="end" fill="#e2e8f0" font-size="12.5" font-weight="500">Proportional (Spec)</text>
+<rect x="235" y="310" width="480" height="20" rx="5" fill="#1e293b"/>
+<rect x="235" y="310" width="344.0" height="20" rx="5" fill="#ec4899"/>
+<text x="589.0" y="324" fill="#e2e8f0" font-size="12.5" font-weight="500">1.43x</text>
+<text x="222" y="360" text-anchor="end" fill="#e2e8f0" font-size="12.5" font-weight="500">Offline Regression</text>
+<rect x="235" y="346" width="480" height="20" rx="5" fill="#1e293b"/>
+<rect x="235" y="346" width="347.9" height="20" rx="5" fill="#64748b"/>
+<text x="592.9" y="360" fill="#e2e8f0" font-size="12.5" font-weight="500">1.44x</text>
+<text x="222" y="396" text-anchor="end" fill="#e2e8f0" font-size="12.5" font-weight="500">Best Single GPU</text>
+<rect x="235" y="382" width="480" height="20" rx="5" fill="#1e293b"/>
+<rect x="235" y="382" width="240.1" height="20" rx="5" fill="#94a3b8"/>
+<text x="485.1" y="396" fill="#e2e8f0" font-size="12.5" font-weight="500">1.00x</text>
+<text x="222" y="432" text-anchor="end" fill="#e2e8f0" font-size="12.5" font-weight="500">Phase 1 RL (Pre-Fix)</text>
+<rect x="235" y="418" width="480" height="20" rx="5" fill="#1e293b"/>
+<rect x="235" y="418" width="317.4" height="20" rx="5" fill="#475569"/>
+<text x="562.4" y="432" fill="#e2e8f0" font-size="12.5" font-weight="500">1.32x</text>
+</svg>

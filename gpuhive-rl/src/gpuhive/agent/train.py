@@ -59,6 +59,7 @@ class PipelineConfig:
     # ---- stage 2: cost-model pretraining ----------------------------
     pretrain_steps: int = 200_000
     pretrain_machine: str = "hetero-4"
+    pretrain_machines: tuple[str, ...] = ()
     pretrain_envs: int = 8
     #: Domain randomisation over the cost-model constants, per the risk register.
     domain_randomise: bool = True
@@ -95,6 +96,7 @@ class PipelineConfig:
         out["policy"] = self.policy.to_dict()
         out["classes"] = list(self.classes)
         out["ablate"] = list(self.ablate)
+        out["pretrain_machines"] = list(self.pretrain_machines)
         return out
 
     @classmethod
@@ -106,7 +108,7 @@ class PipelineConfig:
             payload["reward"] = RewardConfig(**payload["reward"])
         if "policy" in payload:
             payload["policy"] = PolicyConfig.from_dict(payload["policy"])
-        for key in ("classes", "ablate"):
+        for key in ("classes", "ablate", "pretrain_machines"):
             if key in payload:
                 payload[key] = tuple(payload[key])
         known = {f for f in cls.__dataclass_fields__}
@@ -203,19 +205,16 @@ class TrainingPipeline:
             return StageResult("behaviour-cloning", 0, 0.0, skipped="disabled")
 
         started = time.perf_counter()
+        from gpuhive.agent.warmstart import NearOptimalTeacher
+
         env = self._make_env(
             machine=cfg.pretrain_machine, backend="simulated",
-            n_envs=min(4, cfg.pretrain_envs), total_steps=cfg.clone_samples,
+            n_envs=min(8, max(4, cfg.pretrain_envs)), total_steps=cfg.clone_samples,
+            machines=cfg.pretrain_machines,
         )
         try:
-            from gpuhive.baselines import HeuristicPolicy
-
-            # The heuristic rather than plain proportional splitting: see the
-            # module docstring of gpuhive.agent.warmstart for why a teacher that
-            # never declines to parallelise makes gap G4's behaviour
-            # unreachable for the student.
             self.policy, history = clone_policy(
-                env, teacher=HeuristicPolicy(),
+                env, teacher=NearOptimalTeacher(),
                 n_samples=cfg.clone_samples, epochs=cfg.clone_epochs,
                 seed=cfg.seed, policy=self.policy, progress=progress,
                 entropy_coef=cfg.clone_entropy_coef,
@@ -243,6 +242,7 @@ class TrainingPipeline:
             machine=cfg.pretrain_machine, backend="simulated",
             n_envs=cfg.pretrain_envs, total_steps=cfg.pretrain_steps,
             domain_randomise=cfg.domain_randomise,
+            machines=cfg.pretrain_machines,
         )
         try:
             self.agent = self._make_agent(cfg.ppo)
@@ -335,12 +335,14 @@ class TrainingPipeline:
     def _make_env(
         self, *, machine: str, backend: str, n_envs: int, total_steps: int,
         domain_randomise: bool = False, verify: bool = False,
+        machines: tuple[str, ...] = (),
     ) -> SyncVectorEnv:
         cfg = self.config
         env_config = EnvConfig(
-            machine=machine, backend=backend, seed=cfg.seed,
+            machine=machine, machines=machines if backend == "simulated" else (),
+            backend=backend, seed=cfg.seed,
             reward=cfg.reward, ablate=cfg.ablate, verify=verify,
-            total_steps=max(1, total_steps), episode_length=cfg.episode_length,
+            total_steps=max(1, int(total_steps)), episode_length=cfg.episode_length,
             domain_randomise=domain_randomise, classes=cfg.classes,
         )
         from gpuhive_workloads import training_tasks
@@ -382,6 +384,7 @@ class TrainingPipeline:
             self.out_dir / name, policy,
             algorithm=algorithm,
             config=self.config.ppo.to_dict(),
+            promoted=bool(self.config.publish_latest),
             training={
                 "timesteps": self.agent.timesteps if self.agent else 0,
                 "iterations": self.agent.iterations if self.agent else 0,

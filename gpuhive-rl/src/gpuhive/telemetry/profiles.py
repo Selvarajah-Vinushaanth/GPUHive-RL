@@ -365,12 +365,12 @@ MACHINE_PRESETS: dict[str, dict] = {
         "devices": [("rtx4070tisuper", 1.0, 0), ("rtx4070tisuper", 1.0, 1),
                     ("rtx4070tisuper", 1.0, 2)],
         "link_gbps": {},
-        "cross_node_gbps": 1.25,
+        "cross_node_gbps": 0.115,
         "host_gbps": 12.0,
         "host_mem_gb": 192,
         "description": "Three physical networked GPU machines, one RTX 4070 GPU each "
                        "(gpuhive1, gpuhive2, gpuhive3). Cross-node communication goes "
-                       "over Gigabit LAN fabric with zero-copy RPC.",
+                       "over Gigabit LAN fabric (~0.115 GB/s) with TCP_NODELAY RPC.",
     },
     "laptop-none": {
         "devices": [("t4", 0.35, 0)],
@@ -451,6 +451,7 @@ def build_profile_snapshot(
             scale = float(clock_scales[i])
         profile = DEVICE_PROFILES[key]
         jitter = 1.0 + clock_jitter * rng.standard_normal() if clock_jitter > 0 else 1.0
+        dev_h2d = min(host_gbps, cross_node) if (node > 0 and cross_node > 0) else host_gbps
         devices.append(
             profile.to_device_state(
                 i,
@@ -458,8 +459,8 @@ def build_profile_snapshot(
                 clock_scale=float(scale) * jitter,
                 utilisation=utils[i],
                 free_fraction=frees[i],
-                h2d_gbps=host_gbps,
-                d2h_gbps=host_gbps,
+                h2d_gbps=dev_h2d,
+                d2h_gbps=dev_h2d,
                 resident_procs=1 if utils[i] > 0.05 else 0,
             )
         )
@@ -471,11 +472,12 @@ def build_profile_snapshot(
         if a < n and b < n:
             bw[a, b] = bw[b, a] = float(gbps)
     if cross_node > 0:
+        cross_lat_us = 2500.0 if cross_node <= 0.5 else 250.0
         for i in range(n):
             for j in range(n):
                 if i != j and entries[i][2] != entries[j][2]:
                     bw[i, j] = cross_node
-                    lat[i, j] = 120.0
+                    lat[i, j] = cross_lat_us
     for i in range(n):
         for j in range(n):
             if i != j and bw[i, j] >= 40.0:

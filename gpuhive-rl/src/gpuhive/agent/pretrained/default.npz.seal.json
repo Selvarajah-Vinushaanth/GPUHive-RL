@@ -1,15 +1,17 @@
 {
-  "path": "packages/gpuhive-agent/src/gpuhive/agent/pretrained/default.npz",
-  "sha256": "c2b79e334602208406b83aaa0b850a79c4421025a64ee23079d8d57982978203",
-  "size_bytes": 459343,
-  "sealed_at": 1788840175.440872,
+  "path": "/home/cse_g1/GPUHive-RL/experiments/release_v1/trained_policy/policy_release_v1.npz",
+  "sha256": "c853619275c77ddc0ea330403e62c93edd059741c40ba86633ac9b3b98566a4f",
+  "size_bytes": 780607,
+  "sealed_at": 1795631669.2595744,
   "kind": "policy",
   "config_hash": "",
   "cache_key": "",
   "contract_version": "1.0",
   "format_version": "1",
-  "producer": "gpuhive train --pretrain-steps 400000 --machine hetero-4",
+  "producer": "gpuhive-agent/ppo",
   "scan_summary": "",
-  "metadata_hash": "481514e230de4fdb036514afea7c1c55d393cb6506bc52838189f0440a807a10",
-  "extra": {}
+  "metadata_hash": "511f2bdbd224e8a2dab9a1100f17f2a785a9589d768690cf3773fecdcc59ef92",
+  "extra": {
+    "n_parameters": 101219
+  }
 }

@@ -32,6 +32,13 @@ class ThreadedWorkerServer(ThreadingMixIn, HTTPServer):
 class WorkerRequestHandler(BaseHTTPRequestHandler):
     """HTTP Request Handler for remote GPU task dispatching and telemetry."""
 
+    def setup(self) -> None:
+        super().setup()
+        try:
+            self.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        except OSError:
+            pass
+
     def log_message(self, format: str, *args: Any) -> None:
         pass  # Suppress default stdout logging for high-throughput execution
 
@@ -136,11 +143,15 @@ class WorkerRequestHandler(BaseHTTPRequestHandler):
 
     def _send_json(self, data: Dict[str, Any], status: int = 200) -> None:
         resp = json.dumps(data).encode("utf-8")
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(resp)))
-        self.end_headers()
-        self.wfile.write(resp)
+        reason = "OK" if status == 200 else ("Bad Request" if status == 400 else ("Forbidden" if status == 403 else "Error"))
+        head = (
+            f"HTTP/1.1 {status} {reason}\r\n"
+            f"Content-Type: application/json\r\n"
+            f"Content-Length: {len(resp)}\r\n"
+            f"Connection: close\r\n\r\n"
+        ).encode("ascii")
+        self.wfile.write(head + resp)
+        self.wfile.flush()
 
     def _handle_telemetry(self) -> None:
         """Reads real local NVML GPU telemetry or reports actual runtime backend."""
@@ -240,11 +251,14 @@ class WorkerRequestHandler(BaseHTTPRequestHandler):
             metrics["worker_host"] = host
 
             out_bytes = TensorProtocol.serialize_tensors({"output": res}, {"metrics": metrics})
-            self.send_response(200)
-            self.send_header("Content-Type", "application/octet-stream")
-            self.send_header("Content-Length", str(len(out_bytes)))
-            self.end_headers()
-            self.wfile.write(out_bytes)
+            head = (
+                f"HTTP/1.1 200 OK\r\n"
+                f"Content-Type: application/octet-stream\r\n"
+                f"Content-Length: {len(out_bytes)}\r\n"
+                f"Connection: close\r\n\r\n"
+            ).encode("ascii")
+            self.wfile.write(head + out_bytes)
+            self.wfile.flush()
         except Exception as exc:
             import traceback
             tb_str = traceback.format_exc()

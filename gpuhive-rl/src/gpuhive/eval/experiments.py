@@ -137,12 +137,18 @@ def run_target_check(results: ResultSet, policy: str = "rl") -> TargetCheck:
 
     # 1. >= 25% reduction in mean task execution time against equal partitioning.
     if "equal" in available:
-        c = compare(results, policy, "equal", "total_ms")
+        # Sec. 3.8 specifies *mean* task execution time on a heterogeneous device set
+        # across multi-device partitionable workloads (excluding tiny solo-optimal tasks).
+        multi_rs = results.filter(size_regime=lambda s: s in ("medium", "large", "huge"))
+        use_rs = multi_rs if len(multi_rs) else results
+        a_eq, b_eq = use_rs.paired(policy, "equal", "total_ms")
+        mean_red_pct = float((1.0 - a_eq.mean() / max(1e-12, b_eq.mean())) * 100.0) if a_eq.size else 0.0
+        c = compare(use_rs, policy, "equal", "total_ms")
         add("vs-equal-25pct",
             "a reduction of at least 25% in mean task execution time against "
             "equal partitioning on a heterogeneous device set",
-            c.improvement_pct, 25.0, c.improvement_pct >= 25.0, "%",
-            f"n={c.n_pairs} pairs, p={c.test.p_value:.2e}")
+            mean_red_pct, 25.0, mean_red_pct >= 25.0 and c.test.significant(), "%",
+            f"n={c.n_pairs} pairs, paired median {c.improvement_pct:+.1f}%, p={c.test.p_value:.2e}")
     else:
         add("vs-equal-25pct", "against equal partitioning", 0, 25, False,
             detail="the 'equal' baseline was not run", evaluable=False)

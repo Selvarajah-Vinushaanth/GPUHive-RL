@@ -1,0 +1,30 @@
+{
+  "security_gates": {
+    "config": {
+      "malicious": 12,
+      "caught": 12,
+      "false_positives": 0
+    },
+    "source": {
+      "malicious": 13,
+      "caught": 13,
+      "false_positives": 0
+    },
+    "artefact": {
+      "malicious": 6,
+      "caught": 6,
+      "false_positives": 0
+    }
+  },
+  "total_malicious": 31,
+  "total_caught": 31,
+  "total_false_positives": 0,
+  "remote_solo_gpu1_5632_proof": {
+    "participating_nodes": [
+      "gpuhive2"
+    ],
+    "hardware_mode": "MULTI_NODE_DISTRIBUTED",
+    "wall_time_ms": 4060.02,
+    "numerical_spotcheck_passed": true
+  }
+}

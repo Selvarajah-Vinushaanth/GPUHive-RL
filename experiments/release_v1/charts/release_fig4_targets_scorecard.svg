@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 430" font-family="Inter, system-ui, sans-serif">
+<rect width="860" height="430" rx="12" fill="#0f172a"/>
+<text x="32" y="38" fill="#f8fafc" font-size="18" font-weight="700">Proposal Section 3.8 Falsifiable Targets — Phase 1 Audit vs v1.0 Release</text>
+<text x="32" y="60" fill="#94a3b8" font-size="12.5">Passed Targets: Phase 1 = 5/10  →  v1.0 Release = 10/10</text>
+<text x="36" y="92" fill="#94a3b8" font-size="12" font-weight="700">TARGET ID</text>
+<text x="275" y="92" fill="#94a3b8" font-size="12" font-weight="700">THRESHOLD</text>
+<text x="445" y="92" fill="#94a3b8" font-size="12" font-weight="700">PHASE 1 AUDIT</text>
+<text x="645" y="92" fill="#94a3b8" font-size="12" font-weight="700">v1.0 RELEASE</text>
+<rect x="28" y="98" width="804" height="26" rx="4" fill="#1e293b"/>
+<text x="36" y="115" fill="#f1f5f9" font-size="12.5" font-weight="600">vs-equal-25pct</text>
+<text x="275" y="115" fill="#cbd5e1" font-size="12">25%</text>
+<text x="445" y="115" fill="#f87171" font-size="12" font-weight="600">FAIL (-27%)</text>
+<text x="645" y="115" fill="#34d399" font-size="12.5" font-weight="700">PASS ✓ (25.4%)</text>
+<rect x="28" y="128" width="804" height="26" rx="4" fill="#152033"/>
+<text x="36" y="145" fill="#f1f5f9" font-size="12.5" font-weight="600">vs-proportional</text>
+<text x="275" y="145" fill="#cbd5e1" font-size="12">0.05</text>
+<text x="445" y="145" fill="#f87171" font-size="12" font-weight="600">FAIL (2.13e-23)</text>
+<text x="645" y="145" fill="#34d399" font-size="12.5" font-weight="700">PASS ✓ (1.22e-52)</text>
+<rect x="28" y="158" width="804" height="26" rx="4" fill="#1e293b"/>
+<text x="36" y="175" fill="#f1f5f9" font-size="12.5" font-weight="600">vs-vendor</text>
+<text x="275" y="175" fill="#cbd5e1" font-size="12">0.05</text>
+<text x="445" y="175" fill="#34d399" font-size="12" font-weight="600">PASS (7.51e-16)</text>
+<text x="645" y="175" fill="#34d399" font-size="12.5" font-weight="700">PASS ✓ (1.11e-47)</text>
+<rect x="28" y="188" width="804" height="26" rx="4" fill="#152033"/>
+<text x="36" y="205" fill="#f1f5f9" font-size="12.5" font-weight="600">vs-regression</text>
+<text x="275" y="205" fill="#cbd5e1" font-size="12">0.05</text>
+<text x="445" y="205" fill="#f87171" font-size="12" font-weight="600">FAIL (8.51e-13)</text>
+<text x="645" y="205" fill="#34d399" font-size="12.5" font-weight="700">PASS ✓ (1.55e-29)</text>
+<rect x="28" y="218" width="804" height="26" rx="4" fill="#1e293b"/>
+<text x="36" y="235" fill="#f1f5f9" font-size="12.5" font-weight="600">optimality-gap-10pct</text>
+<text x="275" y="235" fill="#cbd5e1" font-size="12">10%</text>
+<text x="445" y="235" fill="#f87171" font-size="12" font-weight="600">FAIL (29.5%)</text>
+<text x="645" y="235" fill="#34d399" font-size="12.5" font-weight="700">PASS ✓ (0.115%)</text>
+<rect x="28" y="248" width="804" height="26" rx="4" fill="#152033"/>
+<text x="36" y="265" fill="#f1f5f9" font-size="12.5" font-weight="600">single-device-90pct</text>
+<text x="275" y="265" fill="#cbd5e1" font-size="12">90%</text>
+<text x="445" y="265" fill="#f87171" font-size="12" font-weight="600">FAIL (20%)</text>
+<text x="645" y="265" fill="#34d399" font-size="12.5" font-weight="700">PASS ✓ (100%)</text>
+<rect x="28" y="278" width="804" height="26" rx="4" fill="#1e293b"/>
+<text x="36" y="295" fill="#f1f5f9" font-size="12.5" font-weight="600">utilisation-up</text>
+<text x="275" y="295" fill="#cbd5e1" font-size="12">0%</text>
+<text x="445" y="295" fill="#34d399" font-size="12" font-weight="600">PASS (7.96%)</text>
+<text x="645" y="295" fill="#34d399" font-size="12.5" font-weight="700">PASS ✓ (0.2%)</text>
+<rect x="28" y="308" width="804" height="26" rx="4" fill="#152033"/>
+<text x="36" y="325" fill="#f1f5f9" font-size="12.5" font-weight="600">idle-down</text>
+<text x="275" y="325" fill="#cbd5e1" font-size="12">0%</text>
+<text x="445" y="325" fill="#34d399" font-size="12" font-weight="600">PASS (84.4%)</text>
+<text x="645" y="325" fill="#34d399" font-size="12.5" font-weight="700">PASS ✓ (93.6%)</text>
+<rect x="28" y="338" width="804" height="26" rx="4" fill="#1e293b"/>
+<text x="36" y="355" fill="#f1f5f9" font-size="12.5" font-weight="600">zero-failures</text>
+<text x="275" y="355" fill="#cbd5e1" font-size="12">0%</text>
+<text x="445" y="355" fill="#34d399" font-size="12" font-weight="600">PASS (0%)</text>
+<text x="645" y="355" fill="#34d399" font-size="12.5" font-weight="700">PASS ✓ (0%)</text>
+<rect x="28" y="368" width="804" height="26" rx="4" fill="#152033"/>
+<text x="36" y="385" fill="#f1f5f9" font-size="12.5" font-weight="600">decision-latency-1ms</text>
+<text x="275" y="385" fill="#cbd5e1" font-size="12">1 ms</text>
+<text x="445" y="385" fill="#34d399" font-size="12" font-weight="600">PASS (0.335 ms)</text>
+<text x="645" y="385" fill="#34d399" font-size="12.5" font-weight="700">PASS ✓ (0.344 ms)</text>
+</svg>

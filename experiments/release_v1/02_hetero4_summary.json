@@ -1,0 +1,2498 @@
+{
+  "summaries": {
+    "single": {
+      "policy": "single",
+      "n": 570,
+      "n_failed": 0,
+      "single_device_rate": 1.0,
+      "single_device_accuracy": 0.2631578947368421,
+      "single_device_support": 570,
+      "mean_devices": 1.0,
+      "fallback_rate": 0.0,
+      "failure_rate": 0.0,
+      "oom_rate": 0.0,
+      "correctness_rate": 1.0,
+      "cache_hit_rate": 1.0,
+      "codegen_overhead_ms": 0.0,
+      "execution_time": {
+        "point": 7.126848307133486,
+        "low": 5.30033520098015,
+        "high": 15.1580779637536,
+        "level": 0.95,
+        "n": 570
+      },
+      "speedup": {
+        "point": 0.9955196431748219,
+        "low": 0.9930744655896955,
+        "high": 0.9989701642963668,
+        "level": 0.95,
+        "n": 570
+      },
+      "utilisation": {
+        "point": 0.40072860791729903,
+        "low": 0.2824403019262799,
+        "high": 0.49597022050022216,
+        "level": 0.95,
+        "n": 570
+      },
+      "load_imbalance": {
+        "point": 0.0,
+        "low": 0.0,
+        "high": 0.0,
+        "level": 0.95,
+        "n": 570
+      },
+      "comm_overhead": {
+        "point": 0.4833317820217605,
+        "low": 0.4607902373514116,
+        "high": 0.4962036039322482,
+        "level": 0.95,
+        "n": 570
+      },
+      "optimality_gap": {
+        "point": 0.7914812824457983,
+        "low": 0.6366640815422044,
+        "high": 0.9324841974056988,
+        "level": 0.95,
+        "n": 570
+      },
+      "decision_latency": {
+        "point": 0.022972497390583158,
+        "low": 0.022894993890076876,
+        "high": 0.023113505449146032,
+        "level": 0.95,
+        "n": 570
+      }
+    },
+    "equal": {
+      "policy": "equal",
+      "n": 570,
+      "n_failed": 0,
+      "single_device_rate": 0.05263157894736842,
+      "single_device_accuracy": 0.7894736842105263,
+      "single_device_support": 570,
+      "mean_devices": 3.6315789473684212,
+      "fallback_rate": 0.0,
+      "failure_rate": 0.0,
+      "oom_rate": 0.0,
+      "correctness_rate": 1.0,
+      "cache_hit_rate": 1.0,
+      "codegen_overhead_ms": 0.0,
+      "execution_time": {
+        "point": 4.962055918617758,
+        "low": 3.497134731117633,
+        "high": 7.230155615331805,
+        "level": 0.95,
+        "n": 570
+      },
+      "speedup": {
+        "point": 1.4330422785402486,
+        "low": 1.353567825228325,
+        "high": 1.4634340800403265,
+        "level": 0.95,
+        "n": 570
+      },
+      "utilisation": {
+        "point": 0.23296526211380186,
+        "low": 0.2175424479380631,
+        "high": 0.2379413729634463,
+        "level": 0.95,
+        "n": 570
+      },
+      "load_imbalance": {
+        "point": 0.1341326486928378,
+        "low": 0.09211553688815421,
+        "high": 0.17300850096313725,
+        "level": 0.95,
+        "n": 570
+      },
+      "comm_overhead": {
+        "point": 0.2596856788497163,
+        "low": 0.21674037767831364,
+        "high": 0.2840125361901953,
+        "level": 0.95,
+        "n": 570
+      },
+      "optimality_gap": {
+        "point": 0.09064752325456527,
+        "low": 0.082142843656004,
+        "high": 0.10473471074084262,
+        "level": 0.95,
+        "n": 570
+      },
+      "decision_latency": {
+        "point": 0.038720492739230394,
+        "low": 0.03843399463221431,
+        "high": 0.03905847552232444,
+        "level": 0.95,
+        "n": 570
+      }
+    },
+    "proportional": {
+      "policy": "proportional",
+      "n": 570,
+      "n_failed": 0,
+      "single_device_rate": 0.05263157894736842,
+      "single_device_accuracy": 0.7894736842105263,
+      "single_device_support": 570,
+      "mean_devices": 3.6315789473684212,
+      "fallback_rate": 0.0,
+      "failure_rate": 0.0,
+      "oom_rate": 0.0,
+      "correctness_rate": 1.0,
+      "cache_hit_rate": 1.0,
+      "codegen_overhead_ms": 0.0,
+      "execution_time": {
+        "point": 4.973525785500319,
+        "low": 3.5446133231971504,
+        "high": 7.49835952958174,
+        "level": 0.95,
+        "n": 570
+      },
+      "speedup": {
+        "point": 1.426509792147997,
+        "low": 1.3496330608525575,
+        "high": 1.5041615545240257,
+        "level": 0.95,
+        "n": 570
+      },
+      "utilisation": {
+        "point": 0.2196795106242126,
+        "low": 0.19987919598433962,
+        "high": 0.2294599306959077,
+        "level": 0.95,
+        "n": 570
+      },
+      "load_imbalance": {
+        "point": 0.1280759156087269,
+        "low": 0.10494157565486151,
+        "high": 0.20261271778487264,
+        "level": 0.95,
+        "n": 570
+      },
+      "comm_overhead": {
+        "point": 0.3419283709992551,
+        "low": 0.3214403188014693,
+        "high": 0.364892667883547,
+        "level": 0.95,
+        "n": 570
+      },
+      "optimality_gap": {
+        "point": 0.1341980978188545,
+        "low": 0.11812513878330398,
+        "high": 0.1537838843578765,
+        "level": 0.95,
+        "n": 570
+      },
+      "decision_latency": {
+        "point": 0.04088197601959109,
+        "low": 0.04070199793204665,
+        "high": 0.04109198926016688,
+        "level": 0.95,
+        "n": 570
+      }
+    },
+    "proportional_measured": {
+      "policy": "proportional_measured",
+      "n": 570,
+      "n_failed": 0,
+      "single_device_rate": 0.05263157894736842,
+      "single_device_accuracy": 0.7894736842105263,
+      "single_device_support": 570,
+      "mean_devices": 3.6315789473684212,
+      "fallback_rate": 0.0,
+      "failure_rate": 0.0,
+      "oom_rate": 0.0,
+      "correctness_rate": 1.0,
+      "cache_hit_rate": 1.0,
+      "codegen_overhead_ms": 0.0,
+      "execution_time": {
+        "point": 5.083494698641697,
+        "low": 3.619106304634881,
+        "high": 8.596988107435688,
+        "level": 0.95,
+        "n": 570
+      },
+      "speedup": {
+        "point": 1.3487091339337396,
+        "low": 1.2897341718119288,
+        "high": 1.4534464415166075,
+        "level": 0.95,
+        "n": 570
+      },
+      "utilisation": {
+        "point": 0.19797627566085546,
+        "low": 0.18647047476485815,
+        "high": 0.22928309449206943,
+        "level": 0.95,
+        "n": 570
+      },
+      "load_imbalance": {
+        "point": 0.15307056459399215,
+        "low": 0.10680350011774009,
+        "high": 0.1796579690014235,
+        "level": 0.95,
+        "n": 570
+      },
+      "comm_overhead": {
+        "point": 0.3702178036379493,
+        "low": 0.34801311445765337,
+        "high": 0.4466160612067792,
+        "level": 0.95,
+        "n": 570
+      },
+      "optimality_gap": {
+        "point": 0.16125640235700434,
+        "low": 0.13999260184895213,
+        "high": 0.19625150110552936,
+        "level": 0.95,
+        "n": 570
+      },
+      "decision_latency": {
+        "point": 0.041583029087632895,
+        "low": 0.04131297464482486,
+        "high": 0.04181399708613753,
+        "level": 0.95,
+        "n": 570
+      }
+    },
+    "vendor": {
+      "policy": "vendor",
+      "n": 570,
+      "n_failed": 0,
+      "single_device_rate": 0.5789473684210527,
+      "single_device_accuracy": 0.47368421052631576,
+      "single_device_support": 570,
+      "mean_devices": 2.1578947368421053,
+      "fallback_rate": 0.0,
+      "failure_rate": 0.0,
+      "oom_rate": 0.0,
+      "correctness_rate": 1.0,
+      "cache_hit_rate": 1.0,
+      "codegen_overhead_ms": 0.0,
+      "execution_time": {
+        "point": 5.236707454894082,
+        "low": 4.528745669052194,
+        "high": 12.93003579941638,
+        "level": 0.95,
+        "n": 570
+      },
+      "speedup": {
+        "point": 1.0065652367226456,
+        "low": 1.0005014270241648,
+        "high": 1.0120306654045583,
+        "level": 0.95,
+        "n": 570
+      },
+      "utilisation": {
+        "point": 0.36909214215747355,
+        "low": 0.2374669362328379,
+        "high": 0.3988075400349537,
+        "level": 0.95,
+        "n": 570
+      },
+      "load_imbalance": {
+        "point": 0.0,
+        "low": 0.0,
+        "high": 0.0,
+        "level": 0.95,
+        "n": 570
+      },
+      "comm_overhead": {
+        "point": 0.4441708841294404,
+        "low": 0.3535335957136743,
+        "high": 0.49462916264604917,
+        "level": 0.95,
+        "n": 570
+      },
+      "optimality_gap": {
+        "point": 0.4129671116761935,
+        "low": 0.16857140096950596,
+        "high": 0.493375526351421,
+        "level": 0.95,
+        "n": 570
+      },
+      "decision_latency": {
+        "point": 0.0210865109693259,
+        "low": 0.020574487280100584,
+        "high": 0.021761487005278468,
+        "level": 0.95,
+        "n": 570
+      }
+    },
+    "regression": {
+      "policy": "regression",
+      "n": 570,
+      "n_failed": 0,
+      "single_device_rate": 0.2631578947368421,
+      "single_device_accuracy": 0.6842105263157895,
+      "single_device_support": 570,
+      "mean_devices": 3.1052631578947367,
+      "fallback_rate": 0.0,
+      "failure_rate": 0.0,
+      "oom_rate": 0.0,
+      "correctness_rate": 1.0,
+      "cache_hit_rate": 1.0,
+      "codegen_overhead_ms": 0.0,
+      "execution_time": {
+        "point": 4.77506440736909,
+        "low": 3.9678574579630563,
+        "high": 6.694547297026542,
+        "level": 0.95,
+        "n": 570
+      },
+      "speedup": {
+        "point": 1.4426565488592813,
+        "low": 1.2550842122221437,
+        "high": 1.5050888373274383,
+        "level": 0.95,
+        "n": 570
+      },
+      "utilisation": {
+        "point": 0.24876683337447836,
+        "low": 0.21703688754780073,
+        "high": 0.2802688727843881,
+        "level": 0.95,
+        "n": 570
+      },
+      "load_imbalance": {
+        "point": 0.03491494663492356,
+        "low": 0.028384158462629427,
+        "high": 0.042792164299651714,
+        "level": 0.95,
+        "n": 570
+      },
+      "comm_overhead": {
+        "point": 0.30589982276116107,
+        "low": 0.28790549258497433,
+        "high": 0.32819863436948915,
+        "level": 0.95,
+        "n": 570
+      },
+      "optimality_gap": {
+        "point": 0.08722278386105631,
+        "low": 0.07484127418564746,
+        "high": 0.09942005511011676,
+        "level": 0.95,
+        "n": 570
+      },
+      "decision_latency": {
+        "point": 0.04279852146282792,
+        "low": 0.04241900751367211,
+        "high": 0.04302599700167775,
+        "level": 0.95,
+        "n": 570
+      }
+    },
+    "dynamic": {
+      "policy": "dynamic",
+      "n": 570,
+      "n_failed": 0,
+      "single_device_rate": 0.05263157894736842,
+      "single_device_accuracy": 0.7894736842105263,
+      "single_device_support": 570,
+      "mean_devices": 3.6315789473684212,
+      "fallback_rate": 0.0,
+      "failure_rate": 0.0,
+      "oom_rate": 0.0,
+      "correctness_rate": 1.0,
+      "cache_hit_rate": 1.0,
+      "codegen_overhead_ms": 0.0,
+      "execution_time": {
+        "point": 4.586036347993427,
+        "low": 3.2526600499040397,
+        "high": 7.01712966300807,
+        "level": 0.95,
+        "n": 570
+      },
+      "speedup": {
+        "point": 1.4982794934339863,
+        "low": 1.3938469543516168,
+        "high": 1.574683010336187,
+        "level": 0.95,
+        "n": 570
+      },
+      "utilisation": {
+        "point": 0.21465503457487575,
+        "low": 0.21070704550243527,
+        "high": 0.2356337682581157,
+        "level": 0.95,
+        "n": 570
+      },
+      "load_imbalance": {
+        "point": 0.11049566468310745,
+        "low": 0.07071280140969594,
+        "high": 0.12306708068997563,
+        "level": 0.95,
+        "n": 570
+      },
+      "comm_overhead": {
+        "point": 0.3758074101548252,
+        "low": 0.3100404978938169,
+        "high": 0.3952199718427043,
+        "level": 0.95,
+        "n": 570
+      },
+      "optimality_gap": {
+        "point": 0.10831339939923212,
+        "low": 0.098288112188618,
+        "high": 0.11639306572718922,
+        "level": 0.95,
+        "n": 570
+      },
+      "decision_latency": {
+        "point": 0.06631249561905861,
+        "low": 0.06601499626412988,
+        "high": 0.06657899939455092,
+        "level": 0.95,
+        "n": 570
+      }
+    },
+    "heuristic": {
+      "policy": "heuristic",
+      "n": 570,
+      "n_failed": 0,
+      "single_device_rate": 0.3157894736842105,
+      "single_device_accuracy": 0.9473684210526315,
+      "single_device_support": 570,
+      "mean_devices": 2.9298245614035086,
+      "fallback_rate": 0.0,
+      "failure_rate": 0.0,
+      "oom_rate": 0.0,
+      "correctness_rate": 1.0,
+      "cache_hit_rate": 1.0,
+      "codegen_overhead_ms": 0.0,
+      "execution_time": {
+        "point": 5.0676078812148235,
+        "low": 3.660729547211098,
+        "high": 8.25420769253634,
+        "level": 0.95,
+        "n": 570
+      },
+      "speedup": {
+        "point": 1.469579445450718,
+        "low": 1.3954239097886052,
+        "high": 1.558722157780237,
+        "level": 0.95,
+        "n": 570
+      },
+      "utilisation": {
+        "point": 0.19362159801654788,
+        "low": 0.18552170812682073,
+        "high": 0.2802688727843881,
+        "level": 0.95,
+        "n": 570
+      },
+      "load_imbalance": {
+        "point": 0.08420153463384528,
+        "low": 0.06414247214891522,
+        "high": 0.10234394674892766,
+        "level": 0.95,
+        "n": 570
+      },
+      "comm_overhead": {
+        "point": 0.4296170132899411,
+        "low": 0.37428644241730047,
+        "high": 0.4607774979413016,
+        "level": 0.95,
+        "n": 570
+      },
+      "optimality_gap": {
+        "point": 0.10479659187245127,
+        "low": 0.08720970230835445,
+        "high": 0.12361748888967183,
+        "level": 0.95,
+        "n": 570
+      },
+      "decision_latency": {
+        "point": 0.23174798116087914,
+        "low": 0.22953349980525672,
+        "high": 0.23379450431093574,
+        "level": 0.95,
+        "n": 570
+      }
+    },
+    "exhaustive": {
+      "policy": "exhaustive",
+      "n": 570,
+      "n_failed": 0,
+      "single_device_rate": 0.2631578947368421,
+      "single_device_accuracy": NaN,
+      "single_device_support": 0,
+      "mean_devices": 3.0228070175438595,
+      "fallback_rate": 0.0,
+      "failure_rate": 0.0,
+      "oom_rate": 0.0,
+      "correctness_rate": 1.0,
+      "cache_hit_rate": 1.0,
+      "codegen_overhead_ms": 0.0,
+      "execution_time": {
+        "point": 4.379836584400854,
+        "low": 3.0290884000193268,
+        "high": 5.871366845413137,
+        "level": 0.95,
+        "n": 570
+      },
+      "speedup": {
+        "point": 1.777288974105106,
+        "low": 1.6462190269157522,
+        "high": 1.8454269600603292,
+        "level": 0.95,
+        "n": 570
+      },
+      "utilisation": {
+        "point": 0.22135018365900705,
+        "low": 0.21035704132755656,
+        "high": 0.2464165718368409,
+        "level": 0.95,
+        "n": 570
+      },
+      "load_imbalance": {
+        "point": 0.04964616112305609,
+        "low": 0.03891840134381286,
+        "high": 0.06420604949083986,
+        "level": 0.95,
+        "n": 570
+      },
+      "comm_overhead": {
+        "point": 0.3842788310158147,
+        "low": 0.36983167193746047,
+        "high": 0.45124400716271046,
+        "level": 0.95,
+        "n": 570
+      },
+      "optimality_gap": {
+        "point": -0.001470427667629226,
+        "low": -0.0037105953349270138,
+        "high": 0.001995927568759326,
+        "level": 0.95,
+        "n": 570
+      },
+      "decision_latency": {
+        "point": 77.85479901940562,
+        "low": 77.79330597259104,
+        "high": 77.93627551291138,
+        "level": 0.95,
+        "n": 570
+      }
+    },
+    "rl_phase1": {
+      "policy": "rl_phase1",
+      "n": 570,
+      "n_failed": 0,
+      "single_device_rate": 0.05263157894736842,
+      "single_device_accuracy": 0.7894736842105263,
+      "single_device_support": 570,
+      "mean_devices": 1.9473684210526316,
+      "fallback_rate": 0.0,
+      "failure_rate": 0.0,
+      "oom_rate": 0.0,
+      "correctness_rate": 1.0,
+      "cache_hit_rate": 1.0,
+      "codegen_overhead_ms": 0.0,
+      "execution_time": {
+        "point": 5.44310227590987,
+        "low": 3.9290863435030188,
+        "high": 8.386481250465842,
+        "level": 0.95,
+        "n": 570
+      },
+      "speedup": {
+        "point": 1.3163160339971258,
+        "low": 1.2773145642375396,
+        "high": 1.3759445217790092,
+        "level": 0.95,
+        "n": 570
+      },
+      "utilisation": {
+        "point": 0.31805316789316807,
+        "low": 0.25331604165596217,
+        "high": 0.34989655765788286,
+        "level": 0.95,
+        "n": 570
+      },
+      "load_imbalance": {
+        "point": 0.016441934223151544,
+        "low": 0.014243012176917036,
+        "high": 0.019984432454260737,
+        "level": 0.95,
+        "n": 570
+      },
+      "comm_overhead": {
+        "point": 0.36317938920144144,
+        "low": 0.34015027330120723,
+        "high": 0.38480413001179886,
+        "level": 0.95,
+        "n": 570
+      },
+      "optimality_gap": {
+        "point": 0.29496108603413307,
+        "low": 0.23955812336776305,
+        "high": 0.36753193293475306,
+        "level": 0.95,
+        "n": 570
+      },
+      "decision_latency": {
+        "point": 0.33514798269607127,
+        "low": 0.33395300852134824,
+        "high": 0.335803022608161,
+        "level": 0.95,
+        "n": 570
+      }
+    },
+    "rl": {
+      "policy": "rl",
+      "n": 570,
+      "n_failed": 0,
+      "single_device_rate": 0.2649122807017544,
+      "single_device_accuracy": 0.9982456140350877,
+      "single_device_support": 570,
+      "mean_devices": 2.7578947368421054,
+      "fallback_rate": 0.0,
+      "failure_rate": 0.0,
+      "oom_rate": 0.0,
+      "correctness_rate": 1.0,
+      "cache_hit_rate": 1.0,
+      "codegen_overhead_ms": 0.0,
+      "execution_time": {
+        "point": 4.492788990170424,
+        "low": 3.0750081906100775,
+        "high": 5.98833828761908,
+        "level": 0.95,
+        "n": 570
+      },
+      "speedup": {
+        "point": 1.6888703717155955,
+        "low": 1.6082048465439691,
+        "high": 1.7737598502688456,
+        "level": 0.95,
+        "n": 570
+      },
+      "utilisation": {
+        "point": 0.2252137895080823,
+        "low": 0.21805341466628025,
+        "high": 0.24648364055749272,
+        "level": 0.95,
+        "n": 570
+      },
+      "load_imbalance": {
+        "point": 0.013941979832684193,
+        "low": 0.011321627628268605,
+        "high": 0.01740192863236989,
+        "level": 0.95,
+        "n": 570
+      },
+      "comm_overhead": {
+        "point": 0.3943754829661733,
+        "low": 0.3779858874149715,
+        "high": 0.4023734053737933,
+        "level": 0.95,
+        "n": 570
+      },
+      "optimality_gap": {
+        "point": 0.0011532600685311145,
+        "low": -0.00547579035821566,
+        "high": 0.006034803340537742,
+        "level": 0.95,
+        "n": 570
+      },
+      "decision_latency": {
+        "point": 0.3444975009188056,
+        "low": 0.34233700716868043,
+        "high": 0.3464890549366828,
+        "level": 0.95,
+        "n": 570
+      }
+    }
+  },
+  "comparisons_v1": [
+    {
+      "policy": "rl",
+      "reference": "single",
+      "metric": "total_ms",
+      "n_pairs": 570,
+      "ratio": {
+        "point": 0.5780213451418619,
+        "low": 0.5579199723247883,
+        "high": 0.6185074792054188,
+        "level": 0.95,
+        "n": 570
+      },
+      "improvement_pct": 42.197865485813814,
+      "test": {
+        "name": "rl vs single [total_ms]",
+        "statistic": 7406.0,
+        "p_value": 7.236401138102359e-79,
+        "n": 570,
+        "effect_size": -0.13037242228377965,
+        "effect_name": "cliffs_delta",
+        "significant": true
+      },
+      "effect_interpretation": "negligible",
+      "holm_significant": true,
+      "holm_threshold": 0.00625
+    },
+    {
+      "policy": "rl",
+      "reference": "equal",
+      "metric": "total_ms",
+      "n_pairs": 570,
+      "ratio": {
+        "point": 0.9286720717675365,
+        "low": 0.9159066376940712,
+        "high": 0.9419687852005043,
+        "level": 0.95,
+        "n": 570
+      },
+      "improvement_pct": 7.132792823246348,
+      "test": {
+        "name": "rl vs equal [total_ms]",
+        "statistic": 26873.0,
+        "p_value": 1.2135028996087319e-43,
+        "n": 570,
+        "effect_size": -0.0970698676515851,
+        "effect_name": "cliffs_delta",
+        "significant": true
+      },
+      "effect_interpretation": "negligible",
+      "holm_significant": true,
+      "holm_threshold": 0.05
+    },
+    {
+      "policy": "rl",
+      "reference": "proportional",
+      "metric": "total_ms",
+      "n_pairs": 570,
+      "ratio": {
+        "point": 0.8954857031246939,
+        "low": 0.88755903331968,
+        "high": 0.9078385915526757,
+        "level": 0.95,
+        "n": 570
+      },
+      "improvement_pct": 10.451429687530611,
+      "test": {
+        "name": "rl vs proportional [total_ms]",
+        "statistic": 7835.0,
+        "p_value": 5.623459073778075e-78,
+        "n": 570,
+        "effect_size": -0.09811634349030474,
+        "effect_name": "cliffs_delta",
+        "significant": true
+      },
+      "effect_interpretation": "negligible",
+      "holm_significant": true,
+      "holm_threshold": 0.008333333333333333
+    },
+    {
+      "policy": "rl",
+      "reference": "proportional_measured",
+      "metric": "total_ms",
+      "n_pairs": 570,
+      "ratio": {
+        "point": 0.8760238041162742,
+        "low": 0.8624314405872406,
+        "high": 0.8892595971443826,
+        "level": 0.95,
+        "n": 570
+      },
+      "improvement_pct": 12.397619588372578,
+      "test": {
+        "name": "rl vs proportional_measured [total_ms]",
+        "statistic": 7580.0,
+        "p_value": 1.6646296888091623e-78,
+        "n": 570,
+        "effect_size": -0.1066851338873499,
+        "effect_name": "cliffs_delta",
+        "significant": true
+      },
+      "effect_interpretation": "negligible",
+      "holm_significant": true,
+      "holm_threshold": 0.0071428571428571435
+    },
+    {
+      "policy": "rl",
+      "reference": "vendor",
+      "metric": "total_ms",
+      "n_pairs": 570,
+      "ratio": {
+        "point": 0.7143247965254667,
+        "low": 0.6760155142338817,
+        "high": 0.8684876036205338,
+        "level": 0.95,
+        "n": 570
+      },
+      "improvement_pct": 28.567520347453335,
+      "test": {
+        "name": "rl vs vendor [total_ms]",
+        "statistic": 11945.0,
+        "p_value": 1.0474789843331874e-69,
+        "n": 570,
+        "effect_size": -0.13807325330871034,
+        "effect_name": "cliffs_delta",
+        "significant": true
+      },
+      "effect_interpretation": "negligible",
+      "holm_significant": true,
+      "holm_threshold": 0.0125
+    },
+    {
+      "policy": "rl",
+      "reference": "regression",
+      "metric": "total_ms",
+      "n_pairs": 570,
+      "ratio": {
+        "point": 0.9313521643075904,
+        "low": 0.9234649668614481,
+        "high": 0.9426183717919225,
+        "level": 0.95,
+        "n": 570
+      },
+      "improvement_pct": 6.864783569240962,
+      "test": {
+        "name": "rl vs regression [total_ms]",
+        "statistic": 24129.0,
+        "p_value": 5.758576769452045e-48,
+        "n": 570,
+        "effect_size": -0.08693751923668824,
+        "effect_name": "cliffs_delta",
+        "significant": true
+      },
+      "effect_interpretation": "negligible",
+      "holm_significant": true,
+      "holm_threshold": 0.016666666666666666
+    },
+    {
+      "policy": "rl",
+      "reference": "dynamic",
+      "metric": "total_ms",
+      "n_pairs": 570,
+      "ratio": {
+        "point": 0.9026272012774512,
+        "low": 0.8954510568657414,
+        "high": 0.9111188243076203,
+        "level": 0.95,
+        "n": 570
+      },
+      "improvement_pct": 9.737279872254877,
+      "test": {
+        "name": "rl vs dynamic [total_ms]",
+        "statistic": 8425.0,
+        "p_value": 9.25253815973521e-77,
+        "n": 570,
+        "effect_size": -0.09946445060018472,
+        "effect_name": "cliffs_delta",
+        "significant": true
+      },
+      "effect_interpretation": "negligible",
+      "holm_significant": true,
+      "holm_threshold": 0.01
+    },
+    {
+      "policy": "rl",
+      "reference": "heuristic",
+      "metric": "total_ms",
+      "n_pairs": 570,
+      "ratio": {
+        "point": 0.9173041106133925,
+        "low": 0.89816576049266,
+        "high": 0.9343393011621461,
+        "level": 0.95,
+        "n": 570
+      },
+      "improvement_pct": 8.269588938660755,
+      "test": {
+        "name": "rl vs heuristic [total_ms]",
+        "statistic": 26258.0,
+        "p_value": 1.3591569262898927e-44,
+        "n": 570,
+        "effect_size": -0.04730686365035397,
+        "effect_name": "cliffs_delta",
+        "significant": true
+      },
+      "effect_interpretation": "negligible",
+      "holm_significant": true,
+      "holm_threshold": 0.025
+    },
+    {
+      "policy": "rl",
+      "reference": "rl_phase1",
+      "metric": "total_ms",
+      "n_pairs": 570,
+      "ratio": {
+        "point": 0.8281474107474722,
+        "low": 0.7984888449120568,
+        "high": 0.8590832454086333,
+        "level": 0.95,
+        "n": 570
+      },
+      "improvement_pct": 17.18525892525278,
+      "test": {
+        "name": "rl vs rl_phase1 [total_ms]",
+        "statistic": 6959.0,
+        "p_value": 8.437213007123514e-80,
+        "n": 570,
+        "effect_size": -0.1017913204062788,
+        "effect_name": "cliffs_delta",
+        "significant": true
+      },
+      "effect_interpretation": "negligible",
+      "holm_significant": true,
+      "holm_threshold": 0.005555555555555556
+    }
+  ],
+  "targets_v1": {
+    "passed": 10,
+    "evaluable": 10,
+    "targets": [
+      {
+        "name": "vs-equal-25pct",
+        "statement": "a reduction of at least 25% in mean task execution time against equal partitioning on a heterogeneous device set",
+        "measured": 25.422222267418736,
+        "threshold": 25.0,
+        "passed": true,
+        "unit": "%",
+        "detail": "n=420 pairs, paired median +9.6%, p=1.28e-33",
+        "evaluable": true
+      },
+      {
+        "name": "vs-proportional",
+        "statement": "a statistically significant improvement over capability-proportional splitting under changing background load",
+        "measured": 1.2203814468301352e-52,
+        "threshold": 0.05,
+        "passed": true,
+        "unit": "",
+        "detail": "+11.2% faster, n=380, effect negligible",
+        "evaluable": true
+      },
+      {
+        "name": "vs-vendor",
+        "statement": "a statistically significant improvement over a vendor multi-GPU library under changing background load",
+        "measured": 1.1104403997423902e-47,
+        "threshold": 0.05,
+        "passed": true,
+        "unit": "",
+        "detail": "+27.4% faster, n=380, effect negligible",
+        "evaluable": true
+      },
+      {
+        "name": "vs-regression",
+        "statement": "a statistically significant improvement over offline regression partitioning under changing background load",
+        "measured": 1.5460007984224545e-29,
+        "threshold": 0.05,
+        "passed": true,
+        "unit": "",
+        "detail": "+6.9% faster, n=380, effect negligible",
+        "evaluable": true
+      },
+      {
+        "name": "optimality-gap-10pct",
+        "statement": "execution time within 10% of the exhaustively searched optimum",
+        "measured": 0.11532600685311145,
+        "threshold": 10.0,
+        "passed": true,
+        "unit": "%",
+        "detail": "median over n=570",
+        "evaluable": true
+      },
+      {
+        "name": "single-device-90pct",
+        "statement": "correct single device selection in at least 90% of instances where one device is in fact faster",
+        "measured": 100.0,
+        "threshold": 90.0,
+        "passed": true,
+        "unit": "%",
+        "detail": "n=150 instances where one device was optimal",
+        "evaluable": true
+      },
+      {
+        "name": "utilisation-up",
+        "statement": "a measurable increase in device utilisation over equal splitting",
+        "measured": 0.199867599218706,
+        "threshold": 0.0,
+        "passed": true,
+        "unit": "%",
+        "detail": "p=2.64e-04",
+        "evaluable": true
+      },
+      {
+        "name": "idle-down",
+        "statement": "a measurable reduction in accumulated idle time",
+        "measured": 93.61084022146372,
+        "threshold": 0.0,
+        "passed": true,
+        "unit": "%",
+        "detail": "p=8.75e-68",
+        "evaluable": true
+      },
+      {
+        "name": "zero-failures",
+        "statement": "zero application failures attributable to a learned configuration",
+        "measured": 0.0,
+        "threshold": 0.0,
+        "passed": true,
+        "unit": "%",
+        "detail": "0 of 570 executions; fallback activated 0.0% of the time",
+        "evaluable": true
+      },
+      {
+        "name": "decision-latency-1ms",
+        "statement": "inference phase decision latency below 1 ms",
+        "measured": 0.3444975009188056,
+        "threshold": 1.0,
+        "passed": true,
+        "unit": " ms",
+        "detail": "median over n=570, 95% CI [0.342, 0.346]",
+        "evaluable": true
+      }
+    ]
+  },
+  "targets_phase1": {
+    "passed": 5,
+    "evaluable": 10,
+    "targets": [
+      {
+        "name": "vs-equal-25pct",
+        "statement": "a reduction of at least 25% in mean task execution time against equal partitioning on a heterogeneous device set",
+        "measured": -27.00847039248906,
+        "threshold": 25.0,
+        "passed": false,
+        "unit": "%",
+        "detail": "n=420 pairs, paired median -10.5%, p=2.39e-12",
+        "evaluable": true
+      },
+      {
+        "name": "vs-proportional",
+        "statement": "a statistically significant improvement over capability-proportional splitting under changing background load",
+        "measured": 2.1334131064537764e-23,
+        "threshold": 0.05,
+        "passed": false,
+        "unit": "",
+        "detail": "-6.4% faster, n=380, effect negligible",
+        "evaluable": true
+      },
+      {
+        "name": "vs-vendor",
+        "statement": "a statistically significant improvement over a vendor multi-GPU library under changing background load",
+        "measured": 7.509546549249449e-16,
+        "threshold": 0.05,
+        "passed": true,
+        "unit": "",
+        "detail": "+8.3% faster, n=380, effect negligible",
+        "evaluable": true
+      },
+      {
+        "name": "vs-regression",
+        "statement": "a statistically significant improvement over offline regression partitioning under changing background load",
+        "measured": 8.505017438002509e-13,
+        "threshold": 0.05,
+        "passed": false,
+        "unit": "",
+        "detail": "-4.4% faster, n=380, effect negligible",
+        "evaluable": true
+      },
+      {
+        "name": "optimality-gap-10pct",
+        "statement": "execution time within 10% of the exhaustively searched optimum",
+        "measured": 29.496108603413308,
+        "threshold": 10.0,
+        "passed": false,
+        "unit": "%",
+        "detail": "median over n=570",
+        "evaluable": true
+      },
+      {
+        "name": "single-device-90pct",
+        "statement": "correct single device selection in at least 90% of instances where one device is in fact faster",
+        "measured": 20.0,
+        "threshold": 90.0,
+        "passed": false,
+        "unit": "%",
+        "detail": "n=150 instances where one device was optimal",
+        "evaluable": true
+      },
+      {
+        "name": "utilisation-up",
+        "statement": "a measurable increase in device utilisation over equal splitting",
+        "measured": 7.958428951490992,
+        "threshold": 0.0,
+        "passed": true,
+        "unit": "%",
+        "detail": "p=4.15e-52",
+        "evaluable": true
+      },
+      {
+        "name": "idle-down",
+        "statement": "a measurable reduction in accumulated idle time",
+        "measured": 84.44837368998977,
+        "threshold": 0.0,
+        "passed": true,
+        "unit": "%",
+        "detail": "p=9.67e-61",
+        "evaluable": true
+      },
+      {
+        "name": "zero-failures",
+        "statement": "zero application failures attributable to a learned configuration",
+        "measured": 0.0,
+        "threshold": 0.0,
+        "passed": true,
+        "unit": "%",
+        "detail": "0 of 570 executions; fallback activated 0.0% of the time",
+        "evaluable": true
+      },
+      {
+        "name": "decision-latency-1ms",
+        "statement": "inference phase decision latency below 1 ms",
+        "measured": 0.33514798269607127,
+        "threshold": 1.0,
+        "passed": true,
+        "unit": " ms",
+        "detail": "median over n=570, 95% CI [0.334, 0.336]",
+        "evaluable": true
+      }
+    ]
+  },
+  "load_adaptation_sweep": [
+    {
+      "gpu0_util": 0.0,
+      "v1_selected_gpus": [
+        0,
+        1
+      ],
+      "v1_gpu0_share": 0.5391,
+      "v1_gpu1_share": 0.4609,
+      "phase1_gpu0_share": 0.5005
+    },
+    {
+      "gpu0_util": 0.2,
+      "v1_selected_gpus": [
+        0,
+        1
+      ],
+      "v1_gpu0_share": 0.5223,
+      "v1_gpu1_share": 0.4777,
+      "phase1_gpu0_share": 0.5004
+    },
+    {
+      "gpu0_util": 0.4,
+      "v1_selected_gpus": [
+        0,
+        1
+      ],
+      "v1_gpu0_share": 0.4963,
+      "v1_gpu1_share": 0.5037,
+      "phase1_gpu0_share": 0.5005
+    },
+    {
+      "gpu0_util": 0.6,
+      "v1_selected_gpus": [
+        0,
+        1
+      ],
+      "v1_gpu0_share": 0.4291,
+      "v1_gpu1_share": 0.5709,
+      "phase1_gpu0_share": 0.5007
+    },
+    {
+      "gpu0_util": 0.8,
+      "v1_selected_gpus": [
+        0,
+        1
+      ],
+      "v1_gpu0_share": 0.3193,
+      "v1_gpu1_share": 0.6807,
+      "phase1_gpu0_share": 0.501
+    }
+  ],
+  "device_scaling_1_to_4": {
+    "1": {
+      "single": {
+        "policy": "single",
+        "n": 285,
+        "n_failed": 0,
+        "single_device_rate": 1.0,
+        "single_device_accuracy": NaN,
+        "single_device_support": 0,
+        "mean_devices": 1.0,
+        "fallback_rate": 0.0,
+        "failure_rate": 0.0,
+        "oom_rate": 0.0,
+        "correctness_rate": 1.0,
+        "cache_hit_rate": 1.0,
+        "codegen_overhead_ms": 0.0,
+        "execution_time": {
+          "point": 7.256331255598965,
+          "low": 5.193402900677423,
+          "high": 15.237605802421339,
+          "level": 0.95,
+          "n": 285
+        },
+        "speedup": {
+          "point": 0.9953439532610535,
+          "low": 0.9915925688091569,
+          "high": 0.9988844047070203,
+          "level": 0.95,
+          "n": 285
+        },
+        "utilisation": {
+          "point": 0.4043929822685231,
+          "low": 0.2807230219356153,
+          "high": 0.498937657191016,
+          "level": 0.95,
+          "n": 285
+        },
+        "load_imbalance": {
+          "point": 0.0,
+          "low": 0.0,
+          "high": 0.0,
+          "level": 0.95,
+          "n": 285
+        },
+        "comm_overhead": {
+          "point": 0.4839405961809352,
+          "low": 0.43743337533175897,
+          "high": 0.4995662070737818,
+          "level": 0.95,
+          "n": 285
+        },
+        "optimality_gap": {
+          "point": NaN,
+          "low": NaN,
+          "high": NaN,
+          "level": 0.95,
+          "n": 0
+        },
+        "decision_latency": {
+          "point": 0.023800996132194996,
+          "low": 0.02372602466493845,
+          "high": 0.023878004867583513,
+          "level": 0.95,
+          "n": 285
+        }
+      },
+      "equal": {
+        "policy": "equal",
+        "n": 285,
+        "n_failed": 0,
+        "single_device_rate": 1.0,
+        "single_device_accuracy": NaN,
+        "single_device_support": 0,
+        "mean_devices": 1.0,
+        "fallback_rate": 0.0,
+        "failure_rate": 0.0,
+        "oom_rate": 0.0,
+        "correctness_rate": 1.0,
+        "cache_hit_rate": 1.0,
+        "codegen_overhead_ms": 0.0,
+        "execution_time": {
+          "point": 7.180577245431301,
+          "low": 5.189529089625445,
+          "high": 15.618194075449642,
+          "level": 0.95,
+          "n": 285
+        },
+        "speedup": {
+          "point": 0.9978898603854429,
+          "low": 0.993597211778929,
+          "high": 1.0010420828516464,
+          "level": 0.95,
+          "n": 285
+        },
+        "utilisation": {
+          "point": 0.4043929822685231,
+          "low": 0.2807230219356153,
+          "high": 0.49893765719101596,
+          "level": 0.95,
+          "n": 285
+        },
+        "load_imbalance": {
+          "point": 0.0,
+          "low": 0.0,
+          "high": 0.0,
+          "level": 0.95,
+          "n": 285
+        },
+        "comm_overhead": {
+          "point": 0.4837210858422187,
+          "low": 0.4195187607165786,
+          "high": 0.5085832324426579,
+          "level": 0.95,
+          "n": 285
+        },
+        "optimality_gap": {
+          "point": NaN,
+          "low": NaN,
+          "high": NaN,
+          "level": 0.95,
+          "n": 0
+        },
+        "decision_latency": {
+          "point": 0.024594017304480076,
+          "low": 0.024541979655623436,
+          "high": 0.024657987523823977,
+          "level": 0.95,
+          "n": 285
+        }
+      },
+      "proportional": {
+        "policy": "proportional",
+        "n": 285,
+        "n_failed": 0,
+        "single_device_rate": 1.0,
+        "single_device_accuracy": NaN,
+        "single_device_support": 0,
+        "mean_devices": 1.0,
+        "fallback_rate": 0.0,
+        "failure_rate": 0.0,
+        "oom_rate": 0.0,
+        "correctness_rate": 1.0,
+        "cache_hit_rate": 1.0,
+        "codegen_overhead_ms": 0.0,
+        "execution_time": {
+          "point": 7.258913378281141,
+          "low": 5.159049220007586,
+          "high": 15.480032231619482,
+          "level": 0.95,
+          "n": 285
+        },
+        "speedup": {
+          "point": 0.9977236067062336,
+          "low": 0.9930041200079425,
+          "high": 1.0046503967301128,
+          "level": 0.95,
+          "n": 285
+        },
+        "utilisation": {
+          "point": 0.4043929822685231,
+          "low": 0.2807230219356154,
+          "high": 0.49893765719101596,
+          "level": 0.95,
+          "n": 285
+        },
+        "load_imbalance": {
+          "point": 0.0,
+          "low": 0.0,
+          "high": 0.0,
+          "level": 0.95,
+          "n": 285
+        },
+        "comm_overhead": {
+          "point": 0.4799845365237041,
+          "low": 0.429336155160239,
+          "high": 0.5140783574494441,
+          "level": 0.95,
+          "n": 285
+        },
+        "optimality_gap": {
+          "point": NaN,
+          "low": NaN,
+          "high": NaN,
+          "level": 0.95,
+          "n": 0
+        },
+        "decision_latency": {
+          "point": 0.024247041437774897,
+          "low": 0.024067005142569542,
+          "high": 0.024333945475518703,
+          "level": 0.95,
+          "n": 285
+        }
+      },
+      "dynamic": {
+        "policy": "dynamic",
+        "n": 285,
+        "n_failed": 0,
+        "single_device_rate": 1.0,
+        "single_device_accuracy": NaN,
+        "single_device_support": 0,
+        "mean_devices": 1.0,
+        "fallback_rate": 0.0,
+        "failure_rate": 0.0,
+        "oom_rate": 0.0,
+        "correctness_rate": 1.0,
+        "cache_hit_rate": 1.0,
+        "codegen_overhead_ms": 0.0,
+        "execution_time": {
+          "point": 7.179186925161304,
+          "low": 5.289876034077137,
+          "high": 15.459159025126958,
+          "level": 0.95,
+          "n": 285
+        },
+        "speedup": {
+          "point": 0.9988464414463135,
+          "low": 0.993362109393837,
+          "high": 1.0034861011561844,
+          "level": 0.95,
+          "n": 285
+        },
+        "utilisation": {
+          "point": 0.4043929822685231,
+          "low": 0.2807230219356153,
+          "high": 0.49893765719101596,
+          "level": 0.95,
+          "n": 285
+        },
+        "load_imbalance": {
+          "point": 0.0,
+          "low": 0.0,
+          "high": 0.0,
+          "level": 0.95,
+          "n": 285
+        },
+        "comm_overhead": {
+          "point": 0.47726759066312785,
+          "low": 0.4224873121501326,
+          "high": 0.49953097888640025,
+          "level": 0.95,
+          "n": 285
+        },
+        "optimality_gap": {
+          "point": NaN,
+          "low": NaN,
+          "high": NaN,
+          "level": 0.95,
+          "n": 0
+        },
+        "decision_latency": {
+          "point": 0.01872697612270713,
+          "low": 0.018630002159625292,
+          "high": 0.01879496267065406,
+          "level": 0.95,
+          "n": 285
+        }
+      },
+      "rl": {
+        "policy": "rl",
+        "n": 285,
+        "n_failed": 0,
+        "single_device_rate": 1.0,
+        "single_device_accuracy": NaN,
+        "single_device_support": 0,
+        "mean_devices": 1.0,
+        "fallback_rate": 0.0,
+        "failure_rate": 0.0,
+        "oom_rate": 0.0,
+        "correctness_rate": 1.0,
+        "cache_hit_rate": 1.0,
+        "codegen_overhead_ms": 0.0,
+        "execution_time": {
+          "point": 7.2986125182419705,
+          "low": 5.096062410631914,
+          "high": 15.51630579963268,
+          "level": 0.95,
+          "n": 285
+        },
+        "speedup": {
+          "point": 0.9973297032009256,
+          "low": 0.9919570615709579,
+          "high": 1.0008011827209975,
+          "level": 0.95,
+          "n": 285
+        },
+        "utilisation": {
+          "point": 0.4043929822685231,
+          "low": 0.2807230219356154,
+          "high": 0.49893765719101596,
+          "level": 0.95,
+          "n": 285
+        },
+        "load_imbalance": {
+          "point": 0.0,
+          "low": 0.0,
+          "high": 0.0,
+          "level": 0.95,
+          "n": 285
+        },
+        "comm_overhead": {
+          "point": 0.4839676192032093,
+          "low": 0.4310564855879795,
+          "high": 0.5060483640564317,
+          "level": 0.95,
+          "n": 285
+        },
+        "optimality_gap": {
+          "point": NaN,
+          "low": NaN,
+          "high": NaN,
+          "level": 0.95,
+          "n": 0
+        },
+        "decision_latency": {
+          "point": 0.30226295348256826,
+          "low": 0.3004019963555038,
+          "high": 0.30378898372873664,
+          "level": 0.95,
+          "n": 285
+        }
+      }
+    },
+    "2": {
+      "single": {
+        "policy": "single",
+        "n": 285,
+        "n_failed": 0,
+        "single_device_rate": 1.0,
+        "single_device_accuracy": NaN,
+        "single_device_support": 0,
+        "mean_devices": 1.0,
+        "fallback_rate": 0.0,
+        "failure_rate": 0.0,
+        "oom_rate": 0.0,
+        "correctness_rate": 1.0,
+        "cache_hit_rate": 1.0,
+        "codegen_overhead_ms": 0.0,
+        "execution_time": {
+          "point": 7.256331255598965,
+          "low": 5.193402900677423,
+          "high": 15.237605802421339,
+          "level": 0.95,
+          "n": 285
+        },
+        "speedup": {
+          "point": 0.9953439532610535,
+          "low": 0.9915925688091569,
+          "high": 0.9988844047070203,
+          "level": 0.95,
+          "n": 285
+        },
+        "utilisation": {
+          "point": 0.4043929822685231,
+          "low": 0.2807230219356153,
+          "high": 0.498937657191016,
+          "level": 0.95,
+          "n": 285
+        },
+        "load_imbalance": {
+          "point": 0.0,
+          "low": 0.0,
+          "high": 0.0,
+          "level": 0.95,
+          "n": 285
+        },
+        "comm_overhead": {
+          "point": 0.4839405961809352,
+          "low": 0.43743337533175897,
+          "high": 0.4995662070737818,
+          "level": 0.95,
+          "n": 285
+        },
+        "optimality_gap": {
+          "point": NaN,
+          "low": NaN,
+          "high": NaN,
+          "level": 0.95,
+          "n": 0
+        },
+        "decision_latency": {
+          "point": 0.024222012143582106,
+          "low": 0.024141976609826088,
+          "high": 0.02429698361083865,
+          "level": 0.95,
+          "n": 285
+        }
+      },
+      "equal": {
+        "policy": "equal",
+        "n": 285,
+        "n_failed": 0,
+        "single_device_rate": 0.05263157894736842,
+        "single_device_accuracy": NaN,
+        "single_device_support": 0,
+        "mean_devices": 1.9473684210526316,
+        "fallback_rate": 0.0,
+        "failure_rate": 0.0,
+        "oom_rate": 0.0,
+        "correctness_rate": 1.0,
+        "cache_hit_rate": 1.0,
+        "codegen_overhead_ms": 0.0,
+        "execution_time": {
+          "point": 5.349213418520508,
+          "low": 3.706057543918476,
+          "high": 8.748875435272984,
+          "level": 0.95,
+          "n": 285
+        },
+        "speedup": {
+          "point": 1.3272640249955119,
+          "low": 1.285480628661283,
+          "high": 1.3884053031882768,
+          "level": 0.95,
+          "n": 285
+        },
+        "utilisation": {
+          "point": 0.32243001893601375,
+          "low": 0.24978068274583595,
+          "high": 0.3508963769933122,
+          "level": 0.95,
+          "n": 285
+        },
+        "load_imbalance": {
+          "point": 0.017020355474531623,
+          "low": 0.01068461227057349,
+          "high": 0.02331552082332644,
+          "level": 0.95,
+          "n": 285
+        },
+        "comm_overhead": {
+          "point": 0.364678011374014,
+          "low": 0.32920046188307694,
+          "high": 0.42849019419516127,
+          "level": 0.95,
+          "n": 285
+        },
+        "optimality_gap": {
+          "point": NaN,
+          "low": NaN,
+          "high": NaN,
+          "level": 0.95,
+          "n": 0
+        },
+        "decision_latency": {
+          "point": 0.04319101572036743,
+          "low": 0.04296202678233385,
+          "high": 0.04345300840213895,
+          "level": 0.95,
+          "n": 285
+        }
+      },
+      "proportional": {
+        "policy": "proportional",
+        "n": 285,
+        "n_failed": 0,
+        "single_device_rate": 0.05263157894736842,
+        "single_device_accuracy": NaN,
+        "single_device_support": 0,
+        "mean_devices": 1.9473684210526316,
+        "fallback_rate": 0.0,
+        "failure_rate": 0.0,
+        "oom_rate": 0.0,
+        "correctness_rate": 1.0,
+        "cache_hit_rate": 1.0,
+        "codegen_overhead_ms": 0.0,
+        "execution_time": {
+          "point": 5.485305374703758,
+          "low": 3.6940165800419065,
+          "high": 8.611991805967435,
+          "level": 0.95,
+          "n": 285
+        },
+        "speedup": {
+          "point": 1.3247070182639729,
+          "low": 1.2681079542969589,
+          "high": 1.3782489298248854,
+          "level": 0.95,
+          "n": 285
+        },
+        "utilisation": {
+          "point": 0.3191843575548047,
+          "low": 0.2496422759263836,
+          "high": 0.34823828942257706,
+          "level": 0.95,
+          "n": 285
+        },
+        "load_imbalance": {
+          "point": 0.02254688861895815,
+          "low": 0.017421148319157975,
+          "high": 0.026190199293040672,
+          "level": 0.95,
+          "n": 285
+        },
+        "comm_overhead": {
+          "point": 0.36914060558894873,
+          "low": 0.3365615688611959,
+          "high": 0.4368696807426812,
+          "level": 0.95,
+          "n": 285
+        },
+        "optimality_gap": {
+          "point": NaN,
+          "low": NaN,
+          "high": NaN,
+          "level": 0.95,
+          "n": 0
+        },
+        "decision_latency": {
+          "point": 0.036771001759916544,
+          "low": 0.03645900869742036,
+          "high": 0.03705598646774888,
+          "level": 0.95,
+          "n": 285
+        }
+      },
+      "dynamic": {
+        "policy": "dynamic",
+        "n": 285,
+        "n_failed": 0,
+        "single_device_rate": 0.05263157894736842,
+        "single_device_accuracy": NaN,
+        "single_device_support": 0,
+        "mean_devices": 1.9473684210526316,
+        "fallback_rate": 0.0,
+        "failure_rate": 0.0,
+        "oom_rate": 0.0,
+        "correctness_rate": 1.0,
+        "cache_hit_rate": 1.0,
+        "codegen_overhead_ms": 0.0,
+        "execution_time": {
+          "point": 5.049871126988542,
+          "low": 3.644392673156562,
+          "high": 9.448977774600317,
+          "level": 0.95,
+          "n": 285
+        },
+        "speedup": {
+          "point": 1.3853824518654692,
+          "low": 1.2950086562822452,
+          "high": 1.4431522370718388,
+          "level": 0.95,
+          "n": 285
+        },
+        "utilisation": {
+          "point": 0.26027886814225765,
+          "low": 0.24929349554635985,
+          "high": 0.335021426773497,
+          "level": 0.95,
+          "n": 285
+        },
+        "load_imbalance": {
+          "point": 0.025465233473069837,
+          "low": 0.01910469213372279,
+          "high": 0.03365510533049898,
+          "level": 0.95,
+          "n": 285
+        },
+        "comm_overhead": {
+          "point": 0.45741340973585876,
+          "low": 0.4109251237705715,
+          "high": 0.5439148330045929,
+          "level": 0.95,
+          "n": 285
+        },
+        "optimality_gap": {
+          "point": NaN,
+          "low": NaN,
+          "high": NaN,
+          "level": 0.95,
+          "n": 0
+        },
+        "decision_latency": {
+          "point": 0.050600036047399044,
+          "low": 0.050250033382326365,
+          "high": 0.05104299634695053,
+          "level": 0.95,
+          "n": 285
+        }
+      },
+      "rl": {
+        "policy": "rl",
+        "n": 285,
+        "n_failed": 0,
+        "single_device_rate": 0.2631578947368421,
+        "single_device_accuracy": NaN,
+        "single_device_support": 0,
+        "mean_devices": 1.736842105263158,
+        "fallback_rate": 0.0,
+        "failure_rate": 0.0,
+        "oom_rate": 0.0,
+        "correctness_rate": 1.0,
+        "cache_hit_rate": 1.0,
+        "codegen_overhead_ms": 0.0,
+        "execution_time": {
+          "point": 5.085956760426444,
+          "low": 3.377728680142308,
+          "high": 8.547669327623451,
+          "level": 0.95,
+          "n": 285
+        },
+        "speedup": {
+          "point": 1.4371896959695083,
+          "low": 1.3801019600041424,
+          "high": 1.5798458267830187,
+          "level": 0.95,
+          "n": 285
+        },
+        "utilisation": {
+          "point": 0.29283831508382385,
+          "low": 0.24651254878565415,
+          "high": 0.3502764358390747,
+          "level": 0.95,
+          "n": 285
+        },
+        "load_imbalance": {
+          "point": 0.00423764237137636,
+          "low": 0.0024547668632688424,
+          "high": 0.0051220342076634395,
+          "level": 0.95,
+          "n": 285
+        },
+        "comm_overhead": {
+          "point": 0.42483762070050973,
+          "low": 0.4017428448406313,
+          "high": 0.4931572642078624,
+          "level": 0.95,
+          "n": 285
+        },
+        "optimality_gap": {
+          "point": NaN,
+          "low": NaN,
+          "high": NaN,
+          "level": 0.95,
+          "n": 0
+        },
+        "decision_latency": {
+          "point": 0.342565996106714,
+          "low": 0.3401680151000619,
+          "high": 0.3463299944996834,
+          "level": 0.95,
+          "n": 285
+        }
+      }
+    },
+    "3": {
+      "single": {
+        "policy": "single",
+        "n": 285,
+        "n_failed": 0,
+        "single_device_rate": 1.0,
+        "single_device_accuracy": NaN,
+        "single_device_support": 0,
+        "mean_devices": 1.0,
+        "fallback_rate": 0.0,
+        "failure_rate": 0.0,
+        "oom_rate": 0.0,
+        "correctness_rate": 1.0,
+        "cache_hit_rate": 1.0,
+        "codegen_overhead_ms": 0.0,
+        "execution_time": {
+          "point": 7.256331255598965,
+          "low": 5.193402900677423,
+          "high": 15.237605802421339,
+          "level": 0.95,
+          "n": 285
+        },
+        "speedup": {
+          "point": 0.9953439532610535,
+          "low": 0.9915925688091569,
+          "high": 0.9988844047070203,
+          "level": 0.95,
+          "n": 285
+        },
+        "utilisation": {
+          "point": 0.4043929822685231,
+          "low": 0.2807230219356153,
+          "high": 0.498937657191016,
+          "level": 0.95,
+          "n": 285
+        },
+        "load_imbalance": {
+          "point": 0.0,
+          "low": 0.0,
+          "high": 0.0,
+          "level": 0.95,
+          "n": 285
+        },
+        "comm_overhead": {
+          "point": 0.4839405961809352,
+          "low": 0.43743337533175897,
+          "high": 0.4995662070737818,
+          "level": 0.95,
+          "n": 285
+        },
+        "optimality_gap": {
+          "point": NaN,
+          "low": NaN,
+          "high": NaN,
+          "level": 0.95,
+          "n": 0
+        },
+        "decision_latency": {
+          "point": 0.024037028197199106,
+          "low": 0.023979984689503908,
+          "high": 0.02414401387795806,
+          "level": 0.95,
+          "n": 285
+        }
+      },
+      "equal": {
+        "policy": "equal",
+        "n": 285,
+        "n_failed": 0,
+        "single_device_rate": 0.05263157894736842,
+        "single_device_accuracy": NaN,
+        "single_device_support": 0,
+        "mean_devices": 2.789473684210526,
+        "fallback_rate": 0.0,
+        "failure_rate": 0.0,
+        "oom_rate": 0.0,
+        "correctness_rate": 1.0,
+        "cache_hit_rate": 1.0,
+        "codegen_overhead_ms": 0.0,
+        "execution_time": {
+          "point": 5.00977099658831,
+          "low": 3.3112007624896806,
+          "high": 8.085191284631527,
+          "level": 0.95,
+          "n": 285
+        },
+        "speedup": {
+          "point": 1.4232088826999714,
+          "low": 1.2984782560122643,
+          "high": 1.4728363744399149,
+          "level": 0.95,
+          "n": 285
+        },
+        "utilisation": {
+          "point": 0.2671419265531016,
+          "low": 0.23912675166251143,
+          "high": 0.2782940793969711,
+          "level": 0.95,
+          "n": 285
+        },
+        "load_imbalance": {
+          "point": 0.06821012968733009,
+          "low": 0.04238542839223114,
+          "high": 0.0979091779589445,
+          "level": 0.95,
+          "n": 285
+        },
+        "comm_overhead": {
+          "point": 0.3015510637340339,
+          "low": 0.247307261596252,
+          "high": 0.342954600451923,
+          "level": 0.95,
+          "n": 285
+        },
+        "optimality_gap": {
+          "point": NaN,
+          "low": NaN,
+          "high": NaN,
+          "level": 0.95,
+          "n": 0
+        },
+        "decision_latency": {
+          "point": 0.04439399344846606,
+          "low": 0.04396599251776934,
+          "high": 0.044853019062429667,
+          "level": 0.95,
+          "n": 285
+        }
+      },
+      "proportional": {
+        "policy": "proportional",
+        "n": 285,
+        "n_failed": 0,
+        "single_device_rate": 0.05263157894736842,
+        "single_device_accuracy": NaN,
+        "single_device_support": 0,
+        "mean_devices": 2.789473684210526,
+        "fallback_rate": 0.0,
+        "failure_rate": 0.0,
+        "oom_rate": 0.0,
+        "correctness_rate": 1.0,
+        "cache_hit_rate": 1.0,
+        "codegen_overhead_ms": 0.0,
+        "execution_time": {
+          "point": 5.062622653279402,
+          "low": 3.3767828663955664,
+          "high": 8.307217332854671,
+          "level": 0.95,
+          "n": 285
+        },
+        "speedup": {
+          "point": 1.4013718986493737,
+          "low": 1.3059891194808537,
+          "high": 1.5210460970604618,
+          "level": 0.95,
+          "n": 285
+        },
+        "utilisation": {
+          "point": 0.25334846630768537,
+          "low": 0.23779080739113392,
+          "high": 0.25854776509023963,
+          "level": 0.95,
+          "n": 285
+        },
+        "load_imbalance": {
+          "point": 0.09420031566311082,
+          "low": 0.048224033865453375,
+          "high": 0.1178573224511088,
+          "level": 0.95,
+          "n": 285
+        },
+        "comm_overhead": {
+          "point": 0.3548808281775203,
+          "low": 0.32406848658587506,
+          "high": 0.3986226068775054,
+          "level": 0.95,
+          "n": 285
+        },
+        "optimality_gap": {
+          "point": NaN,
+          "low": NaN,
+          "high": NaN,
+          "level": 0.95,
+          "n": 0
+        },
+        "decision_latency": {
+          "point": 0.037164019886404276,
+          "low": 0.03698200453072786,
+          "high": 0.0375219970010221,
+          "level": 0.95,
+          "n": 285
+        }
+      },
+      "dynamic": {
+        "policy": "dynamic",
+        "n": 285,
+        "n_failed": 0,
+        "single_device_rate": 0.05263157894736842,
+        "single_device_accuracy": NaN,
+        "single_device_support": 0,
+        "mean_devices": 2.789473684210526,
+        "fallback_rate": 0.0,
+        "failure_rate": 0.0,
+        "oom_rate": 0.0,
+        "correctness_rate": 1.0,
+        "cache_hit_rate": 1.0,
+        "codegen_overhead_ms": 0.0,
+        "execution_time": {
+          "point": 4.617964585227219,
+          "low": 3.25281641753932,
+          "high": 8.441295121723439,
+          "level": 0.95,
+          "n": 285
+        },
+        "speedup": {
+          "point": 1.5078329706646996,
+          "low": 1.3499980914875511,
+          "high": 1.5812568390453985,
+          "level": 0.95,
+          "n": 285
+        },
+        "utilisation": {
+          "point": 0.24160600651390576,
+          "low": 0.20762468882213334,
+          "high": 0.252932695544831,
+          "level": 0.95,
+          "n": 285
+        },
+        "load_imbalance": {
+          "point": 0.10635227826489735,
+          "low": 0.06153615692080372,
+          "high": 0.13490855333912855,
+          "level": 0.95,
+          "n": 285
+        },
+        "comm_overhead": {
+          "point": 0.40143923694104644,
+          "low": 0.3641169534740419,
+          "high": 0.4766569190746308,
+          "level": 0.95,
+          "n": 285
+        },
+        "optimality_gap": {
+          "point": NaN,
+          "low": NaN,
+          "high": NaN,
+          "level": 0.95,
+          "n": 0
+        },
+        "decision_latency": {
+          "point": 0.057169992942363024,
+          "low": 0.05674001295119524,
+          "high": 0.05746498936787248,
+          "level": 0.95,
+          "n": 285
+        }
+      },
+      "rl": {
+        "policy": "rl",
+        "n": 285,
+        "n_failed": 0,
+        "single_device_rate": 0.2631578947368421,
+        "single_device_accuracy": NaN,
+        "single_device_support": 0,
+        "mean_devices": 2.3403508771929826,
+        "fallback_rate": 0.0,
+        "failure_rate": 0.0,
+        "oom_rate": 0.0,
+        "correctness_rate": 1.0,
+        "cache_hit_rate": 1.0,
+        "codegen_overhead_ms": 0.0,
+        "execution_time": {
+          "point": 4.6210621854709375,
+          "low": 2.9535365285708384,
+          "high": 6.894699407714874,
+          "level": 0.95,
+          "n": 285
+        },
+        "speedup": {
+          "point": 1.632100933379119,
+          "low": 1.5137207008628932,
+          "high": 1.793340972299845,
+          "level": 0.95,
+          "n": 285
+        },
+        "utilisation": {
+          "point": 0.24905864271786174,
+          "low": 0.24514693054744283,
+          "high": 0.2673452206415636,
+          "level": 0.95,
+          "n": 285
+        },
+        "load_imbalance": {
+          "point": 0.010392704832750121,
+          "low": 0.00873937476251152,
+          "high": 0.013393316183234028,
+          "level": 0.95,
+          "n": 285
+        },
+        "comm_overhead": {
+          "point": 0.4006175231718721,
+          "low": 0.38553935030840886,
+          "high": 0.41968214008136867,
+          "level": 0.95,
+          "n": 285
+        },
+        "optimality_gap": {
+          "point": NaN,
+          "low": NaN,
+          "high": NaN,
+          "level": 0.95,
+          "n": 0
+        },
+        "decision_latency": {
+          "point": 0.33994601108133793,
+          "low": 0.3372679930180311,
+          "high": 0.3418129635974765,
+          "level": 0.95,
+          "n": 285
+        }
+      }
+    },
+    "4": {
+      "single": {
+        "policy": "single",
+        "n": 285,
+        "n_failed": 0,
+        "single_device_rate": 1.0,
+        "single_device_accuracy": NaN,
+        "single_device_support": 0,
+        "mean_devices": 1.0,
+        "fallback_rate": 0.0,
+        "failure_rate": 0.0,
+        "oom_rate": 0.0,
+        "correctness_rate": 1.0,
+        "cache_hit_rate": 1.0,
+        "codegen_overhead_ms": 0.0,
+        "execution_time": {
+          "point": 7.256331255598965,
+          "low": 5.193402900677423,
+          "high": 15.237605802421339,
+          "level": 0.95,
+          "n": 285
+        },
+        "speedup": {
+          "point": 0.9953439532610535,
+          "low": 0.9915925688091569,
+          "high": 0.9988844047070203,
+          "level": 0.95,
+          "n": 285
+        },
+        "utilisation": {
+          "point": 0.4043929822685231,
+          "low": 0.2807230219356153,
+          "high": 0.498937657191016,
+          "level": 0.95,
+          "n": 285
+        },
+        "load_imbalance": {
+          "point": 0.0,
+          "low": 0.0,
+          "high": 0.0,
+          "level": 0.95,
+          "n": 285
+        },
+        "comm_overhead": {
+          "point": 0.4839405961809352,
+          "low": 0.43743337533175897,
+          "high": 0.4995662070737818,
+          "level": 0.95,
+          "n": 285
+        },
+        "optimality_gap": {
+          "point": NaN,
+          "low": NaN,
+          "high": NaN,
+          "level": 0.95,
+          "n": 0
+        },
+        "decision_latency": {
+          "point": 0.024194014258682728,
+          "low": 0.024120963644236326,
+          "high": 0.024265958927571774,
+          "level": 0.95,
+          "n": 285
+        }
+      },
+      "equal": {
+        "policy": "equal",
+        "n": 285,
+        "n_failed": 0,
+        "single_device_rate": 0.05263157894736842,
+        "single_device_accuracy": NaN,
+        "single_device_support": 0,
+        "mean_devices": 3.6315789473684212,
+        "fallback_rate": 0.0,
+        "failure_rate": 0.0,
+        "oom_rate": 0.0,
+        "correctness_rate": 1.0,
+        "cache_hit_rate": 1.0,
+        "codegen_overhead_ms": 0.0,
+        "execution_time": {
+          "point": 5.036591970946808,
+          "low": 3.3932724549677915,
+          "high": 7.555146740955704,
+          "level": 0.95,
+          "n": 285
+        },
+        "speedup": {
+          "point": 1.3778166148255349,
+          "low": 1.2018415133106897,
+          "high": 1.4669344849251775,
+          "level": 0.95,
+          "n": 285
+        },
+        "utilisation": {
+          "point": 0.23296554221860227,
+          "low": 0.21697603357866044,
+          "high": 0.2443116597423578,
+          "level": 0.95,
+          "n": 285
+        },
+        "load_imbalance": {
+          "point": 0.13397985343050833,
+          "low": 0.06655400590703087,
+          "high": 0.19196598776246132,
+          "level": 0.95,
+          "n": 285
+        },
+        "comm_overhead": {
+          "point": 0.24703759728740765,
+          "low": 0.2098238755220117,
+          "high": 0.284751835868939,
+          "level": 0.95,
+          "n": 285
+        },
+        "optimality_gap": {
+          "point": NaN,
+          "low": NaN,
+          "high": NaN,
+          "level": 0.95,
+          "n": 0
+        },
+        "decision_latency": {
+          "point": 0.04815799184143543,
+          "low": 0.047573994379490614,
+          "high": 0.04860700573772192,
+          "level": 0.95,
+          "n": 285
+        }
+      },
+      "proportional": {
+        "policy": "proportional",
+        "n": 285,
+        "n_failed": 0,
+        "single_device_rate": 0.05263157894736842,
+        "single_device_accuracy": NaN,
+        "single_device_support": 0,
+        "mean_devices": 3.6315789473684212,
+        "fallback_rate": 0.0,
+        "failure_rate": 0.0,
+        "oom_rate": 0.0,
+        "correctness_rate": 1.0,
+        "cache_hit_rate": 1.0,
+        "codegen_overhead_ms": 0.0,
+        "execution_time": {
+          "point": 4.9185583710751954,
+          "low": 3.3189299482110752,
+          "high": 7.81784782317514,
+          "level": 0.95,
+          "n": 285
+        },
+        "speedup": {
+          "point": 1.4199815188026041,
+          "low": 1.3229980281425715,
+          "high": 1.5448219100787741,
+          "level": 0.95,
+          "n": 285
+        },
+        "utilisation": {
+          "point": 0.21847973767684759,
+          "low": 0.19950018885893228,
+          "high": 0.23122020668900972,
+          "level": 0.95,
+          "n": 285
+        },
+        "load_imbalance": {
+          "point": 0.13579349587568101,
+          "low": 0.07654140412448318,
+          "high": 0.21826734504546552,
+          "level": 0.95,
+          "n": 285
+        },
+        "comm_overhead": {
+          "point": 0.3414831925657644,
+          "low": 0.3078017110716019,
+          "high": 0.37550109436607276,
+          "level": 0.95,
+          "n": 285
+        },
+        "optimality_gap": {
+          "point": NaN,
+          "low": NaN,
+          "high": NaN,
+          "level": 0.95,
+          "n": 0
+        },
+        "decision_latency": {
+          "point": 0.04036101745441556,
+          "low": 0.04007999086752534,
+          "high": 0.040649028960615396,
+          "level": 0.95,
+          "n": 285
+        }
+      },
+      "dynamic": {
+        "policy": "dynamic",
+        "n": 285,
+        "n_failed": 0,
+        "single_device_rate": 0.05263157894736842,
+        "single_device_accuracy": NaN,
+        "single_device_support": 0,
+        "mean_devices": 3.6315789473684212,
+        "fallback_rate": 0.0,
+        "failure_rate": 0.0,
+        "oom_rate": 0.0,
+        "correctness_rate": 1.0,
+        "cache_hit_rate": 1.0,
+        "codegen_overhead_ms": 0.0,
+        "execution_time": {
+          "point": 4.491731393220922,
+          "low": 3.1677843484237336,
+          "high": 7.784905663012216,
+          "level": 0.95,
+          "n": 285
+        },
+        "speedup": {
+          "point": 1.481486521549879,
+          "low": 1.363200167505129,
+          "high": 1.5908137877273536,
+          "level": 0.95,
+          "n": 285
+        },
+        "utilisation": {
+          "point": 0.21370513695597804,
+          "low": 0.2047118329361212,
+          "high": 0.23712292428843343,
+          "level": 0.95,
+          "n": 285
+        },
+        "load_imbalance": {
+          "point": 0.11623360287440865,
+          "low": 0.07212919980917665,
+          "high": 0.19343664846484354,
+          "level": 0.95,
+          "n": 285
+        },
+        "comm_overhead": {
+          "point": 0.3600514635148341,
+          "low": 0.2797835928174947,
+          "high": 0.40496242782740505,
+          "level": 0.95,
+          "n": 285
+        },
+        "optimality_gap": {
+          "point": NaN,
+          "low": NaN,
+          "high": NaN,
+          "level": 0.95,
+          "n": 0
+        },
+        "decision_latency": {
+          "point": 0.06430799840018153,
+          "low": 0.06363401189446449,
+          "high": 0.06462202873080969,
+          "level": 0.95,
+          "n": 285
+        }
+      },
+      "rl": {
+        "policy": "rl",
+        "n": 285,
+        "n_failed": 0,
+        "single_device_rate": 0.2631578947368421,
+        "single_device_accuracy": NaN,
+        "single_device_support": 0,
+        "mean_devices": 2.736842105263158,
+        "fallback_rate": 0.0,
+        "failure_rate": 0.0,
+        "oom_rate": 0.0,
+        "correctness_rate": 1.0,
+        "cache_hit_rate": 1.0,
+        "codegen_overhead_ms": 0.0,
+        "execution_time": {
+          "point": 4.44900711189129,
+          "low": 2.9406759975614216,
+          "high": 6.316485709384289,
+          "level": 0.95,
+          "n": 285
+        },
+        "speedup": {
+          "point": 1.686183761545834,
+          "low": 1.569012659494586,
+          "high": 1.8098911701837919,
+          "level": 0.95,
+          "n": 285
+        },
+        "utilisation": {
+          "point": 0.22444531875011525,
+          "low": 0.2170284963284452,
+          "high": 0.24686725134549142,
+          "level": 0.95,
+          "n": 285
+        },
+        "load_imbalance": {
+          "point": 0.015172639534021704,
+          "low": 0.010527938638254186,
+          "high": 0.0186081680644139,
+          "level": 0.95,
+          "n": 285
+        },
+        "comm_overhead": {
+          "point": 0.3886024192277667,
+          "low": 0.3692103450103007,
+          "high": 0.41235427914588363,
+          "level": 0.95,
+          "n": 285
+        },
+        "optimality_gap": {
+          "point": NaN,
+          "low": NaN,
+          "high": NaN,
+          "level": 0.95,
+          "n": 0
+        },
+        "decision_latency": {
+          "point": 0.3419060376472771,
+          "low": 0.3393589868210256,
+          "high": 0.34589204005897045,
+          "level": 0.95,
+          "n": 285
+        }
+      }
+    }
+  }
+}

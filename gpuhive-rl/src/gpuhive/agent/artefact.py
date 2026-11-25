@@ -109,15 +109,26 @@ def bundled_policy() -> Path | None:
     if env_p and Path(env_p).is_file():
         return Path(env_p)
 
-    def _policy_timesteps(p: Path) -> int:
+    def _policy_meta(p: Path) -> dict:
         sidecar = p.with_suffix(".json")
         if sidecar.is_file():
             try:
-                meta = json.loads(sidecar.read_text())
-                return int(meta.get("training", {}).get("timesteps", 0))
+                return json.loads(sidecar.read_text())
             except Exception:
-                return 0
-        return 0
+                return {}
+        return {}
+
+    def _policy_timesteps(p: Path) -> int:
+        meta = _policy_meta(p)
+        return int(meta.get("training", {}).get("timesteps", 0) or 0)
+
+    def _is_promoted(p: Path) -> bool:
+        meta = _policy_meta(p)
+        if meta.get("promoted") is True:
+            return True
+        if meta.get("pipeline", {}).get("publish_latest") is True:
+            return True
+        return False
 
     def _has_valid_seal(p: Path) -> bool:
         seal_file = Path(str(p) + ".seal.json")
@@ -131,7 +142,10 @@ def bundled_policy() -> Path | None:
         except Exception:
             return False
 
-    # 2. Check published canonical policies first (must be sealed and trained)
+    default_candidate = Path(__file__).with_name("pretrained") / "default.npz"
+    default_steps = _policy_timesteps(default_candidate) if default_candidate.is_file() else 0
+
+    # 2. Check explicitly promoted canonical policies (must be sealed, promoted, and non-degraded)
     search_dirs = [
         Path.cwd() / "artifacts" / "policies",
         Path.cwd() / "gpuhive-rl" / "artifacts" / "policies",
@@ -141,18 +155,22 @@ def bundled_policy() -> Path | None:
     for d in search_dirs:
         if not d.is_dir():
             continue
-        for name in ("policy_latest.npz", "policy_studio_latest.npz"):
-            p = d / name
-            if p.is_file() and p.stat().st_size > 0 and _has_valid_seal(p) and _policy_timesteps(p) >= 1000:
-                published.append(p)
+        p = d / "policy_latest.npz"
+        if (
+            p.is_file()
+            and p.stat().st_size > 0
+            and _has_valid_seal(p)
+            and _is_promoted(p)
+            and _policy_timesteps(p) >= max(50_000, default_steps // 2)
+        ):
+            published.append(p)
     if published:
         published.sort(key=lambda p: (p.stat().st_mtime, _policy_timesteps(p)), reverse=True)
         return published[0]
 
     # 3. Fallback to package bundled sealed pretrained default if present
-    candidate = Path(__file__).with_name("pretrained") / "default.npz"
-    if candidate.is_file():
-        return candidate
+    if default_candidate.is_file():
+        return default_candidate
 
     # 4. Last resort: any non-empty policy in canonical directories
     candidates: list[Path] = []

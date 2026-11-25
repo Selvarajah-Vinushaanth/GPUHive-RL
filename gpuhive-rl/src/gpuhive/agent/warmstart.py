@@ -86,6 +86,138 @@ class CloningStats:
         )
 
 
+class NearOptimalTeacher:
+    """Offline Stage-1 teacher that searches subsets, chunked overlap, and finish-time-equalised shares.
+
+    Used strictly during Stage-1 warm-start dataset generation (never at runtime inference).
+    """
+
+    name = "near-optimal-teacher"
+    version = "subset-overlap-dlt-v2"
+
+    def __init__(self, cost_model=None, min_speedup: float = 1.015):
+        if cost_model is None:
+            from gpuhive.costmodel import CostModel
+
+            cost_model = CostModel()
+        self.cost_model = cost_model
+        self.min_speedup = float(min_speedup)
+
+    def __call__(self, state: SystemState, mask: FeasibilityMask) -> DecisionParams:
+        return self.decide(state, mask)
+
+    def decide(self, state: SystemState, mask: FeasibilityMask) -> DecisionParams:
+        import itertools
+        import math
+        from gpuhive.baselines.simple import BestSingleGPUPolicy, _best_comm, _block
+        from gpuhive.costmodel.optimum import analytic_divisible_load_shares
+
+        block = _block(mask)
+        solo_pool = mask.allowed_solo or mask.allowed_devices or state.device_ids
+        best_single = None
+        best_single_ms = float("inf")
+        for g in solo_pool:
+            cand = DecisionParams.single_device(int(g), block_size=block, source=self.name)
+            bd = self.cost_model.predict(state, cand, noise=False, cache_hit=True)
+            if not bd.oom and bd.total_ms < best_single_ms:
+                best_single_ms = bd.total_ms
+                best_single = cand
+
+        if best_single is None:
+            best_single = BestSingleGPUPolicy().decide(state, mask)
+            best_single_ms = self.cost_model.predict(state, best_single, noise=False, cache_hit=True).total_ms
+
+        devices = list(mask.allowed_devices)
+        max_k = min(len(devices), int(mask.max_participants))
+        if max_k < 2 or not state.task.divisible:
+            return best_single
+
+        best, best_ms = best_single, best_single_ms
+        allowed_chunks = [c for c in (1, 2, 4, 8, 16) if c in mask.allowed_chunks()] or [1]
+        allowed_modes = set(mask.allowed_modes())
+        allowed_comms = set(mask.allowed_comms())
+
+        # Candidate subsets: full enumeration up to 4 devices; ranked subsets for >4
+        subsets: list[list[int]] = []
+        if len(devices) <= 4:
+            for k in range(2, max_k + 1):
+                for sub in itertools.combinations(devices, k):
+                    subsets.append(list(sub))
+        else:
+            order_thr = sorted(
+                devices,
+                key=lambda g: state.snapshot.device(g).effective_throughput(state.task.kernel_class),
+                reverse=True,
+            )
+            order_bw = sorted(
+                devices,
+                key=lambda g: state.snapshot.device(g).h2d_gbps * state.snapshot.device(g).effective_throughput(state.task.kernel_class),
+                reverse=True,
+            )
+            seen = set()
+            for order in (order_thr, order_bw):
+                for k in range(2, max_k + 1):
+                    t_sub = tuple(sorted(order[:k]))
+                    if t_sub not in seen:
+                        seen.add(t_sub)
+                        subsets.append(list(t_sub))
+
+        for subset in subsets:
+            same_node = state.snapshot.same_node(subset)
+            supp_paths = [
+                p for p in state.interconnect.supported_paths(subset, same_node)
+                if p is not CommPath.NONE and p in allowed_comms
+            ]
+            if not supp_paths:
+                supp_paths = [CommPath.HOST_STAGED]
+            # Evaluate primary best comm path and HOST_STAGED if distinct
+            cand_paths = [supp_paths[0]]
+            if CommPath.HOST_STAGED in supp_paths and CommPath.HOST_STAGED not in cand_paths:
+                cand_paths.append(CommPath.HOST_STAGED)
+
+            init_shares = analytic_divisible_load_shares(state, subset, include_transfer=True)
+            for comm in cand_paths:
+                for chunk in allowed_chunks:
+                    mode = ExecutionMode.DATA_PARALLEL if chunk == 1 else ExecutionMode.HYBRID_CHUNKED
+                    if mode not in allowed_modes:
+                        continue
+                    shares = init_shares.copy()
+                    # Two fast finish-time equalisation steps on the exact cost model
+                    for _ in range(3):
+                        try:
+                            cand = DecisionParams.from_arrays(
+                                subset, shares, chunk_size=chunk, block_size=block,
+                                execution_mode=mode, comm_path=comm,
+                                policy_version=self.version, source=self.name, prune=False,
+                            )
+                        except Exception:
+                            break
+                        bd = self.cost_model.predict(state, cand, noise=False, cache_hit=True)
+                        if bd.oom:
+                            break
+                        if bd.total_ms < best_ms:
+                            best_ms = bd.total_ms
+                            best = cand
+                        if len(bd.per_device_ms) == len(subset) and max(bd.per_device_ms) > 1e-6:
+                            dev_t = np.maximum(np.asarray(bd.per_device_ms, dtype=float), 1e-6)
+                            if not state.task.merge.is_reduction and comm is CommPath.HOST_STAGED and state.task.output_bytes > 0:
+                                cp = self.cost_model.params
+                                d2h_vec = np.array([
+                                    1000.0 * float(sh) * state.task.output_bytes / (max(0.1, state.snapshot.device(g).d2h_gbps) * cp.h2d_efficiency * 1e9)
+                                    for g, sh in zip(subset, shares)
+                                ])
+                                dev_t = dev_t + d2h_vec
+                            inv = shares * (float(np.mean(dev_t)) / dev_t)
+                            inv = np.clip(inv, 0.05, 1.0)
+                            shares = inv / inv.sum()
+                        else:
+                            break
+
+        if best.n_devices > 1 and math.isfinite(best_single_ms) and (best_single_ms / max(1e-9, best_ms)) < self.min_speedup:
+            return best_single
+        return best
+
+
 class BehaviourCloner:
     """Fits an :class:`ActorCritic` to a teacher policy's decisions."""
 
@@ -94,25 +226,14 @@ class BehaviourCloner:
         policy: ActorCritic | None = None,
         teacher=None,
         *,
-        lr: float = 1e-3,
+        lr: float = 1.5e-3,
         seed: int = 0,
-        entropy_coef: float = 0.02,
+        entropy_coef: float = 0.008,
     ):
-        # Entropy regularisation on the cloning objective.
-        #
-        # Pure maximum likelihood drives the Dirichlet concentrations up without
-        # bound -- the teacher is deterministic, so the best fit is a point mass.
-        # A policy that starts there has no exploration left for PPO to use: the
-        # importance ratio saturates on the first update, the clip fraction goes
-        # to 100%, and the run either stalls or diverges.  Penalising low entropy
-        # keeps the warm start where it belongs: near the teacher's decisions,
-        # but still a distribution.
         self.entropy_coef = float(entropy_coef)
         self.policy = policy or ActorCritic(PolicyConfig(), seed=seed)
         if teacher is None:
-            from gpuhive.baselines import HeuristicPolicy
-
-            teacher = HeuristicPolicy()
+            teacher = NearOptimalTeacher()
         self.teacher = teacher
         self.optimizer = Adam(self.policy.parameters(), lr=lr, max_grad_norm=1.0)
         self.rng = np.random.default_rng(seed)
@@ -218,14 +339,21 @@ class BehaviourCloner:
                 # absent slots masked off.  Pad before indexing, or the
                 # accuracy metric raises on any machine with fewer than
                 # MAX_DEVICES GPUs -- which is every machine this project runs on.
-                valid = _pad_mask(masks["device_mask"], predicted.shape)
+                valid = _pad_mask(masks["device_mask"], predicted.shape) | _pad_mask(masks["solo_mask"], predicted.shape)
                 if valid.any():
                     part_acc.append(float(
                         (predicted[valid] == targets["participation"][valid]).mean()
                     ))
-                share_err.append(float(np.mean(
-                    np.abs(dists["allocation"].mode() - targets["shares"])
-                )))
+                t_part_bool = (targets["participation"] > 0.5) & valid
+                multi_r = t_part_bool.sum(axis=-1) >= 2
+                if multi_r.any():
+                    from gpuhive.agent.distributions import Dirichlet as _Dir
+                    pred_sh = _Dir(dists["alloc_conc"], np.where(multi_r[:, None], t_part_bool, valid)).mode()
+                    share_err.append(float(np.mean(
+                        np.abs(pred_sh[multi_r] - targets["shares"][multi_r])
+                    )))
+                else:
+                    share_err.append(0.0)
                 disc_acc.append(float(np.mean([
                     (dists["chunk"].mode() == targets["chunk"]).mean(),
                     (dists["block"].mode() == targets["block"]).mean(),

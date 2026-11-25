@@ -164,9 +164,10 @@ class ActorCritic:
         # a reduction merge, where every participant needs a full-size output --
         # would have an empty mask and no legal action at all.
         selectable = device_mask | solo_mask
+        alloc_conc = self.head_allocation(h).softplus()
 
         participation = MaskedBernoulli(self.head_participation(h), selectable)
-        allocation = Dirichlet(self.head_allocation(h).softplus(), selectable)
+        allocation = Dirichlet(alloc_conc, selectable)
         chunk = MaskedCategorical(
             self.head_chunk(h),
             _pad_mask(masks.get("chunk_mask"), batch, len(CHUNK_CHOICES), True),
@@ -175,17 +176,21 @@ class ActorCritic:
             self.head_block(h),
             _pad_mask(masks.get("block_mask"), batch, len(BLOCK_CHOICES), True),
         )
-        mode = MaskedCategorical(
-            self.head_mode(h),
-            _pad_mask(masks.get("mode_mask"), batch, len(ExecutionMode), True),
-        )
-        comm = MaskedCategorical(
-            self.head_comm(h),
-            _pad_mask(masks.get("comm_mask"), batch, len(CommPath), True),
-        )
+        # Exclude SINGLE_DEVICE (index 0) and CommPath.NONE (index 0) from the
+        # multi-device categorical heads whenever a multi-device choice exists,
+        # because single- vs multi-device is decided by ``participation``.
+        raw_mode_mask = _pad_mask(masks.get("mode_mask"), batch, len(ExecutionMode), True)
+        mode_mask = _exclude_index0_when_multi(raw_mode_mask)
+        mode = MaskedCategorical(self.head_mode(h), mode_mask)
+
+        raw_comm_mask = _pad_mask(masks.get("comm_mask"), batch, len(CommPath), True)
+        comm_mask = _exclude_index0_when_multi(raw_comm_mask)
+        comm = MaskedCategorical(self.head_comm(h), comm_mask)
+
         value = self.head_value(h).reshape(batch)
         return {
             "participation": participation, "allocation": allocation,
+            "alloc_conc": alloc_conc, "selectable": selectable,
             "chunk": chunk, "block": block, "mode": mode, "comm": comm,
             "value": value,
         }
@@ -218,16 +223,27 @@ class ActorCritic:
         if with_stats is None:
             with_stats = not deterministic
         dists = self.forward(obs, masks)
+        selectable = dists["selectable"]
         if deterministic:
             participation = dists["participation"].mode()
-            shares = dists["allocation"].mode()
+            part_bool = (participation > 0.5) & selectable
+            multi_rows = part_bool.sum(axis=-1) >= 2
+            dir_mask = np.where(multi_rows[:, None], part_bool, selectable)
+            cond_dir = Dirichlet(dists["alloc_conc"], dir_mask)
+            shares = cond_dir.mode()
             chunk = dists["chunk"].mode()
             block = dists["block"].mode()
             mode = dists["mode"].mode()
             comm = dists["comm"].mode()
         else:
             participation = dists["participation"].sample(rng)
-            shares = dists["allocation"].sample(rng)
+            part_bool = (participation > 0.5) & selectable
+            multi_rows = part_bool.sum(axis=-1) >= 2
+            dir_mask = np.where(multi_rows[:, None], part_bool, selectable)
+            cond_dir = Dirichlet(dists["alloc_conc"], dir_mask)
+            sampled_shares = cond_dir.sample(rng)
+            fallback_shares = dists["allocation"].mode()
+            shares = np.where(multi_rows[:, None], sampled_shares, fallback_shares)
             chunk = dists["chunk"].sample(rng)
             block = dists["block"].sample(rng)
             mode = dists["mode"].sample(rng)
@@ -249,14 +265,37 @@ class ActorCritic:
 
     @staticmethod
     def log_prob(dists, participation, shares, chunk, block, mode, comm) -> Tensor:
-        """Joint log-probability: the sum over conditionally independent heads."""
+        """Autoregressive joint log-probability ``log pi(z|s) + I(|z|>=2) log pi(w_z, k, m, c | s, z) + log pi(b|s)``."""
+        selectable = dists["selectable"]
+        part_arr = np.asarray(participation)
+        if part_arr.ndim == 1:
+            part_arr = part_arr[None, :]
+        part_bool = (part_arr > 0.5) & selectable
+        multi_rows = part_bool.sum(axis=-1) >= 2
+        multi_f = Tensor(multi_rows.astype(np.float64))
+
+        dir_mask = np.where(multi_rows[:, None], part_bool, selectable)
+        sh_arr = np.asarray(shares, dtype=np.float64).reshape(selectable.shape)
+        masked_sh = np.where(dir_mask, np.maximum(sh_arr, 1e-4), 0.0)
+        norm_sh = masked_sh / np.maximum(masked_sh.sum(axis=-1, keepdims=True), 1e-12)
+        cond_dir = Dirichlet(dists["alloc_conc"], dir_mask)
+
+        # Guard mode/comm indices if single-device targets carry index 0 when index 0 is masked
+        safe_mode = np.where(multi_rows, np.asarray(mode, dtype=int).reshape(-1), np.argmax(dists["mode"].mask, axis=-1))
+        safe_comm = np.where(multi_rows, np.asarray(comm, dtype=int).reshape(-1), np.argmax(dists["comm"].mask, axis=-1))
+        safe_chunk = np.where(multi_rows, np.asarray(chunk, dtype=int).reshape(-1), np.argmax(dists["chunk"].mask, axis=-1))
+
+        multi_terms = (
+            cond_dir.log_prob(norm_sh)
+            + dists["chunk"].log_prob(safe_chunk)
+            + dists["mode"].log_prob(safe_mode)
+            + dists["comm"].log_prob(safe_comm)
+        ) * multi_f
+
         return (
             dists["participation"].log_prob(participation)
-            + dists["allocation"].log_prob(shares)
-            + dists["chunk"].log_prob(chunk)
             + dists["block"].log_prob(block)
-            + dists["mode"].log_prob(mode)
-            + dists["comm"].log_prob(comm)
+            + multi_terms
         )
 
     def entropy(self, dists) -> Tensor:
@@ -357,4 +396,13 @@ def _pad_mask(mask, batch: int, width: int, default: bool) -> np.ndarray:
     out[: arr.shape[0], :n] = arr[:, :n]
     if arr.shape[0] < batch:
         out[arr.shape[0]:] = out[0]
+    return out
+
+
+def _exclude_index0_when_multi(mask: np.ndarray) -> np.ndarray:
+    """Disable index 0 (SINGLE_DEVICE / CommPath.NONE) whenever any multi-device choice is legal."""
+    out = np.array(mask, dtype=bool, copy=True)
+    if out.shape[1] > 1:
+        has_multi = out[:, 1:].any(axis=-1)
+        out[has_multi, 0] = False
     return out

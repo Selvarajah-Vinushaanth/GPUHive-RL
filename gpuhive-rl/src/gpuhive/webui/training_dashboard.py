@@ -1000,28 +1000,51 @@ class TrainingManager:
         artefact_path = pipeline._save("policy_studio_latest", algorithm=cfg.algorithm)
         self.latest_artefact_path = artefact_path
         self.policy = pipeline.policy
-        os.environ["GPUHIVE_POLICY"] = str(artefact_path)
 
-        # Copy to canonical root artifacts and ~/.cache/gpuhive for immediate access across all tools
-        try:
-            import shutil
-            seal_src = Path(str(artefact_path) + ".seal.json")
-            json_src = artefact_path.with_suffix(".json")
-            for dest_dir in [
-                Path.cwd() / "artifacts" / "policies",
-                Path.cwd() / "gpuhive-rl" / "artifacts" / "policies",
-                Path.home() / ".cache" / "gpuhive",
-            ]:
-                dest_dir.mkdir(parents=True, exist_ok=True)
-                for base_name in ("policy_studio_latest", "policy_latest"):
-                    dest_npz = dest_dir / f"{base_name}.npz"
+        # Only promote to canonical global policy_latest when publish_latest is explicitly enabled
+        # or the run completed a full production-scale schedule (>= 100,000 steps).
+        total_trained_steps = int(self.state["stage2"].get("timesteps", 0) or 0) + int(self.state["stage3"].get("timesteps", 0) or 0)
+        should_promote = bool(cfg.publish_latest or total_trained_steps >= 100_000)
+        if should_promote:
+            os.environ["GPUHIVE_POLICY"] = str(artefact_path)
+            try:
+                import shutil
+                seal_src = Path(str(artefact_path) + ".seal.json")
+                json_src = artefact_path.with_suffix(".json")
+                for dest_dir in [
+                    Path.cwd() / "artifacts" / "policies",
+                    Path.cwd() / "gpuhive-rl" / "artifacts" / "policies",
+                    Path.home() / ".cache" / "gpuhive",
+                ]:
+                    dest_dir.mkdir(parents=True, exist_ok=True)
+                    for base_name in ("policy_studio_latest", "policy_latest"):
+                        dest_npz = dest_dir / f"{base_name}.npz"
+                        shutil.copy2(artefact_path, dest_npz)
+                        if json_src.is_file():
+                            shutil.copy2(json_src, dest_dir / f"{base_name}.json")
+                        if seal_src.is_file():
+                            shutil.copy2(seal_src, Path(str(dest_npz) + ".seal.json"))
+            except Exception:
+                pass
+        else:
+            # Keep studio session preview updated without shadowing production policy_latest.npz
+            try:
+                import shutil
+                seal_src = Path(str(artefact_path) + ".seal.json")
+                json_src = artefact_path.with_suffix(".json")
+                for dest_dir in [
+                    Path.cwd() / "artifacts" / "policies",
+                    Path.cwd() / "gpuhive-rl" / "artifacts" / "policies",
+                ]:
+                    dest_dir.mkdir(parents=True, exist_ok=True)
+                    dest_npz = dest_dir / "policy_studio_latest.npz"
                     shutil.copy2(artefact_path, dest_npz)
                     if json_src.is_file():
-                        shutil.copy2(json_src, dest_dir / f"{base_name}.json")
+                        shutil.copy2(json_src, dest_dir / "policy_studio_latest.json")
                     if seal_src.is_file():
                         shutil.copy2(seal_src, Path(str(dest_npz) + ".seal.json"))
-        except Exception:
-            pass
+            except Exception:
+                pass
 
         # Also persist training_summary.json with full stages and history
         try:

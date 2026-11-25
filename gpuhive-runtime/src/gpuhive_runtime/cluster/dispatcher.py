@@ -220,6 +220,7 @@ class DistributedDispatcher:
                     "selected_gpus": [0],
                     "work_distribution": {"GPU0": 1.0},
                     "execution_mode": "single_device",
+                    "_worker_slice": True,
                 })
 
                 payload = None
@@ -523,6 +524,7 @@ class DistributedDispatcher:
                 "selected_gpus": [0],
                 "work_distribution": {"GPU0": 1.0},
                 "execution_mode": "single_device",
+                "_worker_slice": True,
             })
 
             payload = None

@@ -64,6 +64,8 @@ class EnvConfig:
     """Everything that shapes an environment instance."""
 
     machine: str = "hetero-4"
+    #: Optional pool of machine presets sampled per episode for multi-topology generalisation.
+    machines: tuple[str, ...] = ()
     backend: str = "simulated"
     #: Episode length in tasks.  Short because the horizon genuinely is short
     #: (Sec. 2.6): the only thing carried between steps is the device state.
@@ -235,6 +237,16 @@ class SchedulingEnv(_BASE):
             self.curriculum.rng = np.random.default_rng(seed)
         self._step_in_episode = 0
         self._episode_return = 0.0
+        if self.config.machines and self.config.backend == "simulated":
+            from gpuhive.telemetry import open_monitor
+
+            chosen_preset = str(self.config.machines[int(self.rng.integers(0, len(self.config.machines)))])
+            self.monitor = open_monitor(chosen_preset, seed=int(self.rng.integers(0, 1_000_000)))
+            self._snapshot = self.monitor.snapshot(force=True)
+            self.n_devices = self._snapshot.n_devices
+            self.backend.set_snapshot(self._snapshot)
+            if self.validator is not None and getattr(self.validator, "monitor", None) is not None:
+                self.validator.monitor = self.monitor
         if self.config.domain_randomise:
             self.cost_model.params = self._base_cost_params.randomised(
                 self.rng, self.config.randomisation_strength
@@ -494,10 +506,15 @@ class SchedulingEnv(_BASE):
 
     def _observation(self) -> dict:
         mask = self._mask
+        dev_m = np.zeros(MAX_DEVICES, dtype=np.int8)
+        solo_m = np.zeros(MAX_DEVICES, dtype=np.int8)
+        n = min(MAX_DEVICES, mask.device_allowed.size)
+        dev_m[:n] = mask.device_allowed[:n].astype(np.int8)
+        solo_m[:n] = mask.solo_allowed[:n].astype(np.int8)
         return {
             "obs": self._state.observe(),
-            "device_mask": mask.device_allowed.astype(np.int8),
-            "solo_mask": mask.solo_allowed.astype(np.int8),
+            "device_mask": dev_m,
+            "solo_mask": solo_m,
             "chunk_mask": mask.chunk_allowed.astype(np.int8),
             "block_mask": mask.block_allowed.astype(np.int8),
             "mode_mask": mask.mode_allowed.astype(np.int8),

@@ -235,6 +235,17 @@ class CostModel:
             sync_ms = cp.device_sync_ms * n + cp.context_switch_ms * n
             if params.comm_path is CommPath.NCCL_COLLECTIVE:
                 sync_ms += cp.nccl_init_ms * cp.nccl_amortised_fraction
+        remote_nodes = sum(1 for dev in devices if dev.node_id > 0)
+        if remote_nodes > 0:
+            rpc_lat_us = max(
+                (
+                    state.interconnect.latency(0, g)
+                    for g in selected
+                    if g != 0 and 0 in state.device_ids
+                ),
+                default=2000.0,
+            )
+            sync_ms += max(1.5, float(rpc_lat_us) / 1000.0)
 
         dispatch_ms = cp.dispatch_ms + cp.cache_lookup_ms
         if cache_hit:

@@ -103,16 +103,27 @@ def ratio_ci(
     numerator: Sequence[float],
     denominator: Sequence[float],
     *,
+    paired: bool = False,
     level: float = 0.95,
     resamples: int = 10_000,
     seed: int = 0,
 ) -> Interval:
     """CI for a ratio of medians -- the form every speedup in the study takes.
 
-    Resampling the two samples jointly rather than dividing two independent
-    intervals, because the latter is not a valid interval for the ratio and would
-    be systematically too wide.
+    When ``paired=True`` (used by :func:`gpuhive.eval.metrics.compare` on matched
+    ``(task, load, repetition)`` pairs), computes the median and bootstrap CI of
+    the elementwise paired ratios ``a_i / b_i`` so between-task scale variance
+    across tiny-to-huge workloads cancels out as intended.
     """
+    if paired:
+        a_raw = np.asarray(numerator, dtype=float)
+        b_raw = np.asarray(denominator, dtype=float)
+        valid = np.isfinite(a_raw) & np.isfinite(b_raw) & (b_raw > 0)
+        if not np.any(valid):
+            return Interval(float("nan"), float("nan"), float("nan"), level, 0)
+        elem_ratios = a_raw[valid] / b_raw[valid]
+        return bootstrap_ci(elem_ratios, np.median, level=level, resamples=resamples, seed=seed)
+
     a = np.asarray([v for v in numerator if np.isfinite(v)], dtype=float)
     b = np.asarray([v for v in denominator if np.isfinite(v) and v > 0], dtype=float)
     if a.size == 0 or b.size == 0:
