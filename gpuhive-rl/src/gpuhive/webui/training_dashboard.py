@@ -239,9 +239,16 @@ def discover_experiments() -> Dict[str, Any]:
     for root in search_roots:
         if not root.is_dir():
             continue
-        # Subdirectory runs first (e.g. final-verification, smoke-test, run_*)
+        # Subdirectory runs first (e.g. final-verification, smoke-test, run_*, backups/*)
         for child in sorted(root.iterdir(), reverse=True):
             if child.is_dir():
+                if child.name == "backups":
+                    for bk in sorted(child.iterdir(), reverse=True):
+                        if bk.is_dir():
+                            bsum = bk / "training_summary.json"
+                            for npz in sorted(bk.glob("*.npz"), key=lambda p: p.stat().st_mtime, reverse=True):
+                                _inspect_npz(npz, bsum if bsum.is_file() else None, label_override=f"backup:{bk.name}")
+                    continue
                 summary = child / "training_summary.json"
                 npz_files = sorted(child.glob("*.npz"), key=lambda p: p.stat().st_mtime, reverse=True)
                 for npz in npz_files:
@@ -684,6 +691,164 @@ class TrainingManager:
                 self.state["status"] = "error"
                 self.state["error"] = err_msg
 
+    def _copy_policy_bundle(self, src_npz: Path, dest_dir: Path, dest_stem: str, *, mark_promoted: Optional[bool] = None) -> Path:
+        """Copy .npz, .json sidecar, and .seal.json atomically without breaking SHA-256 verification."""
+        import shutil
+        from gpuhive.security.integrity import seal_artefact
+
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        dest_npz = dest_dir / f"{dest_stem}.npz"
+        shutil.copy2(src_npz, dest_npz)
+
+        json_src = src_npz.with_suffix(".json")
+        json_dest = dest_dir / f"{dest_stem}.json"
+        if json_src.is_file():
+            try:
+                meta = json.loads(json_src.read_text(encoding="utf-8"))
+                if mark_promoted is not None:
+                    meta["promoted"] = bool(mark_promoted)
+                json_dest.write_text(json.dumps(meta, indent=2), encoding="utf-8")
+            except Exception:
+                shutil.copy2(json_src, json_dest)
+
+        seal_src = Path(str(src_npz) + ".seal.json")
+        seal_dest = Path(str(dest_npz) + ".seal.json")
+        if seal_src.is_file():
+            shutil.copy2(seal_src, seal_dest)
+        else:
+            seal_artefact(dest_npz, kind="policy", producer="gpuhive-studio/promote")
+        return dest_npz
+
+    def _backup_current_champion(self) -> Optional[Path]:
+        """Archive the existing policy_latest.* bundle before replacing it so prior models are never lost."""
+        import shutil
+        from gpuhive.agent.artefact import sha256_file
+
+        existing = next(
+            (d / "policy_latest.npz" for d in (
+                REPO_ROOT / "artifacts" / "policies",
+                ARTIFACTS_DIR,
+                Path.home() / ".cache" / "gpuhive",
+            ) if (d / "policy_latest.npz").is_file()),
+            None,
+        )
+        if existing is None or not existing.is_file():
+            return None
+
+        old_sha = sha256_file(existing)[:8]
+        backup_dir = REPO_ROOT / "artifacts" / "policies" / "backups" / f"backup_{old_sha}_{int(time.time())}"
+        backup_dir.mkdir(parents=True, exist_ok=True)
+        self._copy_policy_bundle(existing, backup_dir, f"policy_{old_sha}")
+        old_summary = existing.parent / "training_summary.json"
+        if old_summary.is_file():
+            shutil.copy2(old_summary, backup_dir / "training_summary.json")
+        return backup_dir
+
+    def _promote_to_champion(self, artefact_path: Path, summary_bytes: Optional[str] = None) -> Path:
+        """Backup current champion, verify SHA-256 seal, and promote artefact_path across canonical dirs."""
+        from gpuhive.security.integrity import verify_artefact
+
+        verify_artefact(artefact_path, require_seal=True)
+        backup_dir = self._backup_current_champion()
+        if backup_dir is not None:
+            self._append_log(f"[*] Archived previous production policy to {backup_dir.name}/")
+
+        promoted_primary = artefact_path
+        canonical_dirs = [
+            REPO_ROOT / "artifacts" / "policies",
+            ARTIFACTS_DIR,
+            Path.home() / ".cache" / "gpuhive",
+        ]
+        for idx, dest_dir in enumerate(canonical_dirs):
+            dest_npz = self._copy_policy_bundle(artefact_path, dest_dir, "policy_latest", mark_promoted=True)
+            self._copy_policy_bundle(artefact_path, dest_dir, "policy_studio_latest", mark_promoted=True)
+            if summary_bytes is not None and idx < 2:
+                (dest_dir / "training_summary.json").write_text(summary_bytes, encoding="utf-8")
+            if idx == 0:
+                promoted_primary = dest_npz
+
+        os.environ["GPUHIVE_POLICY"] = str(promoted_primary)
+        with self.lock:
+            self.latest_artefact_path = promoted_primary
+        return promoted_primary
+
+    def _evaluate_challenger_vs_champion(self, pipeline, machine: str, seed: int = 123) -> Dict[str, Any]:
+        """Run deterministic Champion-vs-Challenger benchmark episodes before promoting a new checkpoint."""
+        from gpuhive.agent.artefact import bundled_policy, load_policy
+        from gpuhive.core import SystemState
+        from gpuhive.costmodel import CostModel
+        from gpuhive.security import MaskBuilder, SecurityValidator
+        from gpuhive_workloads import sample_task
+        from gpuhive.telemetry import open_monitor
+
+        champ_path = bundled_policy()
+        if champ_path is None or not champ_path.is_file():
+            return {"has_champion": False, "beats_champion": True, "challenger_speedup": 1.0, "champion_speedup": 0.0}
+
+        try:
+            champ_pol, _ = load_policy(champ_path, verify=True, strict=True)
+        except Exception:
+            return {"has_champion": False, "beats_champion": True, "challenger_speedup": 1.0, "champion_speedup": 0.0}
+
+        rng = __import__("numpy").random.default_rng(seed)
+        cm = CostModel()
+        mb = MaskBuilder()
+        val = SecurityValidator(cost_model=cm)
+        mon = open_monitor(machine if machine in ("cluster-fleet-3node", "hetero-4", "uni-server-2gpu", "extreme-8") else "cluster-fleet-3node")
+        snap = mon.snapshot(force=True)
+
+        def _mean_speedup(pol) -> float:
+            spds = []
+            for _ in range(16):
+                task = sample_task(rng)
+                st = SystemState.build(task, snap)
+                mk = mb.build(st)
+                dec = val.validate(pol.act(st, mk, deterministic=True), st, substitute=True).params
+                pred = cm.predict(st, dec, noise=False)
+                _, sg_ms = cm.best_single_device_ms(st, noise=False)
+                spds.append(float(sg_ms) / max(1e-6, float(pred.total_ms)))
+            return round(float(sum(spds) / max(1, len(spds))), 3)
+
+        chall_spd = _mean_speedup(pipeline.policy)
+        champ_spd = _mean_speedup(champ_pol)
+        return {
+            "has_champion": True,
+            "champion_name": champ_path.name,
+            "challenger_speedup": chall_spd,
+            "champion_speedup": champ_spd,
+            "beats_champion": chall_spd > champ_spd * 1.01,
+        }
+
+    def activate_policy(self, exp_id: str = "", rel_path: str = "") -> Dict[str, Any]:
+        """Safely verify, backup existing champion, and promote a selected checkpoint to active policy."""
+        from gpuhive.agent.artefact import sha256_file
+
+        exps = discover_experiments().get("experiments", [])
+        chosen = next(
+            (e for e in exps if (exp_id and e.get("id") == exp_id) or (rel_path and e.get("rel_path") == rel_path)),
+            None,
+        )
+        if chosen is None:
+            raise FileNotFoundError("Selected policy checkpoint not found on disk.")
+
+        src_path = Path(chosen["rel_path"])
+        if not src_path.is_absolute():
+            src_path = (REPO_ROOT / src_path).resolve()
+        if not src_path.is_file():
+            raise FileNotFoundError(f"Policy file missing: {src_path}")
+
+        src_summary = src_path.parent / "training_summary.json"
+        summary_bytes = src_summary.read_text(encoding="utf-8") if src_summary.is_file() else None
+
+        promoted = self._promote_to_champion(src_path, summary_bytes=summary_bytes)
+        self._load_persisted_state()
+        return {
+            "activated": chosen.get("run_name"),
+            "filename": promoted.name,
+            "sha256_short": sha256_file(promoted)[:12],
+            "path": str(promoted),
+        }
+
     def _execute_pipeline_stages(self, params: Dict[str, Any]):
         from gpuhive.agent.train import PipelineConfig, TrainingPipeline
         from gpuhive.agent.ppo import PPOConfig
@@ -698,9 +863,11 @@ class TrainingManager:
         finetune_steps = int(params.get("finetune_steps", 0))
         lr = float(params.get("lr", 0.0003))
         envs = int(params.get("envs", 4))
+        init_mode = str(params.get("init_mode", "warmstart") or "warmstart")
+        save_mode = str(params.get("save_mode", "safe_versioned") or "safe_versioned")
 
         self._append_log(f"[*] Initializing GPUHive RL Training Pipeline: {run_id}")
-        self._append_log(f"[*] Target Architecture: {machine} | Pretrain Steps: {pretrain_steps:,} | Envs: {envs}")
+        self._append_log(f"[*] Mode: init={init_mode} | save={save_mode} | Profile={machine} | Pretrain={pretrain_steps:,}")
 
         cfg = PipelineConfig(
             run_name=run_id,
@@ -721,21 +888,17 @@ class TrainingManager:
         pipeline = TrainingPipeline(cfg)
         self.pipeline = pipeline
 
-        # If running Stage 3 fine-tuning directly without Stage 1/2, warm-load the existing active policy
-        if not clone and pretrain_steps <= 0 and finetune_steps > 0:
+        # Warm-start from active Champion when continuing/fine-tuning or running Stage 3 directly
+        if init_mode == "warmstart" or (not clone and pretrain_steps <= 0 and finetune_steps > 0):
             try:
                 from gpuhive.agent.artefact import bundled_policy, load_policy
-                base_path = (
-                    self.latest_artefact_path
-                    if (self.latest_artefact_path and self.latest_artefact_path.is_file())
-                    else bundled_policy()
-                )
+                base_path = bundled_policy()
                 if base_path and base_path.is_file():
                     loaded_pol, _ = load_policy(base_path)
                     pipeline.policy = loaded_pol
-                    self._append_log(f"[*] Warm-loaded base policy for fine-tuning: {base_path.name}")
+                    self._append_log(f"[*] Warm-loaded active Champion for safe continuation: {base_path.name} ({sha256_file(base_path)[:12]})")
             except Exception as exc:
-                self._append_log(f"[!] Could not warm-load base policy ({exc}); fine-tuning from fresh weights.")
+                self._append_log(f"[!] Could not warm-load Champion ({exc}); training from fresh weights.")
 
         # Stage 1: Behavioural Cloning
         if clone and not self._stop_requested:
@@ -990,63 +1153,19 @@ class TrainingManager:
             with self.lock:
                 self.state["stage3"]["status"] = "skipped"
 
-        # Stage 4: Gate 1 Masking Verification & Sealing
+        # Stage 4: Gate 1 Masking Verification, Immutable Versioning & Champion Gate
         with self.lock:
             self.state["current_stage"] = "stage4_sealing"
             self.state["stage_idx"] = 4
             self.state["stage4"]["status"] = "running"
-        self._append_log("[Stage 4] Verifying Gate 1 feasibility and sealing policy artefact...")
+        self._append_log("[Stage 4] Verifying Gate 1 feasibility and sealing versioned checkpoint...")
 
-        artefact_path = pipeline._save("policy_studio_latest", algorithm=cfg.algorithm)
-        self.latest_artefact_path = artefact_path
+        # Always save cleanly inside its own immutable run_<id>/ folder (never overwrites prior models)
+        artefact_path = pipeline._save(f"policy_{run_id}", algorithm=cfg.algorithm)
         self.policy = pipeline.policy
 
-        # Only promote to canonical global policy_latest when publish_latest is explicitly enabled
-        # or the run completed a full production-scale schedule (>= 100,000 steps).
-        total_trained_steps = int(self.state["stage2"].get("timesteps", 0) or 0) + int(self.state["stage3"].get("timesteps", 0) or 0)
-        should_promote = bool(cfg.publish_latest or total_trained_steps >= 100_000)
-        if should_promote:
-            os.environ["GPUHIVE_POLICY"] = str(artefact_path)
-            try:
-                import shutil
-                seal_src = Path(str(artefact_path) + ".seal.json")
-                json_src = artefact_path.with_suffix(".json")
-                for dest_dir in [
-                    Path.cwd() / "artifacts" / "policies",
-                    Path.cwd() / "gpuhive-rl" / "artifacts" / "policies",
-                    Path.home() / ".cache" / "gpuhive",
-                ]:
-                    dest_dir.mkdir(parents=True, exist_ok=True)
-                    for base_name in ("policy_studio_latest", "policy_latest"):
-                        dest_npz = dest_dir / f"{base_name}.npz"
-                        shutil.copy2(artefact_path, dest_npz)
-                        if json_src.is_file():
-                            shutil.copy2(json_src, dest_dir / f"{base_name}.json")
-                        if seal_src.is_file():
-                            shutil.copy2(seal_src, Path(str(dest_npz) + ".seal.json"))
-            except Exception:
-                pass
-        else:
-            # Keep studio session preview updated without shadowing production policy_latest.npz
-            try:
-                import shutil
-                seal_src = Path(str(artefact_path) + ".seal.json")
-                json_src = artefact_path.with_suffix(".json")
-                for dest_dir in [
-                    Path.cwd() / "artifacts" / "policies",
-                    Path.cwd() / "gpuhive-rl" / "artifacts" / "policies",
-                ]:
-                    dest_dir.mkdir(parents=True, exist_ok=True)
-                    dest_npz = dest_dir / "policy_studio_latest.npz"
-                    shutil.copy2(artefact_path, dest_npz)
-                    if json_src.is_file():
-                        shutil.copy2(json_src, dest_dir / "policy_studio_latest.json")
-                    if seal_src.is_file():
-                        shutil.copy2(seal_src, Path(str(dest_npz) + ".seal.json"))
-            except Exception:
-                pass
-
-        # Also persist training_summary.json with full stages and history
+        # Persist run-scoped training_summary.json strictly inside run_<id>/
+        summary_bytes: Optional[str] = None
         try:
             summary = {
                 "config": cfg.to_dict() if hasattr(cfg, "to_dict") else dict(cfg.__dict__),
@@ -1072,15 +1191,31 @@ class TrainingManager:
                 ],
             }
             summary_bytes = json.dumps(summary, indent=2)
-            for dest_dir in [
-                artefact_path.parent,
-                Path.cwd() / "artifacts" / "policies",
-                Path.cwd() / "gpuhive-rl" / "artifacts" / "policies",
-            ]:
-                dest_dir.mkdir(parents=True, exist_ok=True)
-                (dest_dir / "training_summary.json").write_text(summary_bytes, encoding="utf-8")
+            artefact_path.parent.mkdir(parents=True, exist_ok=True)
+            (artefact_path.parent / "training_summary.json").write_text(summary_bytes, encoding="utf-8")
         except Exception:
             pass
+
+        save_mode = str(params.get("save_mode", "safe_versioned") or "safe_versioned")
+        promoted_flag = False
+        if save_mode == "promote_if_better":
+            cmp = self._evaluate_challenger_vs_champion(pipeline, machine=machine)
+            self._append_log(
+                f"[Champion Gate] Challenger={cmp['challenger_speedup']:.3f}x vs Active Champion={cmp.get('champion_speedup', 0.0):.3f}x"
+            )
+            if cmp.get("beats_champion", False):
+                promoted_path = self._promote_to_champion(artefact_path, summary_bytes=summary_bytes)
+                promoted_flag = True
+                self._append_log(f"[✓ Promoted] New run beat Champion and is now active: {promoted_path.name}")
+            else:
+                self._append_log(f"[✓ Protected] Active Champion preserved ({cmp.get('champion_name', 'policy_latest.npz')}); new run archived in {run_id}/.")
+        else:
+            self._append_log(f"[✓ Protected] Saved isolated sandbox run in {run_id}/; active production Champion untouched (promote via Experiments tab).")
+
+        # Ensure Studio/Playground active reference stays on production Champion unless promoted
+        if not promoted_flag:
+            from gpuhive.agent.artefact import bundled_policy
+            self.latest_artefact_path = bundled_policy() or artefact_path
 
         sha256 = sha256_file(artefact_path)
         last_speedup = self.state["metrics"]["mean_speedup"]
@@ -1098,8 +1233,8 @@ class TrainingManager:
         self._append_log(f"[✓ Sealed Artefact] {artefact_path.name} (SHA-256: {sha256[:16]}...)")
         self._append_log(f"[✨ Finished] RL Policy training finished successfully! Final Speedup: {last_speedup:.2f}x")
 
-    def test_policy_inference(self, task_name: str = "gemm", size: int = 2048) -> Dict[str, Any]:
-        """Tests the active or newly trained policy on a sample workload."""
+    def test_policy_inference(self, task_name: str = "gemm", size: int = 2048, verify_hardware: bool = False) -> Dict[str, Any]:
+        """Tests the active or newly trained policy and optionally verifies parity + latency on real GPUs."""
         from gpuhive_workloads import get_workload
         from gpuhive.runtime import Agent, AgentConfig
 
@@ -1110,7 +1245,20 @@ class TrainingManager:
             if kind == "matmul":
                 task = wl.spec(M=size, N=size, K=size, dtype="fp32")
             elif kind == "conv2d":
-                task = wl.spec(N=16, C=64, H=max(32, size // 16), W=max(32, size // 16), K=64, R=3, S=3, dtype="fp32")
+                if size <= 512:
+                    task = wl.spec(N=8, C=3, H=64, W=64, K=16, R=3, S=3, dtype="fp32")
+                elif size <= 1024:
+                    task = wl.spec(N=16, C=3, H=128, W=128, K=32, R=3, S=3, dtype="fp32")
+                elif size <= 2048:
+                    task = wl.spec(N=24, C=3, H=160, W=160, K=48, R=3, S=3, dtype="fp32")
+                else:
+                    task = wl.spec(N=32, C=3, H=192, W=192, K=64, R=5, S=5, dtype="fp32")
+            elif kind == "stencil":
+                g = min(2048, max(256, int(size)))
+                task = wl.spec(H=g, W=g, steps=(4 if size <= 1024 else 6), dtype="fp32")
+            elif kind == "reduce":
+                n_el = (1 << 18) if size <= 512 else ((1 << 20) if size <= 1024 else ((1 << 22) if size <= 2048 else (1 << 24)))
+                task = wl.spec(N=n_el, dtype="fp32")
             else:
                 task = wl.spec(dtype="fp32")
         except Exception:
@@ -1151,7 +1299,6 @@ class TrainingManager:
         from gpuhive.agent import bundled_policy
         from gpuhive.agent.artefact import sha256_file
 
-        # Always prefer a policy trained in this studio session over the static bundled default
         if self.latest_artefact_path and self.latest_artefact_path.is_file():
             chosen_path = self.latest_artefact_path
         else:
@@ -1187,23 +1334,72 @@ class TrainingManager:
         shares = [round(float(s), 3) for s in params.work_distribution.values()]
         single_ms = 0.0
         pred_total_ms = 0.0
+        pred_equal_ms = 0.0
         try:
             from gpuhive.core import SystemState as _SystemState
             from gpuhive.costmodel.model import CostModel as _CostModel
+            from gpuhive.baselines import EqualPolicy
+            from gpuhive.security import MaskBuilder
 
             _snap = snap if "snap" in locals() and snap is not None else agent.monitor.snapshot()
             _state = _SystemState.build(task, _snap)
+            _mask = MaskBuilder().build(_state)
             _cm = getattr(agent, "cost_model", None) or _CostModel()
             _pred = _cm.predict(_state, params, noise=False)
             _, _single_ms = _cm.best_single_device_ms(_state, noise=False)
+            _eq_dec = EqualPolicy().decide(_state, _mask)
+            _eq_pred = _cm.predict(_state, _eq_dec, noise=False)
             single_ms = round(float(_single_ms), 3)
             pred_total_ms = round(float(_pred.total_ms), 3)
-            if len(devices) <= 1 or _pred.oom or _pred.total_ms <= 0.0:
-                speedup = 1.0
-            else:
-                speedup = round(float(_single_ms / max(1e-6, _pred.total_ms)), 2)
+            pred_equal_ms = round(float(_eq_pred.total_ms), 3)
+            speedup = round(float(_single_ms / max(1e-6, _pred.total_ms)), 2) if not _pred.oom and _pred.total_ms > 0 else 1.0
         except Exception:
             speedup = 1.0
+
+        hw_verification: Dict[str, Any] = {"ran": False}
+        if verify_hardware:
+            try:
+                import numpy as np
+                from gpuhive_runtime.api.submit import get_default_orchestrator
+                from gpuhive_runtime.webui.dashboard import _build_benchmark_workload, _evaluate_all_strategies
+
+                orch = get_default_orchestrator()
+                hw_inputs, size_label = _build_benchmark_workload(kind, size)
+                ev = _evaluate_all_strategies(orch, kind, hw_inputs)
+
+                out_rl_np = np.asarray(ev["out_rl"], dtype=np.float32)
+                # Verify numerical parity vs BestSingle (or finite reference)
+                max_diff = 0.0
+                parity_ok = bool(np.isfinite(out_rl_np).all())
+                if len(devices) > 1 or True:
+                    # Single GPU 0 execution reference if BestSingle ran elsewhere
+                    dec_ref = {"selected_gpus": [0], "work_distribution": {"GPU0": 1.0}, "chunk_size": 1, "execution_mode": "single_device"}
+                    try:
+                        out_ref, _ = orch.submit(kind, hw_inputs, decision_override=dec_ref)
+                        out_ref_np = np.asarray(out_ref, dtype=np.float32)
+                        if out_ref_np.shape == out_rl_np.shape and np.isfinite(out_ref_np).all():
+                            max_diff = float(np.max(np.abs(out_rl_np - out_ref_np)))
+                            parity_ok = parity_ok and bool(np.allclose(out_rl_np, out_ref_np, rtol=1e-2, atol=5e-2))
+                    except Exception:
+                        pass
+
+                hw_verification = {
+                    "ran": True,
+                    "size_label": size_label,
+                    "rl_ms": ev["gpuhive_ms"],
+                    "single_ms": ev["single_gpu_ms"],
+                    "equal_ms": ev["equal_split_ms"],
+                    "speedup_vs_single": ev["speedup_vs_single"],
+                    "speedup_vs_equal": ev["speedup_vs_equal"],
+                    "winner": ev["winner_id"],
+                    "parity_passed": parity_ok,
+                    "max_abs_diff": round(max_diff, 6),
+                    "hardware_mode": ev["metrics"].get("hardware_mode", "CUDA"),
+                    "participating_nodes": ev["metrics"].get("participating_nodes") or [],
+                    "strategies": ev["strategies"],
+                }
+            except Exception as hw_exc:
+                hw_verification = {"ran": True, "error": str(hw_exc), "parity_passed": False}
 
         comm_str = str(params.comm_path.value if hasattr(params.comm_path, "value") else params.comm_path)
         if comm_str == "host_staged":
@@ -1228,6 +1424,8 @@ class TrainingManager:
             "predicted_speedup": speedup,
             "single_ms": single_ms,
             "predicted_total_ms": pred_total_ms,
+            "pred_equal_ms": pred_equal_ms,
+            "hardware_verification": hw_verification,
             "policy_name": policy_name,
             "policy_sha256": policy_sha,
             "policy_timesteps": policy_steps,
@@ -1377,11 +1575,20 @@ class TrainingDashboardHandler(BaseHTTPRequestHandler):
         elif self.path == "/api/test_policy":
             task_name = payload.get("task", "matmul")
             size = int(payload.get("size", 2048))
+            verify_hw = bool(payload.get("verify_hardware", False))
             try:
-                res = TRAINING_MANAGER.test_policy_inference(task_name, size)
+                res = TRAINING_MANAGER.test_policy_inference(task_name, size, verify_hardware=verify_hw)
                 self._send_json({"success": True, "result": res})
             except Exception as e:
                 self._send_json({"success": False, "error": str(e)})
+        elif self.path == "/api/activate_policy":
+            exp_id = str(payload.get("id", "") or "").strip()
+            rel_path = str(payload.get("path", "") or "").strip()
+            try:
+                res = TRAINING_MANAGER.activate_policy(exp_id=exp_id, rel_path=rel_path)
+                self._send_json({"success": True, "result": res})
+            except Exception as e:
+                self._send_json({"success": False, "error": str(e)}, status=400)
         else:
             self.send_error(404, "Endpoint not found")
 

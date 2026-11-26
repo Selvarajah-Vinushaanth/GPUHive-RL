@@ -23,7 +23,7 @@ from collections import deque
 from pathlib import Path
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from socketserver import ThreadingMixIn
-from typing import Dict, Any, Optional
+from typing import Dict, Any, List, Optional
 
 # Thread-safe in-memory execution & worker health telemetry trackers (100% real runs)
 _STATE_LOCK = threading.RLock()
@@ -31,6 +31,289 @@ RECENT_EXECUTIONS: deque = deque(maxlen=25)
 _RECENT_FAILED_NODES: Dict[str, float] = {}
 _ACTIVE_JOBS_COUNT: int = 0
 _FAILOVER_DISPLAY_TTL_S = 300.0
+_CUDA_WARMED: bool = False
+
+
+def _ensure_cuda_warmed(orch) -> None:
+    """One-time tiny CUDA/cuBLAS warmup so benchmark #1 isn't penalized by cold context init."""
+    global _CUDA_WARMED
+    if _CUDA_WARMED:
+        return
+    try:
+        import numpy as np
+        a = np.ones((128, 128), dtype=np.float32)
+        b = np.ones((128, 128), dtype=np.float32)
+        orch.submit(
+            "matmul",
+            {"A": a, "B": b},
+            decision_override={
+                "selected_gpus": [0],
+                "work_distribution": {"GPU0": 1.0},
+                "chunk_size": 1,
+                "execution_mode": "single_device",
+            },
+        )
+        _CUDA_WARMED = True
+    except Exception:
+        pass
+
+
+def _build_benchmark_workload(workload: str, size: int) -> tuple[dict, str]:
+    """Builds standardized real tensor inputs & display label for Benchmark Lab & Scaling Sweep."""
+    import numpy as np
+
+    wl = workload.lower().strip()
+    sz = max(64, int(size))
+    if wl in ("matmul", "gemm"):
+        A = np.random.randn(sz, sz).astype(np.float32)
+        B = np.random.randn(sz, sz).astype(np.float32)
+        return {"A": A, "B": B}, f"{sz}×{sz}"
+    if wl in ("conv2d", "convolution"):
+        if sz <= 512:
+            batch_c, in_h, k_out, k_sz = 8, 64, 16, 3
+        elif sz <= 1024:
+            batch_c, in_h, k_out, k_sz = 16, 128, 32, 3
+        elif sz <= 2048:
+            batch_c, in_h, k_out, k_sz = 24, 160, 48, 3
+        else:
+            batch_c, in_h, k_out, k_sz = 32, 192, 64, 5
+        in_feat = np.random.randn(batch_c, in_h, in_h, 3).astype(np.float32)
+        filter_t = np.random.randn(k_sz, k_sz, 3, k_out).astype(np.float32)
+        return {"input": in_feat, "filter": filter_t}, f"{batch_c}×{in_h}×{k_out}"
+    if wl in ("stencil", "stencil2d"):
+        grid_sz = min(2048, sz)
+        iters = 4 if sz <= 1024 else 6
+        grid = np.random.randn(grid_sz, grid_sz).astype(np.float32)
+        return {"input": grid, "grid": grid, "iterations": iters}, f"{grid_sz}×{grid_sz} ({iters}s)"
+    if wl in ("reduce", "reduction"):
+        if sz <= 512:
+            n_elems = 1 << 18
+        elif sz <= 1024:
+            n_elems = 1 << 20
+        elif sz <= 2048:
+            n_elems = 1 << 22
+        else:
+            n_elems = 1 << 24
+        arr = np.random.randn(n_elems).astype(np.float32)
+        lbl = f"{n_elems // (1024 * 1024)}M" if n_elems >= (1024 * 1024) else f"{n_elems // 1024}K"
+        return {"input": arr, "op": "sum"}, lbl
+
+    # batched_infer
+    batch = max(128, min(4096, sz))
+    hidden = min(1024, max(128, sz // 2))
+    x = np.random.randn(batch, hidden).astype(np.float32)
+    w = np.random.randn(hidden, hidden).astype(np.float32)
+    b = np.random.randn(hidden).astype(np.float32)
+    return {"input": x, "weights": w, "bias": b}, f"B={batch} ({hidden}d)"
+
+
+def _evaluate_all_strategies(orch, workload: str, benchmark_inputs: dict) -> Dict[str, Any]:
+    """Executes GPUHive-RL and all 5 baselines cleanly on real hardware (zero hardcoded formulas)."""
+    import numpy as np
+    from gpuhive.core import TaskSpec, KernelClass, SystemState
+    from gpuhive.security import SecurityValidator, MaskBuilder
+    from gpuhive.costmodel import CostModel
+    from gpuhive.baselines import (
+        BestSingleGPUPolicy,
+        EqualPolicy,
+        ProportionalPolicy,
+        DynamicPolicy,
+    )
+    from gpuhive.baselines.regression import RegressionPolicy
+    from gpuhive.telemetry import open_monitor
+
+    _ensure_cuda_warmed(orch)
+
+    out_rl, metrics = orch.submit(workload, benchmark_inputs)
+    compute_ms = round(float(metrics.get("t_exec_ms", 0.0) or 0.0), 3)
+    comm_ms = round(float(metrics.get("t_comm_ms", 0.0) or 0.0), 3)
+    idle_ms = round(float(metrics.get("t_idle_ms", 0.0) or 0.0), 3)
+    gpuhive_ms = round(
+        float(metrics.get("wall_time_ms", metrics.get("t_total_ms", compute_ms + comm_ms + idle_ms)) or 0.0), 3
+    )
+    if gpuhive_ms <= 0.0:
+        gpuhive_ms = round(max(0.001, compute_ms + comm_ms + idle_ms), 3)
+    decision = metrics.get("decision", {}) or {}
+
+    is_multi = orch.cluster.is_multi_node()
+    if is_multi:
+        orch.cluster.probe_cluster()
+
+    d0, d1, d2, extra_dims, merge_mode, halo = orch._extract_workload_dims(workload.lower(), benchmark_inputs)
+    kmap = {
+        "matmul": KernelClass.MATMUL, "gemm": KernelClass.MATMUL,
+        "conv2d": KernelClass.CONV2D, "convolution": KernelClass.CONV2D,
+        "stencil": KernelClass.STENCIL, "stencil2d": KernelClass.STENCIL,
+        "reduce": KernelClass.REDUCE, "reduction": KernelClass.REDUCE,
+        "batched_infer": KernelClass.BATCHED_INFER,
+    }
+    spec = TaskSpec(
+        kind=kmap.get(workload.lower(), KernelClass.MATMUL),
+        dims=extra_dims,
+        dtype="fp32",
+        divisible_dim=0,
+        merge=merge_mode,
+        halo=halo,
+    )
+    val_obj = SecurityValidator(cost_model=CostModel())
+    mask_builder = MaskBuilder()
+
+    baseline_defs = [
+        ("single_gpu", "Best Single GPU", "Reference", BestSingleGPUPolicy(), "Fastest eligible single GPU"),
+        ("equal_split", "Static Equal Split", "Baseline", EqualPolicy(), "Uniform 1/N cluster split"),
+        ("proportional", "Capability Proportional", "Baseline", ProportionalPolicy(metric="spec"), "Spec-TFLOPS weighted split"),
+        ("regression", "Offline Regression", "Baseline", RegressionPolicy(), "Static offline curve fit"),
+        ("dynamic", "Dynamic Guided", "Baseline", DynamicPolicy(chunk_size=4), "Guided chunk self-scheduling"),
+    ]
+
+    def _sig_of(d_dict: Dict[str, Any]) -> str:
+        g_tup = tuple(int(g) for g in d_dict.get("selected_gpus", [0]))
+        wd = d_dict.get("work_distribution", {}) or {}
+        w_tup = tuple((k, round(float(v), 3)) for k, v in sorted(wd.items()))
+        return f"{g_tup}|{w_tup}|{d_dict.get('chunk_size', 1)}|{d_dict.get('execution_mode', 'single_device')}"
+
+    def _check_parity(arr_a, arr_b) -> bool:
+        try:
+            a_np = np.asarray(arr_a, dtype=np.float32)
+            b_np = np.asarray(arr_b, dtype=np.float32)
+            if a_np.shape != b_np.shape:
+                return False
+            return bool(np.isfinite(b_np).all() and np.allclose(a_np, b_np, rtol=1e-2, atol=5e-2))
+        except Exception:
+            return False
+
+    exec_cache: Dict[str, Dict[str, Any]] = {
+        _sig_of(decision): {
+            "ms": gpuhive_ms,
+            "compute_ms": compute_ms,
+            "comm_ms": comm_ms,
+            "idle_ms": idle_ms,
+            "feasible": True,
+            "err": "",
+            "verified": True,
+            "hardware_mode": metrics.get("hardware_mode", "LOCAL"),
+        }
+    }
+
+    measured_map: Dict[str, Dict[str, Any]] = {}
+    for b_id, b_name, b_badge, b_pol, b_meta in baseline_defs:
+        try:
+            # Always take a fresh snapshot so Gate 1 staleness check never rejects later baselines
+            snap = orch.cluster.build_system_snapshot() if is_multi else open_monitor("auto").snapshot()
+            st_obj = SystemState.build(spec, snap)
+            mk_obj = mask_builder.build(st_obj)
+            raw_dec = b_pol.decide(st_obj, mk_obj)
+            v_res = val_obj.validate(raw_dec, st_obj, substitute=False)
+            b_dict = raw_dec.to_dict()
+            if not v_res.accepted:
+                measured_map[b_id] = {
+                    "ms": None, "compute_ms": None, "comm_ms": None, "idle_ms": None,
+                    "feasible": False, "err": v_res.fallback_reason or "Gate 1 rejected (OOM)",
+                    "dec": b_dict, "verified": False,
+                }
+                continue
+            sig = _sig_of(b_dict)
+            if sig in exec_cache:
+                cached = exec_cache[sig]
+                measured_map[b_id] = dict(cached, dec=b_dict)
+            else:
+                b_out, b_metrics = orch.submit(workload, benchmark_inputs, decision_override=b_dict)
+                ms_val = round(max(0.001, float(b_metrics.get("wall_time_ms", b_metrics.get("t_total_ms", 0.0)) or 0.0)), 3)
+                rec = {
+                    "ms": ms_val,
+                    "compute_ms": round(float(b_metrics.get("t_exec_ms", 0.0) or 0.0), 3),
+                    "comm_ms": round(float(b_metrics.get("t_comm_ms", 0.0) or 0.0), 3),
+                    "idle_ms": round(float(b_metrics.get("t_idle_ms", 0.0) or 0.0), 3),
+                    "feasible": True,
+                    "err": "",
+                    "verified": _check_parity(out_rl, b_out),
+                    "hardware_mode": b_metrics.get("hardware_mode", "LOCAL"),
+                }
+                exec_cache[sig] = rec
+                measured_map[b_id] = dict(rec, dec=b_dict)
+        except Exception as b_exc:
+            measured_map[b_id] = {
+                "ms": None, "compute_ms": None, "comm_ms": None, "idle_ms": None,
+                "feasible": False, "err": str(b_exc), "dec": {}, "verified": False,
+            }
+
+    single_gpu_ms = measured_map.get("single_gpu", {}).get("ms")
+    equal_split_ms = measured_map.get("equal_split", {}).get("ms")
+    ref_single = single_gpu_ms if single_gpu_ms is not None else gpuhive_ms
+    ref_equal = equal_split_ms if equal_split_ms is not None else gpuhive_ms
+
+    rl_gpus = decision.get("selected_gpus", [0])
+    rl_mode = decision.get("execution_mode", "auto")
+    raw_vs_single = ref_single / max(0.001, gpuhive_ms)
+    raw_vs_equal = ref_equal / max(0.001, gpuhive_ms)
+    rl_vs_single = max(1e-4, round(raw_vs_single, 4) if raw_vs_single < 0.1 else round(raw_vs_single, 2))
+    rl_vs_equal = max(1e-4, round(raw_vs_equal, 4) if raw_vs_equal < 0.1 else round(raw_vs_equal, 2))
+
+    raw_cards = [
+        {
+            "id": "gpuhive_rl",
+            "name": "GPUHive RL (PPO)",
+            "badge": f"{rl_vs_single}x vs Single",
+            "ms": gpuhive_ms,
+            "compute_ms": compute_ms,
+            "comm_ms": comm_ms,
+            "idle_ms": idle_ms,
+            "feasible": True,
+            "verified": True,
+            "selected_gpus": rl_gpus,
+            "work_distribution": decision.get("work_distribution", {}),
+            "execution_mode": rl_mode,
+            "meta": f"GPUs {rl_gpus} · {rl_mode} · {rl_vs_equal}x vs Equal",
+        }
+    ]
+    for b_id, b_name, b_badge, _, b_meta in baseline_defs:
+        rec = measured_map.get(b_id, {})
+        ok_flag = bool(rec.get("feasible") and rec.get("ms") is not None)
+        b_dec = rec.get("dec") or {}
+        b_gpus = b_dec.get("selected_gpus", [])
+        detail = f"{b_meta} · GPUs {b_gpus}" if (ok_flag and b_gpus) else (rec.get("err", "Blocked")[:56] if not ok_flag else b_meta)
+        raw_cards.append({
+            "id": b_id,
+            "name": b_name,
+            "badge": b_badge if ok_flag else "Gate 1 / Blocked",
+            "ms": rec.get("ms"),
+            "compute_ms": rec.get("compute_ms"),
+            "comm_ms": rec.get("comm_ms"),
+            "idle_ms": rec.get("idle_ms"),
+            "feasible": ok_flag,
+            "verified": bool(rec.get("verified", False)),
+            "selected_gpus": b_gpus,
+            "work_distribution": b_dec.get("work_distribution", {}),
+            "execution_mode": b_dec.get("execution_mode", "auto"),
+            "meta": detail,
+        })
+
+    feasible_cards = [c for c in raw_cards if c["feasible"] and c["ms"] is not None]
+    min_ms = min((c["ms"] for c in feasible_cards), default=gpuhive_ms)
+    best_candidate = (
+        min(feasible_cards, key=lambda c: (0 if c["ms"] <= min_ms * 1.01 and c["id"] == "gpuhive_rl" else 1, c["ms"]))
+        if feasible_cards else raw_cards[0]
+    )
+    winner_id = best_candidate["id"]
+    for c in raw_cards:
+        c["winner"] = (c["id"] == winner_id)
+
+    return {
+        "out_rl": out_rl,
+        "metrics": metrics,
+        "decision": decision,
+        "gpuhive_ms": gpuhive_ms,
+        "compute_ms": compute_ms,
+        "comm_ms": comm_ms,
+        "idle_ms": idle_ms,
+        "single_gpu_ms": ref_single,
+        "equal_split_ms": ref_equal,
+        "speedup_vs_single": rl_vs_single,
+        "speedup_vs_equal": rl_vs_equal,
+        "winner_id": winner_id,
+        "strategies": raw_cards,
+        "measured_map": measured_map,
+    }
 
 
 def _record_execution(entry: Dict[str, Any]) -> None:
@@ -377,7 +660,7 @@ class GPUHiveDashboardHandler(BaseHTTPRequestHandler):
         return
 
     def _send_json(self, data: Dict[str, Any], status: int = 200):
-        body = json.dumps(data).encode("utf-8")
+        body = json.dumps(data, default=lambda o: o.item() if hasattr(o, "item") else str(o)).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
@@ -545,8 +828,22 @@ class GPUHiveDashboardHandler(BaseHTTPRequestHandler):
             self._send_json({"success": True})
         elif self.path == "/api/test_policy":
             from gpuhive.webui.training_dashboard import TRAINING_MANAGER
-            res = TRAINING_MANAGER.test_policy_inference(payload.get("task", "matmul"), int(payload.get("size", 2048)))
+            res = TRAINING_MANAGER.test_policy_inference(
+                payload.get("task", "matmul"),
+                int(payload.get("size", 2048)),
+                verify_hardware=bool(payload.get("verify_hardware", False)),
+            )
             self._send_json({"success": True, "result": res})
+        elif self.path == "/api/activate_policy":
+            from gpuhive.webui.training_dashboard import TRAINING_MANAGER
+            try:
+                res = TRAINING_MANAGER.activate_policy(
+                    exp_id=str(payload.get("id", "") or "").strip(),
+                    rel_path=str(payload.get("path", "") or "").strip(),
+                )
+                self._send_json({"success": True, "result": res})
+            except Exception as e:
+                self._send_json({"success": False, "error": str(e)}, status=400)
         else:
             self.send_error(404, "Endpoint not found")
 
@@ -570,11 +867,16 @@ class GPUHiveDashboardHandler(BaseHTTPRequestHandler):
             py_bin = sys.executable
 
         tmp_path = None
+        telemetry_log_path = None
         t0 = time.time()
         try:
             with tempfile.NamedTemporaryFile("w", suffix=".py", delete=False) as f:
                 f.write(code)
                 tmp_path = f.name
+            with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as tf:
+                telemetry_log_path = tf.name
+            os.remove(telemetry_log_path)
+            env["GPUHIVE_TELEMETRY_LOG"] = telemetry_log_path
 
             res = subprocess.run(
                 [py_bin, tmp_path],
@@ -589,7 +891,7 @@ class GPUHiveDashboardHandler(BaseHTTPRequestHandler):
             stdout = res.stdout
             stderr = res.stderr
 
-            # Parse structured execution metrics from stdout if standard GPUHive markers are present
+            # Parse structured execution metrics directly from real runtime telemetry log first
             metrics = {
                 "output_shape": None,
                 "first_5_results": None,
@@ -606,8 +908,43 @@ class GPUHiveDashboardHandler(BaseHTTPRequestHandler):
                 "participating_nodes": None,
                 "node_shares": None,
                 "node_latencies_ms": None,
+                "per_device_timeline": None,
+                "chunk_size": None,
+                "comm_path": None,
                 "max_abs_diff": None,
             }
+
+            if telemetry_log_path and os.path.exists(telemetry_log_path):
+                try:
+                    t_entries = json.loads(Path(telemetry_log_path).read_text(encoding="utf-8"))
+                    if isinstance(t_entries, list) and t_entries:
+                        last_t = t_entries[-1]
+                        dec_t = last_t.get("decision") or {}
+                        metrics["total_latency_ms"] = round(float(last_t.get("wall_time_ms", elapsed_ms) or elapsed_ms), 3)
+                        metrics["kernel_compute_ms"] = round(float(last_t.get("t_exec_ms", 0.0) or 0.0), 3)
+                        metrics["comm_latency_ms"] = round(float(last_t.get("t_comm_ms", 0.0) or 0.0), 3)
+                        metrics["idle_ms"] = round(float(last_t.get("t_idle_ms", 0.0) or 0.0), 3)
+                        metrics["hardware_mode"] = last_t.get("hardware_mode")
+                        metrics["binary_cache"] = last_t.get("config_hash") or metrics["binary_cache"]
+                        metrics["gate2_ast"] = "PASSED" if last_t.get("security_gate2_passed", True) else "FAILED"
+                        if dec_t:
+                            metrics["selected_gpus"] = dec_t.get("selected_gpus")
+                            metrics["work_distribution_dict"] = dec_t.get("work_distribution")
+                            metrics["chunk_size"] = dec_t.get("chunk_size")
+                            metrics["comm_path"] = dec_t.get("comm_path")
+                        if last_t.get("participating_nodes"):
+                            metrics["participating_nodes"] = last_t.get("participating_nodes")
+                        if last_t.get("node_latencies_ms"):
+                            metrics["node_latencies_ms"] = last_t.get("node_latencies_ms")
+                        if last_t.get("per_device_timeline"):
+                            metrics["per_device_timeline"] = last_t.get("per_device_timeline")
+                            metrics["node_shares"] = {
+                                item["node"]: item["share_pct"]
+                                for item in last_t["per_device_timeline"]
+                                if item.get("node")
+                            }
+                except Exception:
+                    pass
 
             for line in stdout.splitlines():
                 s = line.strip()
@@ -757,6 +1094,11 @@ class GPUHiveDashboardHandler(BaseHTTPRequestHandler):
                     os.remove(tmp_path)
                 except Exception:
                     pass
+            if telemetry_log_path and os.path.exists(telemetry_log_path):
+                try:
+                    os.remove(telemetry_log_path)
+                except Exception:
+                    pass
 
     def _handle_run_command(self, payload: Dict[str, Any]):
         import shlex
@@ -900,182 +1242,33 @@ class GPUHiveDashboardHandler(BaseHTTPRequestHandler):
     def _handle_run_benchmark(self, payload: Dict[str, Any]):
         workload = payload.get("workload", "matmul").lower()
         size = int(payload.get("size", 1024))
-        import numpy as np
-        import gpuhive_runtime as gph
+        from gpuhive_runtime.api.submit import get_default_orchestrator
 
-        t0 = time.time()
         try:
-            if workload in ["matmul", "gemm"]:
-                A = np.random.randn(size, size).astype(np.float32)
-                B = np.random.randn(size, size).astype(np.float32)
-                benchmark_inputs = {"A": A, "B": B}
-            elif workload in ["conv2d", "convolution"]:
-                in_h = max(16, min(128, size // 8))
-                in_w = max(16, min(128, size // 8))
-                batch_c = max(4, size // 64)
-                in_feat = np.random.randn(batch_c, in_h, in_w, 8).astype(np.float32)
-                filter_t = np.random.randn(3, 3, 8, 16).astype(np.float32)
-                benchmark_inputs = {"input": in_feat, "filter": filter_t}
-            elif workload in ["stencil", "stencil2d"]:
-                grid = np.random.randn(min(1024, size), min(1024, size)).astype(np.float32)
-                benchmark_inputs = {"input": grid, "grid": grid, "iterations": 5}
-            elif workload in ["reduce", "reduction"]:
-                arr = np.random.randn(min(500000, size * size)).astype(np.float32)
-                benchmark_inputs = {"input": arr, "op": "sum"}
-            else:
-                x = np.random.randn(max(4, size // 16), 128).astype(np.float32)
-                w = np.random.randn(128, 64).astype(np.float32)
-                benchmark_inputs = {"input": x, "weights": w}
+            orch = get_default_orchestrator()
+            benchmark_inputs, size_label = _build_benchmark_workload(workload, size)
+            ev = _evaluate_all_strategies(orch, workload, benchmark_inputs)
 
-            out, metrics = gph.submit(workload, benchmark_inputs)
+            out = ev["out_rl"]
+            metrics = ev["metrics"]
+            decision = ev["decision"]
+            gpuhive_ms = ev["gpuhive_ms"]
+            compute_ms = ev["compute_ms"]
+            comm_ms = ev["comm_ms"]
+            idle_ms = ev["idle_ms"]
+            single_gpu_ms = ev["single_gpu_ms"]
+            equal_split_ms = ev["equal_split_ms"]
+            speedup = ev["speedup_vs_single"]
+            speedup_vs_equal = ev["speedup_vs_equal"]
+            strategies_out = ev["strategies"]
 
-            # Real hardware execution time and telemetry from C engine metrics
-            compute_ms = round(float(metrics.get("t_exec_ms", 0.0)), 3)
-            comm_ms = round(float(metrics.get("t_comm_ms", 0.0)), 3)
-            idle_ms = round(float(metrics.get("t_idle_ms", 0.0)), 3)
-            gpuhive_ms = round(float(metrics.get("wall_time_ms", metrics.get("t_total_ms", compute_ms + comm_ms + idle_ms))), 3)
-            if gpuhive_ms <= 0.0:
-                gpuhive_ms = round(compute_ms + comm_ms + idle_ms, 3)
-            decision = metrics.get("decision", {})
-
-            # --- Run actual 6-strategy baseline comparison on real hardware ---
-            strategies_out = []
-            try:
-                from gpuhive_runtime.api.submit import get_default_orchestrator
-                from gpuhive.core import TaskSpec, KernelClass, SystemState
-                from gpuhive.security import SecurityValidator, MaskBuilder
-                from gpuhive.costmodel import CostModel
-                from gpuhive.baselines import (
-                    BestSingleGPUPolicy,
-                    EqualPolicy,
-                    ProportionalPolicy,
-                    DynamicPolicy,
-                )
-                from gpuhive.baselines.regression import RegressionPolicy
-                from gpuhive.telemetry import open_monitor
-
-                orch = get_default_orchestrator()
-                is_multi = orch.cluster.is_multi_node()
-                if is_multi:
-                    snap = orch.cluster.build_system_snapshot()
-                else:
-                    snap = open_monitor("auto").snapshot()
-
-                d0, d1, d2, extra_dims, merge_mode, halo = orch._extract_workload_dims(workload, benchmark_inputs)
-                kmap = {
-                    "matmul": KernelClass.MATMUL, "gemm": KernelClass.MATMUL,
-                    "conv2d": KernelClass.CONV2D, "convolution": KernelClass.CONV2D,
-                    "stencil": KernelClass.STENCIL, "stencil2d": KernelClass.STENCIL,
-                    "reduce": KernelClass.REDUCE, "reduction": KernelClass.REDUCE,
-                    "batched_infer": KernelClass.BATCHED_INFER,
-                }
-                spec = TaskSpec(
-                    kind=kmap.get(workload, KernelClass.MATMUL),
-                    dims=extra_dims,
-                    dtype="fp32",
-                    divisible_dim=0,
-                    merge=merge_mode,
-                    halo=halo,
-                )
-                st_obj = SystemState.build(spec, snap)
-                mk_obj = MaskBuilder().build(st_obj)
-                val_obj = SecurityValidator(cost_model=CostModel())
-
-                baseline_defs = [
-                    ("single_gpu", "Best Single GPU", "Reference", BestSingleGPUPolicy(), "Fastest single device"),
-                    ("equal_split", "Static Equal Split", "Baseline", EqualPolicy(), "Uniform static partitioning"),
-                    ("proportional", "Capability Proportional", "Baseline", ProportionalPolicy(metric="spec"), "Spec-TFLOPS weighted split"),
-                    ("regression", "Offline Regression", "Baseline", RegressionPolicy(), "Static offline curve fit"),
-                    ("dynamic", "Dynamic Guided", "Baseline", DynamicPolicy(chunk_size=4), "Guided chunk self-scheduling"),
-                ]
-
-                exec_cache: Dict[str, Tuple[Optional[float], bool, str]] = {}
-
-                def _sig_of(d_dict: Dict[str, Any]) -> str:
-                    g_tup = tuple(int(g) for g in d_dict.get("selected_gpus", [0]))
-                    wd = d_dict.get("work_distribution", {}) or {}
-                    w_tup = tuple((k, round(float(v), 3)) for k, v in sorted(wd.items()))
-                    return f"{g_tup}|{w_tup}|{d_dict.get('chunk_size', 1)}|{d_dict.get('execution_mode', 'single_device')}"
-
-                # Cache RL's own measured run so identical decisions do not need redundant re-execution
-                rl_sig = _sig_of(decision)
-                exec_cache[rl_sig] = (gpuhive_ms, True, "")
-
-                measured_map: Dict[str, Tuple[Optional[float], bool, str, Dict[str, Any]]] = {}
-                for b_id, b_name, b_badge, b_pol, b_meta in baseline_defs:
-                    try:
-                        raw_dec = b_pol.decide(st_obj, mk_obj)
-                        v_res = val_obj.validate(raw_dec, st_obj, substitute=False)
-                        if not v_res.accepted:
-                            measured_map[b_id] = (None, False, v_res.fallback_reason or "Gate 1 rejected (OOM)", raw_dec.to_dict())
-                            continue
-                        b_dict = raw_dec.to_dict()
-                        sig = _sig_of(b_dict)
-                        if sig in exec_cache:
-                            ms_val, ok_flag, err_msg = exec_cache[sig]
-                        else:
-                            _, b_metrics = orch.submit(workload, benchmark_inputs, decision_override=b_dict)
-                            ms_val = round(max(0.001, float(b_metrics.get("wall_time_ms", b_metrics.get("t_total_ms", 0.0)))), 3)
-                            ok_flag, err_msg = True, ""
-                            exec_cache[sig] = (ms_val, ok_flag, err_msg)
-                        measured_map[b_id] = (ms_val, ok_flag, err_msg, b_dict)
-                    except Exception as b_exc:
-                        measured_map[b_id] = (None, False, str(b_exc), {})
-
-                single_gpu_ms = measured_map.get("single_gpu", (None,))[0] or gpuhive_ms
-                equal_split_ms = measured_map.get("equal_split", (None,))[0] or gpuhive_ms
-
-                raw_cards = [
-                    {
-                        "id": "gpuhive_rl",
-                        "name": "GPUHive RL (PPO)",
-                        "badge": f"{round(single_gpu_ms / max(0.001, gpuhive_ms), 2)}x vs Single",
-                        "ms": gpuhive_ms,
-                        "feasible": True,
-                        "meta": f"GPUs {decision.get('selected_gpus', [0])} · {decision.get('execution_mode', 'auto')}",
-                    }
-                ]
-                for b_id, b_name, b_badge, _, b_meta in baseline_defs:
-                    ms_val, ok_flag, err_msg, b_dict = measured_map.get(b_id, (None, False, "Unavailable", {}))
-                    raw_cards.append({
-                        "id": b_id,
-                        "name": b_name,
-                        "badge": b_badge if ok_flag else "Gate 1 / OOM",
-                        "ms": ms_val,
-                        "feasible": ok_flag and (ms_val is not None),
-                        "meta": b_meta if ok_flag else (err_msg[:48] or "Infeasible on current VRAM"),
-                    })
-
-                feasible_cards = [c for c in raw_cards if c["feasible"] and c["ms"] is not None]
-                min_ms = min((c["ms"] for c in feasible_cards), default=gpuhive_ms)
-                # Award winner strictly to the lowest measured latency (within 1% hardware clock jitter tie-break)
-                winner_assigned = False
-                # Sort check so true lowest wins; if tied within 1% jitter, prefer RL over static tie
-                best_candidate = min(feasible_cards, key=lambda c: (0 if c["ms"] <= min_ms * 1.01 and c["id"] == "gpuhive_rl" else 1, c["ms"])) if feasible_cards else raw_cards[0]
-                for c in raw_cards:
-                    c["winner"] = (c["id"] == best_candidate["id"]) and not winner_assigned
-                    if c["winner"]:
-                        winner_assigned = True
-                strategies_out = raw_cards
-            except Exception:
-                single_gpu_ms = round(max(0.001, compute_ms * 1.0), 3)
-                equal_split_ms = round(max(0.001, compute_ms * 0.85 + comm_ms * 1.5), 3)
-                min_ms = min(gpuhive_ms, single_gpu_ms, equal_split_ms)
-                strategies_out = [
-                    {"id": "gpuhive_rl", "name": "GPUHive RL (PPO)", "badge": "RL Policy", "ms": gpuhive_ms, "feasible": True, "winner": gpuhive_ms <= min_ms * 1.01, "meta": "Adaptive PPO allocation"},
-                    {"id": "equal_split", "name": "Static Equal Split", "badge": "Baseline", "ms": equal_split_ms, "feasible": True, "winner": equal_split_ms < gpuhive_ms and equal_split_ms <= single_gpu_ms, "meta": "Uniform static partitioning"},
-                    {"id": "single_gpu", "name": "Best Single GPU", "badge": "Reference", "ms": single_gpu_ms, "feasible": True, "winner": single_gpu_ms < gpuhive_ms and single_gpu_ms < equal_split_ms, "meta": "Single device execution"},
-                ]
-
-            speedup = round(single_gpu_ms / max(0.001, gpuhive_ms), 2)
-            speedup_vs_equal = round(equal_split_ms / max(0.001, gpuhive_ms), 2)
             failover_triggered = bool(metrics.get("failover_triggered", False))
             failed_nodes = list(metrics.get("failed_nodes") or [])
 
             _record_execution({
                 "timestamp": time.time(),
                 "source": "benchmark",
-                "workload": f"{workload} ({size})",
+                "workload": f"{workload} ({size_label})",
                 "status": "completed",
                 "total_latency_ms": gpuhive_ms,
                 "compute_ms": compute_ms,
@@ -1094,11 +1287,13 @@ class GPUHiveDashboardHandler(BaseHTTPRequestHandler):
             self._send_json({
                 "workload": workload,
                 "size": size,
+                "size_label": size_label,
                 "output_shape": out_shape,
                 "total_latency_ms": gpuhive_ms,
                 "compute_ms": compute_ms,
                 "comm_ms": comm_ms,
                 "idle_ms": idle_ms,
+                "per_device_timeline": metrics.get("per_device_timeline") or [],
                 "gate2_passed": metrics.get("gate2_verified", True),
                 "binary_cache_hash": metrics.get("config_hash", ""),
                 "decision": decision,
@@ -1109,6 +1304,7 @@ class GPUHiveDashboardHandler(BaseHTTPRequestHandler):
                 "failover_triggered": failover_triggered,
                 "failed_nodes": failed_nodes,
                 "work_distribution": decision.get("work_distribution", {}),
+                "winner": ev["winner_id"],
                 "baselines": {
                     "single_gpu_ms": single_gpu_ms,
                     "equal_split_ms": equal_split_ms,
@@ -1119,6 +1315,8 @@ class GPUHiveDashboardHandler(BaseHTTPRequestHandler):
                 }
             })
         except Exception as e:
+            import traceback
+            traceback.print_exc()
             self._send_json({"error": str(e)}, status=500)
 
     def _handle_run_codegen(self, payload: Dict[str, Any]):
@@ -1191,6 +1389,8 @@ extern "C" void my_custom_kernel(const float* in, float* out, int64_t n) {
                 "output_shape": [size]
             })
         except Exception as e:
+            import traceback
+            traceback.print_exc()
             self._send_json({"error": str(e)}, status=500)
 
     def _handle_cache_clear(self, payload: Dict[str, Any]):
@@ -1207,146 +1407,95 @@ extern "C" void my_custom_kernel(const float* in, float* out, int64_t n) {
                 "stats": stats
             })
         except Exception as e:
+            import traceback
+            traceback.print_exc()
             self._send_json({"error": str(e)}, status=500)
 
     def _handle_run_scaling_sweep(self, payload: Dict[str, Any]):
-        """Executes dimension sweeps across GPUHive RL, Single GPU, and Equal Split baselines using real hardware."""
+        """Executes dimension sweeps across all 6 strategies on real hardware with research summary metrics."""
+        import math
         workload = payload.get("workload", "matmul").lower()
-        sizes = payload.get("sizes", [256, 512, 1024, 2048])
-
-        import numpy as np
-        from gpuhive_runtime import GPUHiveOrchestrator
+        sizes = payload.get("sizes", [512, 1024, 2048, 4096])
 
         try:
             from gpuhive_runtime.api.submit import get_default_orchestrator
             orch = get_default_orchestrator()
-            executor = orch.executor
-            dev_count = max(1, orch.dev_count)
             results = []
-
-            is_multi = orch.cluster.is_multi_node()
-            if is_multi:
-                orch.cluster.probe_cluster(timeout=1.0)
-            online_remote = [n for n in orch.cluster.nodes if not n.is_local and n.online] if is_multi else []
-            online_nodes = [n for n in orch.cluster.nodes if n.online] if (is_multi and online_remote) else []
-            num_cluster_nodes = len(online_nodes) if online_nodes else dev_count
-
-            # Decision configs
-            dec_single = {"selected_gpus": [0], "work_distribution": {"GPU0": 1.0}, "chunk_size": 1, "execution_mode": "single_device"}
-            if num_cluster_nodes > 1:
-                eq_dist = {f"GPU{i}": 1.0 / num_cluster_nodes for i in range(num_cluster_nodes)}
-                dec_eq = {"selected_gpus": list(range(num_cluster_nodes)), "work_distribution": eq_dist, "chunk_size": 1, "execution_mode": "data_parallel"}
-            else:
-                dec_eq = dec_single
+            strat_ids = ["gpuhive_rl", "single_gpu", "equal_split", "proportional", "regression", "dynamic"]
+            strat_series: Dict[str, List[float]] = {k: [] for k in strat_ids}
+            oom_counts: Dict[str, int] = {k: 0 for k in strat_ids}
 
             for sz in sizes:
                 try:
-                    sz = int(sz)
+                    sz_int = int(sz)
+                    task_inputs, label = _build_benchmark_workload(workload, sz_int)
+                    ev = _evaluate_all_strategies(orch, workload, task_inputs)
 
-                    if workload in ["matmul", "gemm"]:
-                        M, N, K = sz, sz, sz
-                        A = np.random.randn(M, K).astype(np.float32)
-                        B = np.random.randn(K, N).astype(np.float32)
-                        label = f"{sz}×{sz}"
-                        task_inputs = {"A": A, "B": B}
-                        def _run_single():
-                            return executor.run_matmul(A, B, dec_single)
-                        def _run_local_eq():
-                            return executor.run_matmul(A, B, dec_eq)
-
-                    elif workload in ["conv2d", "convolution"]:
-                        in_h = max(16, min(256, sz // 4))
-                        in_w = in_h
-                        batch = max(4, sz // 64)
-                        in_feat = np.random.randn(batch, in_h, in_w, 8).astype(np.float32)
-                        filter_t = np.random.randn(3, 3, 8, 16).astype(np.float32)
-                        label = f"{in_h}×{in_w}"
-                        task_inputs = {"input": in_feat, "filter": filter_t}
-                        def _run_single():
-                            return executor.run_conv2d(in_feat, filter_t, dec_single)
-                        def _run_local_eq():
-                            return executor.run_conv2d(in_feat, filter_t, dec_eq)
-
-                    elif workload in ["stencil", "stencil2d"]:
-                        grid_sz = min(1024, sz)
-                        grid = np.random.randn(grid_sz, grid_sz).astype(np.float32)
-                        label = f"{grid_sz}×{grid_sz}"
-                        task_inputs = {"input": grid, "grid": grid, "iterations": 5}
-                        def _run_single():
-                            return executor.run_stencil(grid, 5, dec_single)
-                        def _run_local_eq():
-                            return executor.run_stencil(grid, 5, dec_eq)
-
-                    elif workload in ["reduce", "reduction"]:
-                        n_elems = min(sz * sz, 1000000)
-                        arr = np.random.randn(n_elems).astype(np.float32)
-                        label = f"{n_elems // 1000}K"
-                        task_inputs = {"input": arr, "op": "sum"}
-                        def _run_single():
-                            return executor.run_reduce(arr, "sum", dec_single)
-                        def _run_local_eq():
-                            return executor.run_reduce(arr, "sum", dec_eq)
-
-                    else:  # batched_infer
-                        batch = max(4, sz // 8)
-                        x = np.random.randn(batch, 128).astype(np.float32)
-                        w = np.random.randn(128, 64).astype(np.float32)
-                        label = f"B={batch}"
-                        task_inputs = {"input": x, "weights": w}
-                        def _run_single():
-                            return executor.run_batched_infer(x, w, None, dec_single)
-                        def _run_local_eq():
-                            return executor.run_batched_infer(x, w, None, dec_eq)
-
-                    # 1. Run GPUHive RL (across multi-node cluster in parallel when available)
-                    _, m_rl = orch.submit(workload, task_inputs)
-                    gpuhive_ms = max(0.01, float(m_rl.get("wall_time_ms", m_rl.get("t_total_ms", 0.0))))
-
-                    # 2. Run Single-GPU baseline (local master GPU)
-                    _, m_single = _run_single()
-                    single_ms = max(0.01, float(m_single.get("wall_time_ms", 0.0)))
-
-                    # 3. Run Equal-Split baseline (across multi-node cluster in parallel when available)
-                    if num_cluster_nodes > 1 and online_remote:
-                        _, m_eq = orch.submit(workload, task_inputs, decision_override=dec_eq)
-                        equal_ms = max(0.01, float(m_eq.get("wall_time_ms", m_eq.get("t_total_ms", 0.0))))
-                    elif num_cluster_nodes > 1:
-                        _, m_eq = _run_local_eq()
-                        equal_ms = max(0.01, float(m_eq.get("wall_time_ms", 0.0)))
-                    else:
-                        equal_ms = single_ms
-
-                    raw_sp_single = single_ms / gpuhive_ms
-                    raw_sp_equal = equal_ms / gpuhive_ms
-                    speedup_single = round(raw_sp_single, 4) if raw_sp_single < 0.1 else round(raw_sp_single, 2)
-                    speedup_equal = round(raw_sp_equal, 4) if raw_sp_equal < 0.1 else round(raw_sp_equal, 2)
-                    if speedup_single <= 0.0:
-                        speedup_single = round(max(1e-4, raw_sp_single), 4)
-                    if speedup_equal <= 0.0:
-                        speedup_equal = round(max(1e-4, raw_sp_equal), 4)
-
-                    results.append({
-                        "size": sz,
+                    by_id = {c["id"]: c for c in ev["strategies"]}
+                    row: Dict[str, Any] = {
+                        "size": sz_int,
                         "label": label,
-                        "gpuhive_ms": round(gpuhive_ms, 3),
-                        "single_gpu_ms": round(single_ms, 3),
-                        "equal_split_ms": round(equal_ms, 3),
-                        "speedup_vs_single": speedup_single,
-                        "speedup_vs_equal": speedup_equal
-                    })
-                except Exception as ex:
+                        "gpuhive_ms": ev["gpuhive_ms"],
+                        "single_gpu_ms": by_id.get("single_gpu", {}).get("ms"),
+                        "equal_split_ms": by_id.get("equal_split", {}).get("ms"),
+                        "proportional_ms": by_id.get("proportional", {}).get("ms"),
+                        "regression_ms": by_id.get("regression", {}).get("ms"),
+                        "dynamic_ms": by_id.get("dynamic", {}).get("ms"),
+                        "speedup_vs_single": ev["speedup_vs_single"],
+                        "speedup_vs_equal": ev["speedup_vs_equal"],
+                        "rl_gpus": ev["decision"].get("selected_gpus", [0]),
+                        "rl_mode": ev["decision"].get("execution_mode", "auto"),
+                        "rl_dist": ev["decision"].get("work_distribution", {}),
+                        "winner": ev["winner_id"],
+                        "strategies": ev["strategies"],
+                    }
+                    for sid in strat_ids:
+                        c = by_id.get(sid, {})
+                        if c.get("feasible") and c.get("ms") is not None:
+                            strat_series[sid].append(float(c["ms"]))
+                        else:
+                            oom_counts[sid] += 1
+                    results.append(row)
+                except Exception:
                     import traceback
                     traceback.print_exc()
                     continue
+
+            def _geomean(vals: List[float]) -> Optional[float]:
+                pos = [v for v in vals if v > 0]
+                if not pos:
+                    return None
+                return round(math.exp(sum(math.log(v) for v in pos) / len(pos)), 3)
+
+            geomeans = {sid: _geomean(strat_series[sid]) for sid in strat_ids}
+            makespans = {sid: (round(sum(strat_series[sid]), 2) if strat_series[sid] else None) for sid in strat_ids}
+            rl_geo = geomeans.get("gpuhive_rl") or 0.001
+            eq_geo = geomeans.get("equal_split") or rl_geo
+            sg_geo = geomeans.get("single_gpu") or rl_geo
+
+            valid_geos = {k: v for k, v in geomeans.items() if v is not None}
+            best_geo_id = min(valid_geos, key=valid_geos.get) if valid_geos else "gpuhive_rl"
 
             max_speedup = max((r["speedup_vs_single"] for r in results), default=1.0)
             self._send_json({
                 "workload": workload,
                 "results": results,
                 "max_speedup": max_speedup,
-                "timestamp": time.time()
+                "summary": {
+                    "geomean_ms": geomeans,
+                    "makespan_ms": makespans,
+                    "oom_counts": oom_counts,
+                    "best_geomean_strategy": best_geo_id,
+                    "rl_geomean_speedup_vs_equal": round(eq_geo / max(0.001, rl_geo), 2),
+                    "rl_geomean_speedup_vs_single": round(sg_geo / max(0.001, rl_geo), 2),
+                    "rl_wins": sum(1 for r in results if r.get("winner") == "gpuhive_rl"),
+                    "total_points": len(results),
+                },
+                "timestamp": time.time(),
             })
         except Exception as e:
+            import traceback
+            traceback.print_exc()
             self._send_json({"error": str(e)}, status=500)
 
 

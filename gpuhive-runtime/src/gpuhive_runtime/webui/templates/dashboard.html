@@ -502,7 +502,7 @@
             <div class="card-header">
               <div class="card-title-group">
                 <div class="card-title">Hardware Benchmark &amp; Baseline Comparison</div>
-                <div class="card-subtitle">Measure GPUHive RL scheduling against Single-GPU and Static Equal-Split baselines on live cluster GPUs</div>
+                <div class="card-subtitle">Measure GPUHive RL against all 5 scheduling baselines (BestSingle, Equal, Proportional, Regression, Dynamic) on live cluster GPUs</div>
               </div>
             </div>
             <div class="card-body" style="display:flex; flex-direction:column; gap:16px;">
@@ -524,6 +524,7 @@
                     <option value="1024" selected>1024</option>
                     <option value="2048">2048</option>
                     <option value="4096">4096</option>
+                    <option value="5632">5632 (Heavy)</option>
                   </select>
                 </div>
                 <button class="btn btn-primary" id="bench-run-btn" onclick="runBenchmark()">Run Benchmark</button>
@@ -533,7 +534,7 @@
 
               <div id="benchmark-empty" class="empty-state" style="border:1px dashed var(--border-strong); border-radius:var(--radius-md);">
                 <div class="empty-state-title">Ready to benchmark real hardware</div>
-                <div class="empty-state-desc">Choose a workload and dimension above, then click <strong>Run Benchmark</strong> for a single-point comparison or <strong>Run Scaling Sweep</strong> across [256, 512, 1024, 2048].</div>
+                <div class="empty-state-desc">Choose a workload and dimension above, then click <strong>Run Benchmark</strong> for a 6-strategy real hardware comparison or <strong>Run Scaling Sweep</strong> across [512, 1024, 2048, 4096].</div>
               </div>
 
               <!-- SINGLE BENCHMARK RESULTS -->
@@ -580,16 +581,20 @@
           <div class="card" id="scaling-sweep-section" style="display:none;">
             <div class="card-header">
               <div class="card-title-group">
-                <div class="card-title">Multi-Dimension Scaling Comparison</div>
-                <div class="card-subtitle">Wall-clock execution latency (lower is better) across problem sizes</div>
+                <div class="card-title">Multi-Dimension Scaling Comparison (6 Strategies)</div>
+                <div class="card-subtitle">Real hardware wall-clock latency (lower is better) showing small-vs-large crossover and RL optimal splits</div>
               </div>
-              <div class="topo-legend">
-                <span class="topo-legend-item"><span class="status-dot" style="color:var(--green)"></span> GPUHive RL</span>
-                <span class="topo-legend-item"><span class="status-dot" style="color:var(--amber)"></span> Equal Split</span>
-                <span class="topo-legend-item"><span class="status-dot" style="color:var(--accent)"></span> Single GPU</span>
+              <div class="topo-legend" style="flex-wrap:wrap;">
+                <span class="topo-legend-item"><span class="status-dot" style="color:#059669"></span> GPUHive RL</span>
+                <span class="topo-legend-item"><span class="status-dot" style="color:#2563eb"></span> Best Single</span>
+                <span class="topo-legend-item"><span class="status-dot" style="color:#d97706"></span> Equal Split</span>
+                <span class="topo-legend-item"><span class="status-dot" style="color:#7c3aed"></span> Proportional</span>
+                <span class="topo-legend-item"><span class="status-dot" style="color:#0891b2"></span> Regression</span>
+                <span class="topo-legend-item"><span class="status-dot" style="color:#64748b"></span> Dynamic</span>
               </div>
             </div>
             <div class="card-body" style="display:flex; flex-direction:column; gap:16px;">
+              <div class="kv-grid" id="sweep-research-kpis" style="display:none;"></div>
               <div class="chart-box" id="chart-svg-container"></div>
               <div class="table-wrap">
                 <table class="data-table">
@@ -597,10 +602,13 @@
                     <tr>
                       <th>Dimension</th>
                       <th>GPUHive RL</th>
-                      <th>Single GPU</th>
+                      <th>Best Single</th>
                       <th>Equal Split</th>
-                      <th>Speedup vs Single</th>
-                      <th>Speedup vs Equal</th>
+                      <th>Proportional</th>
+                      <th>Regression</th>
+                      <th>Dynamic</th>
+                      <th>vs Equal</th>
+                      <th>Fastest</th>
                     </tr>
                   </thead>
                   <tbody id="chart-data-tbody"></tbody>

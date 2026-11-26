@@ -87,3 +87,88 @@ def test_dashboard_benchmark_returns_6_strategies_and_honest_winner():
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+def test_dispatcher_safe_log_and_per_device_timeline(monkeypatch):
+    """Ensure detached PTY stdout (OSError) never crashes DistributedDispatcher and per_device_timeline is populated."""
+    import builtins
+    from gpuhive_runtime.cluster import dispatcher as disp_mod
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+
+    srv = ThreadedWorkerServer(("127.0.0.1", port), WorkerRequestHandler)
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    time.sleep(0.1)
+
+    try:
+        orch = GPUHiveOrchestrator()
+        orch.cluster.nodes = [
+            ClusterNode(node_id=0, name="master_node", host="127.0.0.1", port=8765, is_local=True, online=True, gpus=[{"id": 0}]),
+            ClusterNode(node_id=1, name="worker_node_1", host="127.0.0.1", port=port, is_local=False, online=True, gpus=[{"id": 0}]),
+        ]
+        orch.cluster._last_probe_ts = time.time() + 60.0
+
+        def _broken_print(*args, **kwargs):
+            raise OSError(5, "Input/output error")
+
+        monkeypatch.setattr(builtins, "print", _broken_print)
+
+        A = np.random.default_rng(7).standard_normal((64, 64), dtype=np.float32)
+        B = np.random.default_rng(8).standard_normal((64, 64), dtype=np.float32)
+        out, metrics = orch.submit(
+            "matmul",
+            {"A": A, "B": B},
+            decision_override={
+                "selected_gpus": [0, 1],
+                "work_distribution": {"GPU0": 0.5, "GPU1": 0.5},
+                "chunk_size": 1,
+                "execution_mode": "data_parallel",
+            },
+        )
+        assert np.allclose(out, A @ B, atol=1e-3)
+        tl = metrics.get("per_device_timeline", [])
+        assert len(tl) == 2
+        assert all("compute_ms" in d and "comm_ms" in d and "total_ms" in d for d in tl)
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+def test_scaling_sweep_6_strategies_and_policy_playground_hw_verify():
+    """Verify /api/run_scaling_sweep returns 6 real strategies + geomean summary and /api/test_policy supports hardware verification."""
+    srv = HTTPServer(("127.0.0.1", 0), GPUHiveDashboardHandler)
+    _, port = srv.server_address
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    try:
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{port}/api/run_scaling_sweep",
+            data=json.dumps({"workload": "matmul", "sizes": [256, 512]}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            assert resp.status == 200
+            sweep = json.loads(resp.read().decode("utf-8"))
+        assert len(sweep["results"]) == 2
+        row = sweep["results"][0]
+        for col in ("gpuhive_ms", "single_gpu_ms", "equal_split_ms", "proportional_ms", "regression_ms", "dynamic_ms"):
+            assert col in row
+        assert "geomean_ms" in sweep["summary"]
+
+        req_tp = urllib.request.Request(
+            f"http://127.0.0.1:{port}/api/test_policy",
+            data=json.dumps({"task": "matmul", "size": 512, "verify_hardware": True}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(req_tp, timeout=30) as resp:
+            assert resp.status == 200
+            tp = json.loads(resp.read().decode("utf-8"))["result"]
+        hw = tp["hardware_verification"]
+        assert hw["ran"] is True
+        assert hw["parity_passed"] is True
+    finally:
+        srv.shutdown()
+        srv.server_close()

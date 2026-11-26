@@ -791,6 +791,7 @@ async function runQuickFleetBenchmark() {
       comm_latency_ms: data.comm_ms,
       idle_ms: data.idle_ms,
       total_latency_ms: data.total_latency_ms,
+      per_device_timeline: data.per_device_timeline,
       decision: data.decision
     });
     loadRecentRuns();
@@ -951,6 +952,38 @@ function renderStreamTimeline(metrics) {
     const n = parseFloat(String(v).replace(/[^\d.-]/g, ""));
     return Number.isFinite(n) ? Math.max(0, n) : 0;
   };
+
+  const perDevice = Array.isArray(metrics?.per_device_timeline) ? metrics.per_device_timeline : [];
+  if (perDevice.length > 0) {
+    const maxWall = Math.max(0.01, ...perDevice.map(d => parseNum(d.total_ms || (d.comm_ms + d.compute_ms + d.idle_ms))));
+    container.innerHTML = perDevice.map((item) => {
+      const gid = item.gpu_id ?? 0;
+      const compMs = parseNum(item.compute_ms);
+      const commMs = parseNum(item.comm_ms);
+      const idleMs = parseNum(item.idle_ms);
+      const totMs = Math.max(0.001, parseNum(item.total_ms) || (compMs + commMs + idleMs));
+      const sharePct = item.share_pct !== undefined ? item.share_pct : Math.round(100 / Math.max(1, perDevice.length));
+      const rowScale = Math.max(12, Math.min(100, Math.round((totMs / maxWall) * 100)));
+      const commW = commMs > 0 ? Math.max(5, Math.round((commMs / totMs) * 100)) : 0;
+      const idleW = idleMs > 0 ? Math.max(5, Math.round((idleMs / totMs) * 100)) : 0;
+      const compW = Math.max(8, 100 - commW - idleW);
+      const label = `GPU ${gid}${item.node ? ` (${item.node})` : ""} • ${sharePct}%`;
+      return `
+        <div class="stream-row">
+          <div class="stream-label" title="${escHtml(label)}">${escHtml(label)}</div>
+          <div class="stream-track" style="position:relative;">
+            <div style="display:flex; width:${rowScale}%; height:100%;">
+              ${commW > 0 ? `<div class="stream-seg seg-h2d" style="width:${commW}%;" title="H2D / Network RPC: ${commMs.toFixed(2)} ms">Comm ${commMs.toFixed(1)}ms</div>` : ""}
+              <div class="stream-seg seg-compute" style="width:${compW}%;" title="CUDA Kernel Compute: ${compMs.toFixed(2)} ms">Compute ${compMs.toFixed(2)}ms</div>
+              ${idleW > 0 ? `<div class="stream-seg seg-sync" style="width:${idleW}%;" title="Barrier Sync / Idle: ${idleMs.toFixed(2)} ms">Sync ${idleMs.toFixed(1)}ms</div>` : ""}
+            </div>
+            <span class="mono" style="margin-left:auto; padding:0 8px; font-size:10.5px; color:var(--text-muted); align-self:center; white-space:nowrap;">${totMs.toFixed(2)} ms</span>
+          </div>
+        </div>
+      `;
+    }).join("");
+    return;
+  }
 
   const computeMs = parseNum(metrics?.kernel_compute_ms ?? metrics?.t_exec_ms ?? metrics?.compute_ms);
   const commMs = parseNum(metrics?.comm_latency_ms ?? metrics?.t_comm_ms ?? metrics?.comm_ms);
@@ -1171,6 +1204,7 @@ async function compareCurrentBaselines() {
       comm_latency_ms: data.comm_ms,
       idle_ms: data.idle_ms,
       total_latency_ms: data.total_latency_ms,
+      per_device_timeline: data.per_device_timeline,
       decision: data.decision
     });
     loadRecentRuns();
@@ -1204,7 +1238,8 @@ async function runBenchmark() {
     if (emptyEl) emptyEl.style.display = "none";
     if (resEl) resEl.style.display = "flex";
 
-    setText("bench-speedup-banner", `RL-Scheduled: ${data.total_latency_ms} ms • ${data.baselines.speedup_vs_single}x vs Single-GPU`);
+    const eqSp = data.baselines?.speedup_vs_equal ?? 1.0;
+    setText("bench-speedup-banner", `RL-Scheduled: ${data.total_latency_ms} ms • ${data.baselines.speedup_vs_single}x vs Single · ${eqSp}x vs Equal`);
     setText("bench-mode-pill", `${data.hardware_mode || "LOCAL"} • ${data.node_count || 1} node(s)`);
     setText("bench-compute", `${Number(data.compute_ms).toFixed(2)} ms`);
     setText("bench-comm", `${Number(data.comm_ms).toFixed(2)} ms`);
@@ -1216,7 +1251,7 @@ async function runBenchmark() {
 
     renderFleetBreakdown(data);
     renderRlDecisionPanel(data.decision || {}, {
-      workload: `${workload} (${size})`,
+      workload: `${workload} (${data.size_label || size})`,
       total_latency_ms: data.total_latency_ms,
       speedup: data.baselines.speedup_vs_single,
       failover_triggered: data.failover_triggered,
@@ -1227,6 +1262,7 @@ async function runBenchmark() {
       comm_latency_ms: data.comm_ms,
       idle_ms: data.idle_ms,
       total_latency_ms: data.total_latency_ms,
+      per_device_timeline: data.per_device_timeline,
       decision: data.decision
     });
     loadRecentRuns();
@@ -1240,13 +1276,13 @@ async function runBenchmark() {
 async function runScalingSweep() {
   const workload = document.getElementById("bench-workload")?.value || "matmul";
   const btn = document.getElementById("sweep-run-btn");
-  if (btn) { btn.disabled = true; btn.textContent = "Sweeping…"; }
+  if (btn) { btn.disabled = true; btn.textContent = "Sweeping GPUs…"; }
 
   try {
     const resp = await fetch("/api/run_scaling_sweep", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ workload, sizes: [256, 512, 1024, 2048] })
+      body: JSON.stringify({ workload, sizes: [512, 1024, 2048, 4096] })
     });
     const data = await resp.json();
     if (data.error) {
@@ -1262,6 +1298,7 @@ async function runScalingSweep() {
     if (sec) sec.style.display = "block";
     if (exp) exp.style.display = "inline-flex";
 
+    renderSweepResearchKpis(data.summary);
     renderScalingSvgChart(data.results || []);
     renderScalingTable(data.results || []);
   } catch (err) {
@@ -1271,17 +1308,61 @@ async function runScalingSweep() {
   }
 }
 
+function renderSweepResearchKpis(summary) {
+  const box = document.getElementById("sweep-research-kpis");
+  if (!box) return;
+  if (!summary) { box.style.display = "none"; return; }
+  const geos = summary.geomean_ms || {};
+  const rlGeo = geos.gpuhive_rl !== null && geos.gpuhive_rl !== undefined ? `${geos.gpuhive_rl} ms` : "--";
+  const rlOom = (summary.oom_counts || {}).gpuhive_rl || 0;
+  const totalOom = Object.values(summary.oom_counts || {}).reduce((a, b) => a + Number(b || 0), 0);
+  box.style.display = "grid";
+  box.innerHTML = `
+    <div class="kv-item">
+      <div class="kv-label">GPUHive RL Geomean</div>
+      <div class="kv-val" style="color:var(--green);">${escHtml(rlGeo)}</div>
+    </div>
+    <div class="kv-item">
+      <div class="kv-label">Geomean vs Equal</div>
+      <div class="kv-val" style="color:var(--green);">${summary.rl_geomean_speedup_vs_equal ?? 1.0}x</div>
+    </div>
+    <div class="kv-item">
+      <div class="kv-label">Geomean vs BestSingle</div>
+      <div class="kv-val">${summary.rl_geomean_speedup_vs_single ?? 1.0}x</div>
+    </div>
+    <div class="kv-item">
+      <div class="kv-label">Sweep Wins / Safety</div>
+      <div class="kv-val">${summary.rl_wins || 0}/${summary.total_points || 0} wins · ${rlOom} RL OOM (${totalOom} total)</div>
+    </div>
+  `;
+}
+
 function renderScalingTable(results) {
   const tbody = document.getElementById("chart-data-tbody");
   if (!tbody) return;
+  const fmt = (v) => (v !== null && v !== undefined) ? `${Number(v).toFixed(2)} ms` : "OOM";
+  const names = {
+    gpuhive_rl: "GPUHive RL",
+    single_gpu: "Best Single",
+    equal_split: "Equal Split",
+    proportional: "Proportional",
+    regression: "Regression",
+    dynamic: "Dynamic"
+  };
   tbody.innerHTML = results.map(r => `
     <tr>
-      <td style="font-weight:700; color:var(--text-primary);">${escHtml(r.label)}</td>
-      <td class="mono" style="color:var(--green); font-weight:700;">${r.gpuhive_ms} ms</td>
-      <td class="mono" style="color:var(--accent);">${r.single_gpu_ms} ms</td>
-      <td class="mono" style="color:var(--amber);">${r.equal_split_ms} ms</td>
-      <td class="mono" style="font-weight:700; color:${r.speedup_vs_single >= 1 ? "var(--green)" : "var(--red)"};">${r.speedup_vs_single}x</td>
+      <td>
+        <div style="font-weight:700; color:var(--text-primary);">${escHtml(r.label)}</div>
+        <div class="mono" style="font-size:10.5px; color:var(--text-muted);">RL: GPUs ${escHtml(JSON.stringify(r.rl_gpus || [0]))} (${escHtml(r.rl_mode || "auto")})</div>
+      </td>
+      <td class="mono" style="color:var(--green); font-weight:700;">${fmt(r.gpuhive_ms)}</td>
+      <td class="mono" style="color:var(--accent);">${fmt(r.single_gpu_ms)}</td>
+      <td class="mono" style="color:var(--amber);">${fmt(r.equal_split_ms)}</td>
+      <td class="mono">${fmt(r.proportional_ms)}</td>
+      <td class="mono">${fmt(r.regression_ms)}</td>
+      <td class="mono">${fmt(r.dynamic_ms)}</td>
       <td class="mono" style="font-weight:700; color:${r.speedup_vs_equal >= 1 ? "var(--green)" : "var(--red)"};">${r.speedup_vs_equal}x</td>
+      <td><span class="pill ${r.winner === "gpuhive_rl" ? "pill-ok" : "pill-info"}" style="padding:1px 7px; font-size:10.5px;">${escHtml(names[r.winner] || r.winner || "RL")}</span></td>
     </tr>
   `).join("");
 }
@@ -1297,15 +1378,35 @@ function renderScalingSvgChart(results) {
   const dotStroke = isDark ? "#111a2e" : "#ffffff";
 
   const width = Math.max(520, container.clientWidth || 720);
-  const height = 220;
-  const padL = 58, padR = 24, padT = 18, padB = 34;
+  const height = 240;
+  const padL = 62, padR = 24, padT = 18, padB = 34;
   const chartW = width - padL - padR;
   const chartH = height - padT - padB;
-  const maxVal = Math.max(...results.flatMap(r => [r.gpuhive_ms, r.single_gpu_ms, r.equal_split_ms])) * 1.15 || 10;
+
+  const seriesMeta = [
+    { key: "single_gpu_ms", color: "#2563eb", label: "Best Single", width: 2.0, dash: "" },
+    { key: "equal_split_ms", color: "#d97706", label: "Equal Split", width: 2.0, dash: "6,4" },
+    { key: "proportional_ms", color: "#7c3aed", label: "Proportional", width: 1.8, dash: "3,3" },
+    { key: "regression_ms", color: "#0891b2", label: "Regression", width: 1.8, dash: "8,3,2,3" },
+    { key: "dynamic_ms", color: "#64748b", label: "Dynamic", width: 1.8, dash: "4,4" },
+    { key: "gpuhive_ms", color: "#059669", label: "GPUHive RL", width: 3.0, dash: "" },
+  ];
+
+  const allVals = results.flatMap(r => seriesMeta.map(s => r[s.key]).filter(v => v !== null && v !== undefined && Number.isFinite(Number(v))));
+  const maxVal = (allVals.length ? Math.max(...allVals) : 10) * 1.15 || 10;
 
   const getX = (i) => padL + (i / Math.max(1, results.length - 1)) * chartW;
-  const getY = (val) => padT + chartH - (val / maxVal) * chartH;
-  const makePath = (key) => results.map((r, i) => `${i === 0 ? "M" : "L"} ${getX(i)} ${getY(r[key])}`).join(" ");
+  const getY = (val) => padT + Math.max(0, Math.min(chartH, chartH - (Number(val) / maxVal) * chartH));
+
+  const makePath = (key) => {
+    const segs = [];
+    results.forEach((r, i) => {
+      const v = r[key];
+      if (v === null || v === undefined || !Number.isFinite(Number(v))) return;
+      segs.push(`${segs.length === 0 ? "M" : "L"} ${getX(i)} ${getY(v)}`);
+    });
+    return segs.join(" ");
+  };
 
   const grid = [0, 0.25, 0.5, 0.75, 1.0].map(f => {
     const y = padT + chartH * (1 - f);
@@ -1320,30 +1421,37 @@ function renderScalingSvgChart(results) {
     return `<text x="${x}" y="${padT + chartH + 18}" fill="${labelCol}" font-size="10.5" text-anchor="middle" font-family="JetBrains Mono, monospace" font-weight="600">${escHtml(r.label)}</text>`;
   }).join("");
 
-  const dots = (key, color, label) => results.map((r, i) =>
-    `<circle cx="${getX(i)}" cy="${getY(r[key])}" r="4.5" fill="${color}" stroke="${dotStroke}" stroke-width="1.5"><title>${label}: ${r[key]} ms (${r.label})</title></circle>`
-  ).join("");
+  const paths = seriesMeta.map(s => {
+    const d = makePath(s.key);
+    return d ? `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="${s.width}" ${s.dash ? `stroke-dasharray="${s.dash}"` : ""} />` : "";
+  }).join("");
+
+  const dots = seriesMeta.map(s => results.map((r, i) => {
+    const v = r[s.key];
+    if (v === null || v === undefined || !Number.isFinite(Number(v))) return "";
+    return `<circle cx="${getX(i)}" cy="${getY(v)}" r="${s.key === "gpuhive_ms" ? 5 : 3.8}" fill="${s.color}" stroke="${dotStroke}" stroke-width="1.4"><title>${s.label}: ${v} ms (${r.label})</title></circle>`;
+  }).join("")).join("");
 
   container.innerHTML = `
-    <svg viewBox="0 0 ${width} ${height}" style="width:100%; height:220px; display:block;">
+    <svg viewBox="0 0 ${width} ${height}" style="width:100%; height:240px; display:block;">
       ${grid}
       <line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + chartH}" stroke="${axisCol}" stroke-width="1.2" />
       <line x1="${padL}" y1="${padT + chartH}" x2="${width - padR}" y2="${padT + chartH}" stroke="${axisCol}" stroke-width="1.2" />
       ${xLabels}
-      <path d="${makePath("single_gpu_ms")}" fill="none" stroke="#3b82f6" stroke-width="2.2" />
-      <path d="${makePath("equal_split_ms")}" fill="none" stroke="#d97706" stroke-width="2.2" stroke-dasharray="6,4" />
-      <path d="${makePath("gpuhive_ms")}" fill="none" stroke="#059669" stroke-width="2.8" />
-      ${dots("single_gpu_ms", "#3b82f6", "Single GPU")}
-      ${dots("equal_split_ms", "#d97706", "Equal Split")}
-      ${dots("gpuhive_ms", "#059669", "GPUHive RL")}
+      ${paths}
+      ${dots}
     </svg>
   `;
 }
 
 function exportScalingCsv() {
   if (!lastScalingData?.results) return;
-  const headers = ["Dimension", "GPUHive_ms", "Single_GPU_ms", "Equal_Split_ms", "Speedup_vs_Single", "Speedup_vs_Equal"];
-  const rows = lastScalingData.results.map(r => [r.label, r.gpuhive_ms, r.single_gpu_ms, r.equal_split_ms, r.speedup_vs_single, r.speedup_vs_equal]);
+  const headers = ["Dimension", "GPUHive_RL_ms", "RL_GPUs", "Single_GPU_ms", "Equal_Split_ms", "Proportional_ms", "Regression_ms", "Dynamic_ms", "Speedup_vs_Single", "Speedup_vs_Equal", "Winner"];
+  const rows = lastScalingData.results.map(r => [
+    `"${r.label}"`, r.gpuhive_ms, `"${JSON.stringify(r.rl_gpus || [0])}"`,
+    r.single_gpu_ms ?? "OOM", r.equal_split_ms ?? "OOM", r.proportional_ms ?? "OOM",
+    r.regression_ms ?? "OOM", r.dynamic_ms ?? "OOM", r.speedup_vs_single, r.speedup_vs_equal, r.winner || "gpuhive_rl"
+  ]);
   const csv = [headers.join(","), ...rows.map(r => r.join(","))].join("\n");
   downloadBlob(csv, `gpuhive_scaling_${lastScalingData.workload}_${Date.now()}.csv`, "text/csv;charset=utf-8;");
 }

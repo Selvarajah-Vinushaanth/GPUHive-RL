@@ -269,6 +269,23 @@
 
                 <div class="form-grid">
                   <div class="field-group">
+                    <label class="field-label" for="cfg-init-mode">Model Initialization</label>
+                    <select id="cfg-init-mode" class="form-control">
+                      <option value="warmstart" selected>Continue from Active Champion (Recommended)</option>
+                      <option value="fresh">Train New Model from Scratch</option>
+                    </select>
+                  </div>
+                  <div class="field-group">
+                    <label class="field-label" for="cfg-save-mode">Production Model Protection</label>
+                    <select id="cfg-save-mode" class="form-control">
+                      <option value="safe_versioned" selected>Save Isolated Run (Protect Active Model)</option>
+                      <option value="promote_if_better">Backup + Auto-Promote Only if Beats Champion</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="form-grid">
+                  <div class="field-group">
                     <label class="field-label" for="cfg-pretrain-steps">Stage 2 Pretrain Timesteps</label>
                     <input type="number" id="cfg-pretrain-steps" class="form-control" value="4000" min="128" max="500000" step="256">
                   </div>
@@ -544,18 +561,22 @@
                   <label class="field-label" for="eval-size">Dimension / Size</label>
                   <input type="number" id="eval-size" class="form-control" value="2048" min="256" max="16384" step="256">
                 </div>
-                <button class="btn btn-primary" id="btn-eval" onclick="testPolicyInference()">Evaluate Policy</button>
+                <button class="btn" id="btn-eval" onclick="testPolicyInference(false)">Evaluate Policy</button>
+                <button class="btn btn-primary" id="btn-eval-verify" onclick="testPolicyInference(true)">Evaluate &amp; Verify on Real GPUs</button>
               </div>
 
               <div id="eval-empty" class="empty-state" style="border:1px dashed var(--border-strong); border-radius:var(--radius-md);">
                 <div class="empty-state-title">No inference run yet</div>
-                <div class="empty-state-desc">Click <strong>Evaluate Policy</strong> to inspect real-time Gate 1 feasibility, selected GPUs, chunking, and per-GPU workload share percentages.</div>
+                <div class="empty-state-desc">Click <strong>Evaluate Policy</strong> for instant CostModel decision inspection, or <strong>Evaluate &amp; Verify on Real GPUs</strong> to execute the contract on live hardware and verify tensor parity + real speedup.</div>
               </div>
 
               <div id="eval-result-box" style="display:none; flex-direction:column; gap:14px;">
                 <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px;">
                   <strong style="font-size:13.5px;">RL Policy Allocation Output</strong>
-                  <span class="pill pill-ok" id="eval-gate1-badge">Gate 1: Approved</span>
+                  <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                    <span class="pill pill-ok" id="eval-gate1-badge">Gate 1: Approved</span>
+                    <span class="pill pill-info" id="eval-verify-badge" style="display:none;">Hardware Parity</span>
+                  </div>
                 </div>
 
                 <div class="kv-grid">
@@ -563,6 +584,19 @@
                   <div class="kv-item"><div class="kv-label">Selected Devices</div><div class="kv-val" id="eval-devices">--</div></div>
                   <div class="kv-item"><div class="kv-label">Chunk Size</div><div class="kv-val" id="eval-chunk">--</div></div>
                   <div class="kv-item"><div class="kv-label">Comm Path</div><div class="kv-val" id="eval-comm">--</div></div>
+                </div>
+
+                <div id="eval-hw-verify-box" style="display:none; padding:12px 14px; border-radius:var(--radius-md); background:var(--bg-inset); border:1px solid var(--border); flex-direction:column; gap:10px;">
+                  <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                    <strong style="font-size:12.5px;">Real GPU Hardware Verification (vs BestSingle &amp; Equal Split)</strong>
+                    <span class="mono" id="eval-hw-mode" style="font-size:11px; color:var(--text-muted);">--</span>
+                  </div>
+                  <div class="kv-grid">
+                    <div class="kv-item"><div class="kv-label">GPUHive RL Measured</div><div class="kv-val" id="eval-hw-rl" style="color:var(--green);">--</div></div>
+                    <div class="kv-item"><div class="kv-label">Best Single Measured</div><div class="kv-val" id="eval-hw-single">--</div></div>
+                    <div class="kv-item"><div class="kv-label">Equal Split Measured</div><div class="kv-val" id="eval-hw-equal">--</div></div>
+                    <div class="kv-item"><div class="kv-label">Numerical Parity</div><div class="kv-val" id="eval-hw-parity">--</div></div>
+                  </div>
                 </div>
 
                 <div>

@@ -98,3 +98,58 @@ def test_bundled_policy_ignores_unpromoted_short_checkpoint(tmp_path, monkeypatc
     chosen = bundled_policy()
     assert chosen is not None
     assert "pretrained/default.npz" in str(chosen).replace("\\", "/")
+
+
+def test_training_manager_versioned_backup_and_champion_protection(tmp_path, monkeypatch):
+    """Promoting a new model archives the previous Champion into backups/ and safe runs leave policy_latest intact."""
+    import os
+    from gpuhive.webui import training_dashboard as td
+
+    orig_policy_env = os.environ.get("GPUHIVE_POLICY")
+    monkeypatch.delenv("GPUHIVE_POLICY", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    try:
+        fake_repo = tmp_path / "repo"
+        art_root = fake_repo / "artifacts" / "policies"
+        rl_art = fake_repo / "gpuhive-rl" / "artifacts" / "policies"
+        art_root.mkdir(parents=True)
+        rl_art.mkdir(parents=True)
+
+        monkeypatch.setattr(td, "REPO_ROOT", fake_repo)
+        monkeypatch.setattr(td, "ARTIFACTS_DIR", rl_art)
+        monkeypatch.chdir(fake_repo)
+
+        champ_net = ActorCritic(PolicyConfig(hidden=(32, 32)), seed=1)
+        save_policy(
+            art_root / "policy_latest.npz",
+            champ_net,
+            promoted=True,
+            training={"timesteps": 250_000, "iterations": 100},
+        )
+        old_sha = td.discover_experiments()["active_policy"].get("sha256", "")
+        assert (art_root / "policy_latest.npz").is_file()
+
+        chall_net = ActorCritic(PolicyConfig(hidden=(32, 32)), seed=2)
+        chall_run = rl_art / "run_12345"
+        chall_path = save_policy(
+            chall_run / "policy_run_12345.npz",
+            chall_net,
+            promoted=False,
+            training={"timesteps": 250_000, "iterations": 100},
+        )
+
+        mgr = td.TrainingManager()
+        promoted = mgr._promote_to_champion(chall_path)
+        assert promoted.is_file()
+        backups = list((art_root / "backups").glob("backup_*/*.npz"))
+        assert len(backups) == 1, f"Expected previous champion backup in {art_root / 'backups'}"
+        from gpuhive.agent.artefact import sha256_file
+        assert sha256_file(backups[0]) != sha256_file(promoted)
+        if old_sha:
+            assert sha256_file(backups[0]) == old_sha
+    finally:
+        # Undo direct os.environ["GPUHIVE_POLICY"] assignment from _promote_to_champion
+        if orig_policy_env is None:
+            os.environ.pop("GPUHIVE_POLICY", None)
+        else:
+            os.environ["GPUHIVE_POLICY"] = orig_policy_env
