@@ -19,6 +19,13 @@ from gpuhive_runtime.cluster.protocol import TensorProtocol
 
 log = logging.getLogger("gpuhive.cluster.worker")
 
+
+def _safe_log(msg: str) -> None:
+    try:
+        print(msg, flush=True)
+    except OSError:
+        pass
+
 ALLOWED_REMOTE_BINS = {"python", "python3", "pytest", "gpuhive", "nvidia-smi", "nvcc", "make"}
 FORBIDDEN_SHELL_TOKENS = (";", "&&", "||", "|", "`", "$(", ">", "<", "\n", "\r")
 
@@ -187,7 +194,7 @@ class WorkerRequestHandler(BaseHTTPRequestHandler):
             decision_override = metadata.get("decision", None)
             host = socket.gethostname()
 
-            print(f"[+] [GPU Worker {host}] >>> Received compute slice for workload '{workload}' ({content_len / 1024:.1f} KB)...", flush=True)
+            _safe_log(f"[+] [GPU Worker {host}] >>> Received compute slice for workload '{workload}' ({content_len / 1024:.1f} KB)...")
 
             orch = get_default_orchestrator()
             orch._in_cluster_dispatch = True
@@ -245,7 +252,7 @@ class WorkerRequestHandler(BaseHTTPRequestHandler):
                 res = np.array(res)
 
             shape_desc = res.shape if res.shape else f"scalar={float(res):.4f}"
-            print(f"[+] [GPU Worker {host}] <<< Executed slice on local GPU in {t_exec:.2f} ms -> Returning {shape_desc} result.", flush=True)
+            _safe_log(f"[+] [GPU Worker {host}] <<< Executed slice on local GPU in {t_exec:.2f} ms -> Returning {shape_desc} result.")
 
             metrics["worker_total_latency_ms"] = t_exec
             metrics["worker_host"] = host
@@ -262,7 +269,7 @@ class WorkerRequestHandler(BaseHTTPRequestHandler):
         except Exception as exc:
             import traceback
             tb_str = traceback.format_exc()
-            print(f"[-] [GPU Worker {socket.gethostname()}] Error executing slice: {exc}\n{tb_str}", flush=True)
+            _safe_log(f"[-] [GPU Worker {socket.gethostname()}] Error executing slice: {exc}\n{tb_str}")
             err_bytes = json.dumps({"error": str(exc), "traceback": tb_str}).encode("utf-8")
             self.send_response(500)
             self.send_header("Content-Type", "application/json")

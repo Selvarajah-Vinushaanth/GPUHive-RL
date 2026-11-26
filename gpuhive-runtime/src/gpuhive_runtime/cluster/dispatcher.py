@@ -19,6 +19,14 @@ from gpuhive_runtime.cluster.protocol import TensorProtocol
 from gpuhive_runtime.cluster.manager import ClusterManager, ClusterNode
 
 
+def _safe_log(msg: str) -> None:
+    """Write console telemetry without crashing when daemon stdout/PTY is detached."""
+    try:
+        print(msg, flush=True)
+    except OSError:
+        pass
+
+
 class DistributedDispatcher:
     """Dispatches workload slices across multi-node cluster and merges the resulting tensors."""
 
@@ -166,9 +174,9 @@ class DistributedDispatcher:
             cur = end
 
         active_node_count = sum(1 for c in counts if c > 0)
-        print(f"\n[+] Multi-Node Dispatcher: Slicing '{workload}' across {active_node_count}/{num_nodes} active GPU nodes (RL-Split):")
+        _safe_log(f"\n[+] Multi-Node Dispatcher: Slicing '{workload}' across {active_node_count}/{num_nodes} active GPU nodes (RL-Split):")
         for i, n in enumerate(online_nodes):
-            print(f"    • Node {i} ({n.name} @ {n.host}): rows {slices[i][0]}..{slices[i][1]} ({shares[i]*100:.1f}% share)")
+            _safe_log(f"    • Node {i} ({n.name} @ {n.host}): rows {slices[i][0]}..{slices[i][1]} ({shares[i]*100:.1f}% share)")
 
         # Special handling for 2D Stencil: pad 1-row top/bottom halos and iterate per step
         # so seam rows match single-GPU numerical execution identically.
@@ -181,6 +189,7 @@ class DistributedDispatcher:
         t_dispatch_start = time.perf_counter()
         cur_primary = primary_arr
         node_latencies: Dict[str, float] = {}
+        node_metrics_by_idx: Dict[int, Dict[str, Any]] = {}
         worker_metrics_list: List[Dict[str, Any]] = []
         final_output: Any = None
 
@@ -325,6 +334,12 @@ class DistributedDispatcher:
                     results[idx] = res_tensor
                     if w_metrics and "error" not in w_metrics:
                         worker_metrics_list.append(w_metrics)
+                        prev = node_metrics_by_idx.get(idx)
+                        if prev is None:
+                            node_metrics_by_idx[idx] = dict(w_metrics)
+                        else:
+                            for k_acc in ("t_exec_ms", "t_comm_ms", "t_idle_ms", "worker_total_latency_ms", "wall_time_ms"):
+                                prev[k_acc] = float(prev.get(k_acc, 0.0) or 0.0) + float(w_metrics.get(k_acc, 0.0) or 0.0)
 
             # Mid-flight automatic failover & redistribution if any remote worker failed!
             if failed_remote_nodes:
@@ -333,10 +348,9 @@ class DistributedDispatcher:
                     fnode.ping_ms = 999.0
                     if fnode.name not in failed_nodes_accum:
                         failed_nodes_accum.append(fnode.name)
-                    print(
+                    _safe_log(
                         f"[!] Failover: Worker '{fnode.name}' ({fnode.host}:{fnode.port}) failed mid-flight ({ferr}). "
-                        f"Marking offline and redistributing workload...",
-                        flush=True,
+                        f"Marking offline and redistributing workload..."
                     )
                 self.cluster.invalidate_cache()
                 surviving = [n for n in self.cluster.nodes if n.online]
@@ -395,16 +409,49 @@ class DistributedDispatcher:
         for i in range(num_nodes):
             if counts[i] > 0:
                 n_name = online_nodes[i].name
-                print(f"    ✓ Node {i} ({n_name}): GPU compute finished in {node_latencies.get(n_name, 0.0):.2f} ms")
+                _safe_log(f"    ✓ Node {i} ({n_name}): GPU compute finished in {node_latencies.get(n_name, 0.0):.2f} ms")
 
         shape_desc = str(final_output.shape) if hasattr(final_output, "shape") else f"scalar={final_output:.4f}"
-        print(f"[+] Multi-Node Dispatcher: Gathered and merged results ({shape_desc}) via {merge_op.upper()}.\n")
+        _safe_log(f"[+] Multi-Node Dispatcher: Gathered and merged results ({shape_desc}) via {merge_op.upper()}.\n")
 
         t_total_ms = (time.perf_counter() - t_dispatch_start) * 1000.0
-        lat_vals = list(node_latencies.values())
-        avg_exec = float(np.mean(lat_vals)) if lat_vals else t_total_ms
-        t_idle = float(max(lat_vals) - min(lat_vals)) if len(lat_vals) > 1 else 0.0
-        comm_lat = max(0.0, float(t_total_ms - avg_exec))
+        lat_vals = [node_latencies.get(online_nodes[i].name, 0.0) for i in range(num_nodes) if counts[i] > 0]
+        max_node_wall = max(lat_vals) if lat_vals else t_total_ms
+        t_idle = float(max_node_wall - min(lat_vals)) if len(lat_vals) > 1 else 0.0
+
+        per_device_timeline: List[Dict[str, Any]] = []
+        comp_vals: List[float] = []
+        comm_vals: List[float] = []
+        for i in range(num_nodes):
+            if counts[i] <= 0:
+                continue
+            n_obj = online_nodes[i]
+            n_name = n_obj.name
+            n_wall = float(node_latencies.get(n_name, 0.0))
+            wm = node_metrics_by_idx.get(i, {})
+            gpu_comp = float(wm.get("t_exec_ms", 0.0) or 0.0)
+            gpu_h2d = float(wm.get("t_comm_ms", 0.0) or 0.0)
+            worker_wall = float(wm.get("worker_total_latency_ms", wm.get("wall_time_ms", n_wall)) or n_wall)
+            net_rpc_comm = max(0.0, n_wall - worker_wall) if not n_obj.is_local else max(0.0, n_wall - gpu_comp - gpu_h2d)
+            total_comm = gpu_h2d + net_rpc_comm
+            if not n_obj.is_local and gpu_comp <= 0.0:
+                total_comm = max(0.0, n_wall)
+            barrier_idle = max(0.0, max_node_wall - n_wall)
+            comp_vals.append(gpu_comp)
+            comm_vals.append(total_comm)
+            per_device_timeline.append({
+                "gpu_id": i,
+                "node": n_name,
+                "is_local": bool(n_obj.is_local),
+                "share_pct": round(shares[i] * 100.0, 1),
+                "compute_ms": round(gpu_comp, 3),
+                "comm_ms": round(total_comm, 3),
+                "idle_ms": round(barrier_idle, 3),
+                "total_ms": round(n_wall, 3),
+            })
+
+        real_compute_ms = float(max(comp_vals)) if comp_vals else 0.0
+        real_comm_ms = float(max(comm_vals)) if comm_vals else max(0.0, float(t_total_ms - real_compute_ms))
 
         cached_bin = next(
             (m.get("cached_binary") for m in worker_metrics_list if m.get("cached_binary")),
@@ -413,9 +460,10 @@ class DistributedDispatcher:
         metrics = {
             "t_total_ms": t_total_ms,
             "wall_time_ms": t_total_ms,
-            "t_exec_ms": avg_exec,
-            "t_comm_ms": comm_lat,
+            "t_exec_ms": real_compute_ms,
+            "t_comm_ms": real_comm_ms,
             "t_idle_ms": t_idle,
+            "per_device_timeline": per_device_timeline,
             "backend": "MULTI_NODE_DISTRIBUTED",
             "hardware_mode": "MULTI_NODE_DISTRIBUTED",
             "config_hash": decision.get("config_hash", "000000"),
@@ -509,9 +557,9 @@ class DistributedDispatcher:
             slices.append((cur, end))
             cur = end
 
-        print(f"\n[+] Multi-Node Dispatcher: Slicing custom kernel across {num_nodes} active GPU nodes (RL-Split):")
+        _safe_log(f"\n[+] Multi-Node Dispatcher: Slicing custom kernel across {num_nodes} active GPU nodes (RL-Split):")
         for i, n in enumerate(online_nodes):
-            print(f"    • Node {i} ({n.name} @ {n.host}): elements {slices[i][0]}..{slices[i][1]} ({shares[i]*100:.1f}% share)")
+            _safe_log(f"    • Node {i} ({n.name} @ {n.host}): elements {slices[i][0]}..{slices[i][1]} ({shares[i]*100:.1f}% share)")
 
         # 3. Pre-build node-specific inputs and serialized payloads upfront
         node_tasks: List[Dict[str, Any]] = []
@@ -617,6 +665,7 @@ class DistributedDispatcher:
             node_latencies[node.name] = (time.perf_counter() - node_t0) * 1000.0
             return idx, res, metrics
 
+        node_metrics_by_idx: Dict[int, Dict[str, Any]] = {}
         worker_metrics_list = []
         ordered_tasks = remote_tasks + local_tasks
 
@@ -633,9 +682,10 @@ class DistributedDispatcher:
                 results[idx] = res_tensor
                 if w_metrics and "error" not in w_metrics:
                     worker_metrics_list.append(w_metrics)
+                    node_metrics_by_idx[idx] = dict(w_metrics)
                     n_name = online_nodes[idx].name
                     lat = node_latencies.get(n_name, 0.0)
-                    print(f"    ✓ Node {idx} ({n_name}): custom kernel slice finished in {lat:.2f} ms")
+                    _safe_log(f"    ✓ Node {idx} ({n_name}): custom kernel slice finished in {lat:.2f} ms")
 
         if failed_remote_nodes:
             for fnode, ferr in failed_remote_nodes:
@@ -643,10 +693,9 @@ class DistributedDispatcher:
                 fnode.ping_ms = 999.0
                 if fnode.name not in failed_nodes_accum:
                     failed_nodes_accum.append(fnode.name)
-                print(
+                _safe_log(
                     f"[!] Failover (custom): Worker '{fnode.name}' ({fnode.host}:{fnode.port}) failed mid-flight ({ferr}). "
-                    f"Redistributing across surviving nodes...",
-                    flush=True,
+                    f"Redistributing across surviving nodes..."
                 )
             self.cluster.invalidate_cache()
             surviving = [n for n in self.cluster.nodes if n.online]
@@ -692,11 +741,40 @@ class DistributedDispatcher:
 
         valid_results = [r for r in results if r is not None and r.size > 0]
         final_output = np.concatenate(valid_results, axis=0) if valid_results else np.zeros(output_shape, dtype=primary_arr.dtype)
-        print(f"[+] Multi-Node Dispatcher: Gathered and merged results into {final_output.shape} array.\n")
+        _safe_log(f"[+] Multi-Node Dispatcher: Gathered and merged results into {final_output.shape} array.\n")
 
         t_total_ms = (time.perf_counter() - t_dispatch_start) * 1000.0
-        avg_exec = float(np.mean(list(node_latencies.values()))) if node_latencies else t_total_ms
-        comm_lat = max(0.0, float(t_total_ms - avg_exec))
+        lat_vals = [node_latencies.get(online_nodes[i].name, 0.0) for i in range(num_nodes) if counts[i] > 0]
+        max_node_wall = max(lat_vals) if lat_vals else t_total_ms
+        t_idle = float(max_node_wall - min(lat_vals)) if len(lat_vals) > 1 else 0.0
+        per_device_timeline: List[Dict[str, Any]] = []
+        comp_vals: List[float] = []
+        comm_vals: List[float] = []
+        for i in range(num_nodes):
+            if counts[i] <= 0:
+                continue
+            n_obj = online_nodes[i]
+            n_name = n_obj.name
+            n_wall = float(node_latencies.get(n_name, 0.0))
+            wm = node_metrics_by_idx.get(i, {})
+            gpu_comp = float(wm.get("t_exec_ms", 0.0) or 0.0)
+            gpu_comm = float(wm.get("t_comm_ms", 0.0) or 0.0) + (
+                max(0.0, n_wall - float(wm.get("worker_total_latency_ms", n_wall) or n_wall)) if not n_obj.is_local else 0.0
+            )
+            comp_vals.append(gpu_comp)
+            comm_vals.append(gpu_comm)
+            per_device_timeline.append({
+                "gpu_id": i,
+                "node": n_name,
+                "is_local": bool(n_obj.is_local),
+                "share_pct": round(shares[i] * 100.0, 1),
+                "compute_ms": round(gpu_comp, 3),
+                "comm_ms": round(gpu_comm, 3),
+                "idle_ms": round(max(0.0, max_node_wall - n_wall), 3),
+                "total_ms": round(n_wall, 3),
+            })
+        real_compute_ms = float(max(comp_vals)) if comp_vals else 0.0
+        real_comm_ms = float(max(comm_vals)) if comm_vals else max(0.0, float(t_total_ms - real_compute_ms))
 
         cached_bin = next(
             (m.get("cached_binary") for m in worker_metrics_list if m.get("cached_binary")),
@@ -706,8 +784,10 @@ class DistributedDispatcher:
         metrics = {
             "t_total_ms": t_total_ms,
             "wall_time_ms": t_total_ms,
-            "t_exec_ms": avg_exec,
-            "t_comm_ms": comm_lat,
+            "t_exec_ms": real_compute_ms,
+            "t_comm_ms": real_comm_ms,
+            "t_idle_ms": t_idle,
+            "per_device_timeline": per_device_timeline,
             "backend": "MULTI_NODE_DISTRIBUTED",
             "hardware_mode": "MULTI_NODE_DISTRIBUTED",
             "config_hash": decision.get("config_hash", "000000") if decision else "000000",

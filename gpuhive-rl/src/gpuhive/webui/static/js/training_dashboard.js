@@ -917,17 +917,21 @@ function renderExperimentComparison() {
 /* ==========================================================================
    POLICY PLAYGROUND (INFERENCE EVALUATION)
    ========================================================================== */
-async function testPolicyInference() {
+async function testPolicyInference(verifyHardware = false) {
   const task = document.getElementById("eval-task")?.value || "matmul";
   const size = parseInt(document.getElementById("eval-size")?.value || "2048", 10);
   const btn = document.getElementById("btn-eval");
-  if (btn) { btn.disabled = true; btn.textContent = "Evaluating…"; }
+  const btnVer = document.getElementById("btn-eval-verify");
+  if (btn) btn.disabled = true;
+  if (btnVer) btnVer.disabled = true;
+  if (verifyHardware && btnVer) btnVer.textContent = "Verifying on GPUs…";
+  else if (btn) btn.textContent = "Evaluating…";
 
   try {
     const res = await fetch("/api/test_policy", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ task, size })
+      body: JSON.stringify({ task, size, verify_hardware: Boolean(verifyHardware) })
     });
     const data = await res.json();
     if (!data.success || !data.result) {
@@ -954,6 +958,34 @@ async function testPolicyInference() {
       gateBadge.textContent = r.gate1_approved ? "Gate 1: Approved (Feasible)" : `Gate 1: Fallback (${r.gate1_reason || "Masked"})`;
     }
 
+    const hw = r.hardware_verification || {};
+    const hwBox = document.getElementById("eval-hw-verify-box");
+    const hwBadge = document.getElementById("eval-verify-badge");
+    if (hw.ran) {
+      if (hwBox) hwBox.style.display = "flex";
+      if (hwBadge) {
+        hwBadge.style.display = "inline-flex";
+        hwBadge.className = hw.parity_passed ? "pill pill-ok" : "pill pill-err";
+        hwBadge.textContent = hw.parity_passed ? "Hardware Parity Verified ✓" : "Hardware Check Error";
+      }
+      if (hw.error) {
+        setText("eval-hw-mode", `Error: ${hw.error}`);
+        setText("eval-hw-rl", "--");
+        setText("eval-hw-single", "--");
+        setText("eval-hw-equal", "--");
+        setText("eval-hw-parity", "Error");
+      } else {
+        setText("eval-hw-mode", `${hw.hardware_mode || "CUDA"} · ${hw.size_label || size}`);
+        setText("eval-hw-rl", `${hw.rl_ms} ms (${hw.speedup_vs_equal}x vs Equal)`);
+        setText("eval-hw-single", `${hw.single_ms} ms`);
+        setText("eval-hw-equal", `${hw.equal_ms} ms`);
+        setText("eval-hw-parity", hw.parity_passed ? `PASS (diff ≤ ${hw.max_abs_diff})` : `FAIL (${hw.max_abs_diff})`);
+      }
+    } else {
+      if (hwBox) hwBox.style.display = "none";
+      if (hwBadge) hwBadge.style.display = "none";
+    }
+
     const bar = document.getElementById("eval-dist-bar");
     if (bar && Array.isArray(r.work_distribution)) {
       const gpus = r.selected_gpus || [];
@@ -968,28 +1000,31 @@ async function testPolicyInference() {
     const noteEl = document.getElementById("eval-context-note");
     if (noteEl) {
       const polLabel = r.policy_name ? `${r.policy_name} (${r.policy_sha256 || "--"}, ${(r.policy_timesteps || 0).toLocaleString()} steps)` : "active policy";
+      const eqPred = r.pred_equal_ms ? ` vs Equal ${r.pred_equal_ms} ms` : "";
       const timePart = (r.single_ms || r.predicted_total_ms)
-        ? ` • CostModel: Single-GPU ${r.single_ms} ms vs Multi-GPU ${r.predicted_total_ms} ms`
+        ? ` • CostModel: Single ${r.single_ms} ms vs RL ${r.predicted_total_ms} ms${eqPred}`
         : "";
       const commPart = r.comm_path_reason ? `\nComm Path: ${r.comm_path_reason}` : "";
       noteEl.textContent = `Evaluated Policy: ${polLabel}${timePart}${commPart}`;
       noteEl.style.whiteSpace = "pre-line";
     }
 
+    const histSpeedup = hw.ran && !hw.error ? `${hw.speedup_vs_equal}x vs Eq (real)` : `${r.predicted_speedup}x (pred)`;
     inferenceHistory.unshift({
       time: new Date().toLocaleTimeString(),
       task: r.task,
       size: r.size,
       devices: devText,
       split: (r.work_distribution || []).map(s => `${Math.round(s * 100)}%`).join(" / "),
-      speedup: `${r.predicted_speedup}x`,
-      gate1: r.gate1_approved
+      speedup: histSpeedup,
+      gate1: hw.ran ? (r.gate1_approved && hw.parity_passed) : r.gate1_approved
     });
     renderInferenceHistory();
   } catch (err) {
     showBanner(`Inference error: ${err.message}`);
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = "Evaluate Policy"; }
+    if (btnVer) { btnVer.disabled = false; btnVer.textContent = "Evaluate & Verify on Real GPUs"; }
   }
 }
 

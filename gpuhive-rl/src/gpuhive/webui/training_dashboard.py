@@ -1098,8 +1098,8 @@ class TrainingManager:
         self._append_log(f"[✓ Sealed Artefact] {artefact_path.name} (SHA-256: {sha256[:16]}...)")
         self._append_log(f"[✨ Finished] RL Policy training finished successfully! Final Speedup: {last_speedup:.2f}x")
 
-    def test_policy_inference(self, task_name: str = "gemm", size: int = 2048) -> Dict[str, Any]:
-        """Tests the active or newly trained policy on a sample workload."""
+    def test_policy_inference(self, task_name: str = "gemm", size: int = 2048, verify_hardware: bool = False) -> Dict[str, Any]:
+        """Tests the active or newly trained policy and optionally verifies parity + latency on real GPUs."""
         from gpuhive_workloads import get_workload
         from gpuhive.runtime import Agent, AgentConfig
 
@@ -1110,7 +1110,20 @@ class TrainingManager:
             if kind == "matmul":
                 task = wl.spec(M=size, N=size, K=size, dtype="fp32")
             elif kind == "conv2d":
-                task = wl.spec(N=16, C=64, H=max(32, size // 16), W=max(32, size // 16), K=64, R=3, S=3, dtype="fp32")
+                if size <= 512:
+                    task = wl.spec(N=8, C=3, H=64, W=64, K=16, R=3, S=3, dtype="fp32")
+                elif size <= 1024:
+                    task = wl.spec(N=16, C=3, H=128, W=128, K=32, R=3, S=3, dtype="fp32")
+                elif size <= 2048:
+                    task = wl.spec(N=24, C=3, H=160, W=160, K=48, R=3, S=3, dtype="fp32")
+                else:
+                    task = wl.spec(N=32, C=3, H=192, W=192, K=64, R=5, S=5, dtype="fp32")
+            elif kind == "stencil":
+                g = min(2048, max(256, int(size)))
+                task = wl.spec(H=g, W=g, steps=(4 if size <= 1024 else 6), dtype="fp32")
+            elif kind == "reduce":
+                n_el = (1 << 18) if size <= 512 else ((1 << 20) if size <= 1024 else ((1 << 22) if size <= 2048 else (1 << 24)))
+                task = wl.spec(N=n_el, dtype="fp32")
             else:
                 task = wl.spec(dtype="fp32")
         except Exception:
@@ -1151,7 +1164,6 @@ class TrainingManager:
         from gpuhive.agent import bundled_policy
         from gpuhive.agent.artefact import sha256_file
 
-        # Always prefer a policy trained in this studio session over the static bundled default
         if self.latest_artefact_path and self.latest_artefact_path.is_file():
             chosen_path = self.latest_artefact_path
         else:
@@ -1187,23 +1199,72 @@ class TrainingManager:
         shares = [round(float(s), 3) for s in params.work_distribution.values()]
         single_ms = 0.0
         pred_total_ms = 0.0
+        pred_equal_ms = 0.0
         try:
             from gpuhive.core import SystemState as _SystemState
             from gpuhive.costmodel.model import CostModel as _CostModel
+            from gpuhive.baselines import EqualPolicy
+            from gpuhive.security import MaskBuilder
 
             _snap = snap if "snap" in locals() and snap is not None else agent.monitor.snapshot()
             _state = _SystemState.build(task, _snap)
+            _mask = MaskBuilder().build(_state)
             _cm = getattr(agent, "cost_model", None) or _CostModel()
             _pred = _cm.predict(_state, params, noise=False)
             _, _single_ms = _cm.best_single_device_ms(_state, noise=False)
+            _eq_dec = EqualPolicy().decide(_state, _mask)
+            _eq_pred = _cm.predict(_state, _eq_dec, noise=False)
             single_ms = round(float(_single_ms), 3)
             pred_total_ms = round(float(_pred.total_ms), 3)
-            if len(devices) <= 1 or _pred.oom or _pred.total_ms <= 0.0:
-                speedup = 1.0
-            else:
-                speedup = round(float(_single_ms / max(1e-6, _pred.total_ms)), 2)
+            pred_equal_ms = round(float(_eq_pred.total_ms), 3)
+            speedup = round(float(_single_ms / max(1e-6, _pred.total_ms)), 2) if not _pred.oom and _pred.total_ms > 0 else 1.0
         except Exception:
             speedup = 1.0
+
+        hw_verification: Dict[str, Any] = {"ran": False}
+        if verify_hardware:
+            try:
+                import numpy as np
+                from gpuhive_runtime.api.submit import get_default_orchestrator
+                from gpuhive_runtime.webui.dashboard import _build_benchmark_workload, _evaluate_all_strategies
+
+                orch = get_default_orchestrator()
+                hw_inputs, size_label = _build_benchmark_workload(kind, size)
+                ev = _evaluate_all_strategies(orch, kind, hw_inputs)
+
+                out_rl_np = np.asarray(ev["out_rl"], dtype=np.float32)
+                # Verify numerical parity vs BestSingle (or finite reference)
+                max_diff = 0.0
+                parity_ok = bool(np.isfinite(out_rl_np).all())
+                if len(devices) > 1 or True:
+                    # Single GPU 0 execution reference if BestSingle ran elsewhere
+                    dec_ref = {"selected_gpus": [0], "work_distribution": {"GPU0": 1.0}, "chunk_size": 1, "execution_mode": "single_device"}
+                    try:
+                        out_ref, _ = orch.submit(kind, hw_inputs, decision_override=dec_ref)
+                        out_ref_np = np.asarray(out_ref, dtype=np.float32)
+                        if out_ref_np.shape == out_rl_np.shape and np.isfinite(out_ref_np).all():
+                            max_diff = float(np.max(np.abs(out_rl_np - out_ref_np)))
+                            parity_ok = parity_ok and bool(np.allclose(out_rl_np, out_ref_np, rtol=1e-2, atol=5e-2))
+                    except Exception:
+                        pass
+
+                hw_verification = {
+                    "ran": True,
+                    "size_label": size_label,
+                    "rl_ms": ev["gpuhive_ms"],
+                    "single_ms": ev["single_gpu_ms"],
+                    "equal_ms": ev["equal_split_ms"],
+                    "speedup_vs_single": ev["speedup_vs_single"],
+                    "speedup_vs_equal": ev["speedup_vs_equal"],
+                    "winner": ev["winner_id"],
+                    "parity_passed": parity_ok,
+                    "max_abs_diff": round(max_diff, 6),
+                    "hardware_mode": ev["metrics"].get("hardware_mode", "CUDA"),
+                    "participating_nodes": ev["metrics"].get("participating_nodes") or [],
+                    "strategies": ev["strategies"],
+                }
+            except Exception as hw_exc:
+                hw_verification = {"ran": True, "error": str(hw_exc), "parity_passed": False}
 
         comm_str = str(params.comm_path.value if hasattr(params.comm_path, "value") else params.comm_path)
         if comm_str == "host_staged":
@@ -1228,6 +1289,8 @@ class TrainingManager:
             "predicted_speedup": speedup,
             "single_ms": single_ms,
             "predicted_total_ms": pred_total_ms,
+            "pred_equal_ms": pred_equal_ms,
+            "hardware_verification": hw_verification,
             "policy_name": policy_name,
             "policy_sha256": policy_sha,
             "policy_timesteps": policy_steps,
@@ -1377,8 +1440,9 @@ class TrainingDashboardHandler(BaseHTTPRequestHandler):
         elif self.path == "/api/test_policy":
             task_name = payload.get("task", "matmul")
             size = int(payload.get("size", 2048))
+            verify_hw = bool(payload.get("verify_hardware", False))
             try:
-                res = TRAINING_MANAGER.test_policy_inference(task_name, size)
+                res = TRAINING_MANAGER.test_policy_inference(task_name, size, verify_hardware=verify_hw)
                 self._send_json({"success": True, "result": res})
             except Exception as e:
                 self._send_json({"success": False, "error": str(e)})

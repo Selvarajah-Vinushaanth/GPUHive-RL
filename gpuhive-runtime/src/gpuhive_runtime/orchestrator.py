@@ -14,6 +14,7 @@ import sys
 import re
 import math
 import time
+import socket
 import hashlib
 import threading
 import traceback
@@ -186,6 +187,7 @@ class GPUHiveOrchestrator:
                     self._in_cluster_dispatch = True
                     try:
                         res, metrics = self.dispatcher.dispatch_workload(workload, prepared_inputs, dec)
+                        self._record_studio_telemetry(metrics)
                         return TensorAdapter.wrap_output(res, ctx), metrics
                     finally:
                         self._in_cluster_dispatch = False
@@ -287,6 +289,7 @@ class GPUHiveOrchestrator:
                             merge=merge,
                             decision=dec,
                         )
+                        self._record_studio_telemetry(metrics)
                         return TensorAdapter.wrap_output(res, ctx), metrics
                     finally:
                         self._in_cluster_dispatch = False
@@ -567,6 +570,51 @@ extern "C" int gpuhive_safe_entry_{safe_hash}(const float* in, float* out, int64
         metrics["llm_cache_hit"] = cache_hit
         return result, metrics
 
+    @staticmethod
+    def _record_studio_telemetry(metrics: Dict[str, Any]) -> None:
+        """Persist real execution metrics for Code Studio subprocesses when requested."""
+        log_path = os.environ.get("GPUHIVE_TELEMETRY_LOG", "").strip()
+        if not log_path:
+            return
+        try:
+            import json
+            p = Path(log_path)
+            entries = []
+            if p.is_file():
+                try:
+                    entries = json.loads(p.read_text(encoding="utf-8"))
+                    if not isinstance(entries, list):
+                        entries = []
+                except Exception:
+                    entries = []
+            dec = metrics.get("decision") or {}
+            compact = {
+                "wall_time_ms": float(metrics.get("wall_time_ms", metrics.get("t_total_ms", 0.0)) or 0.0),
+                "t_exec_ms": float(metrics.get("t_exec_ms", 0.0) or 0.0),
+                "t_comm_ms": float(metrics.get("t_comm_ms", 0.0) or 0.0),
+                "t_idle_ms": float(metrics.get("t_idle_ms", 0.0) or 0.0),
+                "hardware_mode": metrics.get("hardware_mode", metrics.get("backend", "LOCAL")),
+                "config_hash": metrics.get("config_hash", ""),
+                "security_gate2_passed": bool(metrics.get("security_gate2_passed", True)),
+                "decision": {
+                    "selected_gpus": list(dec.get("selected_gpus", [0])),
+                    "work_distribution": dict(dec.get("work_distribution", {})),
+                    "chunk_size": int(dec.get("chunk_size", 1) or 1),
+                    "comm_path": dec.get("comm_path", "none"),
+                    "execution_mode": dec.get("execution_mode", "single_device"),
+                    "decision_latency_ms": float(dec.get("decision_latency_ms", 0.0) or 0.0),
+                },
+                "participating_nodes": list(metrics.get("participating_nodes") or []),
+                "node_latencies_ms": dict(metrics.get("node_latencies_ms") or {}),
+                "per_device_timeline": list(metrics.get("per_device_timeline") or []),
+                "failover_triggered": bool(metrics.get("failover_triggered", False)),
+                "failed_nodes": list(metrics.get("failed_nodes") or []),
+            }
+            entries.append(compact)
+            p.write_text(json.dumps(entries), encoding="utf-8")
+        except Exception:
+            pass
+
     def _enrich_metrics(self, metrics: Dict[str, Any], decision: Dict[str, Any], cached_binary: Any) -> Dict[str, Any]:
         metrics["cached_binary"] = str(cached_binary)
         metrics["backend"] = self.backend_name
@@ -582,6 +630,30 @@ extern "C" int gpuhive_safe_entry_{safe_hash}(const float* in, float* out, int64
             metrics["t_total_ms"] = metrics["wall_time_ms"]
         elif "t_total_ms" in metrics and "wall_time_ms" not in metrics:
             metrics["wall_time_ms"] = metrics["t_total_ms"]
+        if not metrics.get("per_device_timeline"):
+            sel = list(decision.get("selected_gpus", [0]))
+            wd = decision.get("work_distribution", {}) or {}
+            tot = float(metrics.get("wall_time_ms", 0.0) or 0.0)
+            comp = float(metrics.get("t_exec_ms", 0.0) or 0.0)
+            comm = float(metrics.get("t_comm_ms", 0.0) or 0.0)
+            idle = float(metrics.get("t_idle_ms", 0.0) or 0.0)
+            tl = []
+            for gid in sel:
+                raw_s = wd.get(f"GPU{gid}", wd.get(str(gid), 1.0 / max(1, len(sel))))
+                spct = round(float(raw_s) * (100.0 if float(raw_s) <= 1.0 else 1.0), 1)
+                tl.append({
+                    "gpu_id": int(gid),
+                    "node": socket.gethostname() if hasattr(socket, "gethostname") else "local",
+                    "is_local": True,
+                    "share_pct": spct,
+                    "compute_ms": round(comp, 3),
+                    "comm_ms": round(comm, 3),
+                    "idle_ms": round(idle, 3),
+                    "total_ms": round(tot, 3),
+                })
+            metrics["per_device_timeline"] = tl
+        if not self._in_cluster_dispatch:
+            self._record_studio_telemetry(metrics)
         return metrics
 
     def _submit_matmul(
