@@ -832,6 +832,16 @@ class GPUHiveDashboardHandler(BaseHTTPRequestHandler):
                 verify_hardware=bool(payload.get("verify_hardware", False)),
             )
             self._send_json({"success": True, "result": res})
+        elif self.path == "/api/activate_policy":
+            from gpuhive.webui.training_dashboard import TRAINING_MANAGER
+            try:
+                res = TRAINING_MANAGER.activate_policy(
+                    exp_id=str(payload.get("id", "") or "").strip(),
+                    rel_path=str(payload.get("path", "") or "").strip(),
+                )
+                self._send_json({"success": True, "result": res})
+            except Exception as e:
+                self._send_json({"success": False, "error": str(e)}, status=400)
         else:
             self.send_error(404, "Endpoint not found")
 

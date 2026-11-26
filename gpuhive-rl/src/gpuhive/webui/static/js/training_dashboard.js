@@ -543,6 +543,8 @@ function updateStageCard(num, stageObj, metaFn) {
 async function startTraining() {
   const payload = {
     machine: document.getElementById("cfg-machine")?.value || "hetero-4",
+    init_mode: document.getElementById("cfg-init-mode")?.value || "warmstart",
+    save_mode: document.getElementById("cfg-save-mode")?.value || "safe_versioned",
     pretrain_steps: parseInt(document.getElementById("cfg-pretrain-steps")?.value || "4000", 10),
     envs: parseInt(document.getElementById("cfg-envs")?.value || "4", 10),
     lr: parseFloat(document.getElementById("cfg-lr")?.value || "0.0003"),
@@ -766,6 +768,7 @@ async function loadExperiments() {
             <th>Speedup</th>
             <th>Wall Time</th>
             <th>SHA-256 Seal</th>
+            <th>Model Control</th>
           </tr>
         </thead>
         <tbody>
@@ -776,6 +779,9 @@ async function loadExperiments() {
               : (exp.seal_verified === false
                   ? `<span class="pill pill-err" style="padding:1px 7px; font-size:10.5px;">Mismatch</span>`
                   : `<span class="pill pill-offline" style="padding:1px 7px; font-size:10.5px;">No Seal</span>`);
+            const actionBtn = exp.is_active
+              ? `<span class="pill pill-ok" style="padding:2px 8px; font-size:10.5px;">Active Champion</span>`
+              : `<button class="btn btn-sm" onclick="activateExperiment('${escHtml(exp.id)}', '${escHtml(exp.rel_path)}')" title="Backup current model and activate this checkpoint">Activate</button>`;
             return `
               <tr>
                 <td><input type="checkbox" ${checked} onchange="toggleExperimentCompare('${escHtml(exp.id)}', this.checked)" aria-label="Compare ${escHtml(exp.run_name)}"></td>
@@ -792,6 +798,7 @@ async function loadExperiments() {
                 <td class="mono" style="color:var(--green); font-weight:700;">${exp.final_speedup !== null && exp.final_speedup !== undefined ? `${Number(exp.final_speedup).toFixed(2)}x` : "--"}</td>
                 <td class="mono">${exp.wall_seconds ? `${exp.wall_seconds}s` : "--"}</td>
                 <td>${sealPill}</td>
+                <td>${actionBtn}</td>
               </tr>
             `;
           }).join("")}
@@ -823,6 +830,26 @@ function clearExperimentSelection() {
   selectedExperimentIds.clear();
   setText("exp-selected-pill", "0 selected for comparison");
   loadExperiments();
+}
+
+async function activateExperiment(expId, relPath) {
+  try {
+    const res = await fetch("/api/activate_policy", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: expId, path: relPath })
+    });
+    const data = await res.json();
+    if (!data.success) {
+      showBanner(`Activation failed: ${data.error || "Unknown error"}`);
+      return;
+    }
+    hideBanner();
+    await fetchInitialStatus();
+    await loadExperiments();
+  } catch (err) {
+    showBanner(`Activation error: ${err.message}`);
+  }
 }
 
 function renderExperimentComparison() {

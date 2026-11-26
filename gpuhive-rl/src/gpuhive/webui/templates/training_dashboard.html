@@ -269,6 +269,23 @@
 
                 <div class="form-grid">
                   <div class="field-group">
+                    <label class="field-label" for="cfg-init-mode">Model Initialization</label>
+                    <select id="cfg-init-mode" class="form-control">
+                      <option value="warmstart" selected>Continue from Active Champion (Recommended)</option>
+                      <option value="fresh">Train New Model from Scratch</option>
+                    </select>
+                  </div>
+                  <div class="field-group">
+                    <label class="field-label" for="cfg-save-mode">Production Model Protection</label>
+                    <select id="cfg-save-mode" class="form-control">
+                      <option value="safe_versioned" selected>Save Isolated Run (Protect Active Model)</option>
+                      <option value="promote_if_better">Backup + Auto-Promote Only if Beats Champion</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="form-grid">
+                  <div class="field-group">
                     <label class="field-label" for="cfg-pretrain-steps">Stage 2 Pretrain Timesteps</label>
                     <input type="number" id="cfg-pretrain-steps" class="form-control" value="4000" min="128" max="500000" step="256">
                   </div>
