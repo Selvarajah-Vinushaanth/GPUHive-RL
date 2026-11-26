@@ -120,7 +120,7 @@ def test_dashboard_run_scaling_sweep_all_workloads(dashboard_server):
 
 def test_dashboard_run_benchmark_all_workloads(dashboard_server):
     url = f"{dashboard_server}/api/run_benchmark"
-    for wl in ["matmul", "conv2d", "stencil", "reduce", "batched_infer"]:
+    for wl in ["matmul", "conv2d", "heavy_compute", "stencil", "reduce", "batched_infer"]:
         payload = {"workload": wl, "size": 256}
         req = urllib.request.Request(
             url,

@@ -68,6 +68,63 @@ def _build_benchmark_workload(workload: str, size: int) -> tuple[dict, str]:
         A = np.random.randn(sz, sz).astype(np.float32)
         B = np.random.randn(sz, sz).astype(np.float32)
         return {"A": A, "B": B}, f"{sz}×{sz}"
+    if wl in ("heavy_compute", "custom"):
+        if sz <= 256:
+            n_elems, iters = 131_072, 100
+        elif sz <= 512:
+            n_elems, iters = 1_000_000, 400
+        elif sz <= 1024:
+            n_elems, iters = 8_000_000, 1_000
+        elif sz <= 2048:
+            n_elems, iters = 16_000_000, 80_000
+        elif sz <= 4096:
+            n_elems, iters = 32_000_000, 200_000
+        elif sz <= 5632:
+            n_elems, iters = 36_000_000, 220_000
+        elif sz <= 8192:
+            n_elems, iters = 40_000_000, 250_000
+        elif sz <= 16384:
+            n_elems, iters = 44_000_000, 280_000
+        else:
+            n_elems, iters = 48_000_000, 320_000
+        kernel_src = f"""
+#if defined(__CUDACC__) || defined(USE_CUDA)
+__global__ void heavy_compute_bench(const float* in, float* out, int64_t n) {{
+    int64_t idx = (int64_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (idx < n) {{
+        float x = in[idx];
+        for (int k = 0; k < {iters}; ++k) {{
+            x = sinf(x) * cosf(x) + 0.5f;
+        }}
+        out[idx] = x;
+    }}
+}}
+extern "C" void my_custom_kernel(const float* d_in, float* d_out, int64_t n) {{
+    int threads = 256;
+    int blocks = (int)((n + threads - 1) / threads);
+    heavy_compute_bench<<<blocks, threads>>>(d_in, d_out, n);
+}}
+#else
+extern "C" void my_custom_kernel(const float* in, float* out, int64_t n) {{
+    for (int64_t idx = 0; idx < n; ++idx) {{
+        float x = in[idx];
+        for (int k = 0; k < {min(iters, 500)}; ++k) {{
+            x = x * 1.0001f + 0.0001f;
+        }}
+        out[idx] = x;
+    }}
+}}
+#endif
+"""
+        arr = np.linspace(0.1, 1.0, n_elems, dtype=np.float32)
+        lbl_m = f"{n_elems // 1_000_000}M" if n_elems >= 1_000_000 else f"{n_elems // 1024}K"
+        return {
+            "in": arr,
+            "_custom_kernel": kernel_src,
+            "_custom_shape": (n_elems,),
+            "_custom_iters": iters,
+        }, f"{lbl_m}×{iters // 1000 if iters >= 1000 else iters}{'k' if iters >= 1000 else ''}"
+
     if wl in ("conv2d", "convolution"):
         if sz <= 512:
             batch_c, in_h, k_out, k_sz = 8, 64, 16, 3
@@ -75,13 +132,21 @@ def _build_benchmark_workload(workload: str, size: int) -> tuple[dict, str]:
             batch_c, in_h, k_out, k_sz = 16, 128, 32, 3
         elif sz <= 2048:
             batch_c, in_h, k_out, k_sz = 24, 160, 48, 3
-        else:
+        elif sz <= 4096:
             batch_c, in_h, k_out, k_sz = 32, 192, 64, 5
+        elif sz <= 5632:
+            batch_c, in_h, k_out, k_sz = 40, 192, 64, 5
+        elif sz <= 8192:
+            batch_c, in_h, k_out, k_sz = 48, 192, 64, 5
+        elif sz <= 16384:
+            batch_c, in_h, k_out, k_sz = 64, 192, 64, 5
+        else:
+            batch_c, in_h, k_out, k_sz = 80, 192, 64, 5
         in_feat = np.random.randn(batch_c, in_h, in_h, 3).astype(np.float32)
         filter_t = np.random.randn(k_sz, k_sz, 3, k_out).astype(np.float32)
         return {"input": in_feat, "filter": filter_t}, f"{batch_c}×{in_h}×{k_out}"
     if wl in ("stencil", "stencil2d"):
-        grid_sz = min(2048, sz)
+        grid_sz = 4096 if sz >= 16384 else min(2048, sz)
         iters = 4 if sz <= 1024 else 6
         grid = np.random.randn(grid_sz, grid_sz).astype(np.float32)
         return {"input": grid, "grid": grid, "iterations": iters}, f"{grid_sz}×{grid_sz} ({iters}s)"
@@ -92,14 +157,18 @@ def _build_benchmark_workload(workload: str, size: int) -> tuple[dict, str]:
             n_elems = 1 << 20
         elif sz <= 2048:
             n_elems = 1 << 22
-        else:
+        elif sz <= 8192:
             n_elems = 1 << 24
+        elif sz <= 16384:
+            n_elems = 1 << 25
+        else:
+            n_elems = 1 << 26
         arr = np.random.randn(n_elems).astype(np.float32)
         lbl = f"{n_elems // (1024 * 1024)}M" if n_elems >= (1024 * 1024) else f"{n_elems // 1024}K"
         return {"input": arr, "op": "sum"}, lbl
 
     # batched_infer
-    batch = max(128, min(4096, sz))
+    batch = max(128, min(16384 if sz >= 16384 else 4096, sz))
     hidden = min(1024, max(128, sz // 2))
     x = np.random.randn(batch, hidden).astype(np.float32)
     w = np.random.randn(hidden, hidden).astype(np.float32)
@@ -124,7 +193,39 @@ def _evaluate_all_strategies(orch, workload: str, benchmark_inputs: dict) -> Dic
 
     _ensure_cuda_warmed(orch)
 
-    out_rl, metrics = orch.submit(workload, benchmark_inputs)
+    wl_lower = workload.lower().strip()
+    is_custom_heavy = wl_lower in ("heavy_compute", "custom") and "_custom_kernel" in benchmark_inputs
+
+    def _run_bench(decision_override=None):
+        if is_custom_heavy:
+            return orch.submit_custom(
+                benchmark_inputs["_custom_kernel"],
+                {"in": benchmark_inputs["in"]},
+                benchmark_inputs["_custom_shape"],
+                decision_override=decision_override,
+            )
+        return orch.submit(workload, benchmark_inputs, decision_override=decision_override)
+
+    if is_custom_heavy:
+        try:
+            # Exclude one-time nvcc JIT build from strategy latency comparisons
+            orch.submit_custom(
+                benchmark_inputs["_custom_kernel"],
+                {"in": benchmark_inputs["in"][:min(1024, len(benchmark_inputs["in"]))]},
+                (min(1024, len(benchmark_inputs["in"])),),
+                decision_override={"selected_gpus": [0], "work_distribution": {"GPU0": 1.0}, "chunk_size": 1, "execution_mode": "single_device"},
+            )
+        except Exception:
+            pass
+
+    out_rl, metrics = _run_bench()
+    ref_np = np.asarray(out_rl)
+    ref_shape = list(ref_np.shape) if len(ref_np.shape) > 0 else [1]
+    ref_stride = max(1, ref_np.size // 65536) if ref_np.size > 4_000_000 else 1
+    ref_sample = np.asarray(ref_np.ravel()[::ref_stride], dtype=np.float32).copy()
+    del out_rl, ref_np
+    import gc
+    gc.collect()
     compute_ms = round(float(metrics.get("t_exec_ms", 0.0) or 0.0), 3)
     comm_ms = round(float(metrics.get("t_comm_ms", 0.0) or 0.0), 3)
     idle_ms = round(float(metrics.get("t_idle_ms", 0.0) or 0.0), 3)
@@ -139,21 +240,32 @@ def _evaluate_all_strategies(orch, workload: str, benchmark_inputs: dict) -> Dic
     if is_multi:
         orch.cluster.probe_cluster()
 
-    d0, d1, d2, extra_dims, merge_mode, halo = orch._extract_workload_dims(workload.lower(), benchmark_inputs)
+    if is_custom_heavy:
+        extra_dims = {"N": int(benchmark_inputs["in"].size)}
+        merge_mode, halo = "concat", 0
+        spec_iters = int(benchmark_inputs.get("_custom_iters", 1))
+        spec_attrs = {"flops_per_element": 5.0}
+    else:
+        _, _, _, extra_dims, merge_mode, halo = orch._extract_workload_dims(wl_lower, benchmark_inputs)
+        spec_iters = 1
+        spec_attrs = {}
     kmap = {
         "matmul": KernelClass.MATMUL, "gemm": KernelClass.MATMUL,
         "conv2d": KernelClass.CONV2D, "convolution": KernelClass.CONV2D,
+        "heavy_compute": KernelClass.CUSTOM, "custom": KernelClass.CUSTOM,
         "stencil": KernelClass.STENCIL, "stencil2d": KernelClass.STENCIL,
         "reduce": KernelClass.REDUCE, "reduction": KernelClass.REDUCE,
         "batched_infer": KernelClass.BATCHED_INFER,
     }
     spec = TaskSpec(
-        kind=kmap.get(workload.lower(), KernelClass.MATMUL),
+        kind=kmap.get(wl_lower, KernelClass.MATMUL),
         dims=extra_dims,
         dtype="fp32",
         divisible_dim=0,
         merge=merge_mode,
         halo=halo,
+        iterations=spec_iters,
+        attrs=spec_attrs,
     )
     val_obj = SecurityValidator(cost_model=CostModel())
     mask_builder = MaskBuilder()
@@ -170,15 +282,15 @@ def _evaluate_all_strategies(orch, workload: str, benchmark_inputs: dict) -> Dic
         g_tup = tuple(int(g) for g in d_dict.get("selected_gpus", [0]))
         wd = d_dict.get("work_distribution", {}) or {}
         w_tup = tuple((k, round(float(v), 3)) for k, v in sorted(wd.items()))
-        return f"{g_tup}|{w_tup}|{d_dict.get('chunk_size', 1)}|{d_dict.get('execution_mode', 'single_device')}"
+        return f"{g_tup}|{w_tup}|{d_dict.get('chunk_size', 1)}|{d_dict.get('execution_mode', 'single_device')}|{d_dict.get('comm_path', 'auto')}"
 
-    def _check_parity(arr_a, arr_b) -> bool:
+    def _check_parity(arr_b) -> bool:
         try:
-            a_np = np.asarray(arr_a, dtype=np.float32)
-            b_np = np.asarray(arr_b, dtype=np.float32)
-            if a_np.shape != b_np.shape:
+            b_np = np.asarray(arr_b)
+            if list(b_np.shape) != ref_shape and (len(b_np.shape) > 0 or ref_shape != [1]):
                 return False
-            return bool(np.isfinite(b_np).all() and np.allclose(a_np, b_np, rtol=1e-2, atol=5e-2))
+            b_sub = np.asarray(b_np.ravel()[::ref_stride], dtype=np.float32)
+            return bool(b_sub.shape == ref_sample.shape and np.isfinite(b_sub).all() and np.allclose(ref_sample, b_sub, rtol=1e-2, atol=5e-2))
         except Exception:
             return False
 
@@ -217,7 +329,7 @@ def _evaluate_all_strategies(orch, workload: str, benchmark_inputs: dict) -> Dic
                 cached = exec_cache[sig]
                 measured_map[b_id] = dict(cached, dec=b_dict)
             else:
-                b_out, b_metrics = orch.submit(workload, benchmark_inputs, decision_override=b_dict)
+                b_out, b_metrics = _run_bench(decision_override=b_dict)
                 ms_val = round(max(0.001, float(b_metrics.get("wall_time_ms", b_metrics.get("t_total_ms", 0.0)) or 0.0)), 3)
                 rec = {
                     "ms": ms_val,
@@ -226,11 +338,13 @@ def _evaluate_all_strategies(orch, workload: str, benchmark_inputs: dict) -> Dic
                     "idle_ms": round(float(b_metrics.get("t_idle_ms", 0.0) or 0.0), 3),
                     "feasible": True,
                     "err": "",
-                    "verified": _check_parity(out_rl, b_out),
+                    "verified": _check_parity(b_out),
                     "hardware_mode": b_metrics.get("hardware_mode", "LOCAL"),
                 }
                 exec_cache[sig] = rec
                 measured_map[b_id] = dict(rec, dec=b_dict)
+                del b_out
+                gc.collect()
         except Exception as b_exc:
             measured_map[b_id] = {
                 "ms": None, "compute_ms": None, "comm_ms": None, "idle_ms": None,
@@ -299,7 +413,10 @@ def _evaluate_all_strategies(orch, workload: str, benchmark_inputs: dict) -> Dic
         c["winner"] = (c["id"] == winner_id)
 
     return {
-        "out_rl": out_rl,
+        "out_rl": None,
+        "out_sample": ref_sample,
+        "out_stride": ref_stride,
+        "out_shape": ref_shape,
         "metrics": metrics,
         "decision": decision,
         "gpuhive_ms": gpuhive_ms,
@@ -314,6 +431,30 @@ def _evaluate_all_strategies(orch, workload: str, benchmark_inputs: dict) -> Dic
         "strategies": raw_cards,
         "measured_map": measured_map,
     }
+
+
+def _check_host_mem_safe(workload: str, size: int) -> tuple[bool, str]:
+    """Prevents Linux OOM-kill when a sweep step exceeds host MemAvailable."""
+    wl = workload.lower().strip()
+    if wl not in ("matmul", "gemm"):
+        return True, ""
+    # Account for inputs (2x), per-worker serialized RPC copies (B replicated), and merged output (~8x S^2*4 bytes)
+    est_bytes = int(32 * int(size) * int(size) + 1.5 * (1024 ** 3))
+    avail_bytes = 0
+    try:
+        with open("/proc/meminfo", "r", encoding="utf-8") as mf:
+            for line in mf:
+                if line.startswith("MemAvailable:"):
+                    avail_bytes = int(line.split()[1]) * 1024
+                    break
+    except Exception:
+        return True, ""
+    if avail_bytes > 0 and est_bytes > int(avail_bytes * 0.85):
+        return False, (
+            f"Host RAM guard: {wl} {size}x{size} needs ~{est_bytes / (1024**3):.1f} GiB peak "
+            f"(only {avail_bytes / (1024**3):.1f} GiB host MemAvailable)."
+        )
+    return True, ""
 
 
 def _record_execution(entry: Dict[str, Any]) -> None:
@@ -1245,11 +1386,15 @@ class GPUHiveDashboardHandler(BaseHTTPRequestHandler):
         from gpuhive_runtime.api.submit import get_default_orchestrator
 
         try:
+            mem_ok, mem_msg = _check_host_mem_safe(workload, size)
+            if not mem_ok:
+                self._send_json({"error": mem_msg}, status=400)
+                return
             orch = get_default_orchestrator()
             benchmark_inputs, size_label = _build_benchmark_workload(workload, size)
             ev = _evaluate_all_strategies(orch, workload, benchmark_inputs)
 
-            out = ev["out_rl"]
+            out_shape = ev.get("out_shape") or [1]
             metrics = ev["metrics"]
             decision = ev["decision"]
             gpuhive_ms = ev["gpuhive_ms"]
@@ -1283,7 +1428,6 @@ class GPUHiveDashboardHandler(BaseHTTPRequestHandler):
                 "failed_nodes": failed_nodes,
             })
 
-            out_shape = list(out.shape) if hasattr(out, "shape") and len(out.shape) > 0 else [1]
             self._send_json({
                 "workload": workload,
                 "size": size,
@@ -1300,6 +1444,8 @@ class GPUHiveDashboardHandler(BaseHTTPRequestHandler):
                 "hardware_mode": metrics.get("hardware_mode", "SINGLE_NODE"),
                 "participating_nodes": metrics.get("participating_nodes"),
                 "node_latencies_ms": metrics.get("node_latencies_ms", {}),
+                "node_shares": metrics.get("node_shares", {}),
+                "node_roles": metrics.get("node_roles", {}),
                 "node_count": metrics.get("node_count", 1),
                 "failover_triggered": failover_triggered,
                 "failed_nodes": failed_nodes,
@@ -1415,7 +1561,7 @@ extern "C" void my_custom_kernel(const float* in, float* out, int64_t n) {
         """Executes dimension sweeps across all 6 strategies on real hardware with research summary metrics."""
         import math
         workload = payload.get("workload", "matmul").lower()
-        sizes = payload.get("sizes", [512, 1024, 2048, 4096])
+        sizes = payload.get("sizes", [512, 1024, 2048, 4096, 5632, 8192, 16384, 32768])
 
         try:
             from gpuhive_runtime.api.submit import get_default_orchestrator
@@ -1427,7 +1573,12 @@ extern "C" void my_custom_kernel(const float* in, float* out, int64_t n) {
 
             for sz in sizes:
                 try:
+                    import gc
                     sz_int = int(sz)
+                    mem_ok, mem_msg = _check_host_mem_safe(workload, sz_int)
+                    if not mem_ok:
+                        print(f"[Sweep Skip] {mem_msg}", flush=True)
+                        continue
                     task_inputs, label = _build_benchmark_workload(workload, sz_int)
                     ev = _evaluate_all_strategies(orch, workload, task_inputs)
 
@@ -1456,6 +1607,8 @@ extern "C" void my_custom_kernel(const float* in, float* out, int64_t n) {
                         else:
                             oom_counts[sid] += 1
                     results.append(row)
+                    del task_inputs, ev
+                    gc.collect()
                 except Exception:
                     import traceback
                     traceback.print_exc()

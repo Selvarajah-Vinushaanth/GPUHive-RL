@@ -176,6 +176,35 @@ class NearOptimalTeacher:
                 cand_paths.append(CommPath.HOST_STAGED)
 
             init_shares = analytic_divisible_load_shares(state, subset, include_transfer=True)
+            # Clamp shares against each device's VRAM slack so fast low-VRAM GPUs
+            # (e.g., local GPU 0 sharing with remote workers) still contribute a
+            # feasible slice instead of overflowing on iteration 0.
+            caps = np.ones(len(subset), dtype=float)
+            task = state.task
+            div_in = max(0.0, float(task.data_bytes - task.replicated_bytes))
+            out_scale = 0.0 if task.merge.is_reduction else float(task.output_bytes)
+            out_fixed = float(task.output_bytes) if task.merge.is_reduction else 0.0
+            halo_b = (
+                2.0 * task.halo * (task.data_bytes / max(1, task.split_extent))
+                if task.halo > 0 and task.split_extent > 0
+                else 0.0
+            )
+            reserve = self.cost_model.params.oom_reserve
+            per_unit = div_in + out_scale
+            if per_unit > 0:
+                for idx_s, g in enumerate(subset):
+                    avail = state.snapshot.device(g).free_mem_bytes * (1.0 - reserve)
+                    rem = avail - float(task.replicated_bytes) - out_fixed - halo_b
+                    caps[idx_s] = max(0.0, min(1.0, rem / per_unit))
+            if caps.sum() >= 1.0 - 1e-6 and np.any(init_shares > caps + 1e-6):
+                # Water-fill shares within per-device VRAM caps (with Gate-1 margin).
+                capped = np.minimum(init_shares, caps * 0.92)
+                rem_share = 1.0 - float(capped.sum())
+                slack = np.maximum(0.0, caps * 0.92 - capped)
+                if rem_share > 1e-6 and slack.sum() > 0:
+                    capped += rem_share * (slack / slack.sum())
+                if capped.sum() > 0:
+                    init_shares = capped / capped.sum()
             for comm in cand_paths:
                 for chunk in allowed_chunks:
                     mode = ExecutionMode.DATA_PARALLEL if chunk == 1 else ExecutionMode.HYBRID_CHUNKED

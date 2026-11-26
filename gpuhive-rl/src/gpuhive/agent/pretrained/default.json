@@ -37,94 +37,12 @@
   "training": {
     "timesteps": 256128,
     "iterations": 508,
-    "run_name": "gpuhive-rl-v1-release",
-    "stage": "stage3-hardware-finetuned",
-    "version": "ppo-v1-release-256128"
+    "run_name": "gpuhive-rl-v1-calibrated",
+    "stage": "stage3-calibrated"
   },
   "n_parameters": 101219,
-  "saved_at": 1795631669.2421806,
+  "saved_at": 1795714433.3496299,
   "host": "csetuf01",
   "numpy": "2.5.3",
-  "promoted": true,
-  "pipeline": {
-    "out_dir": "/home/cse_g1/GPUHive-RL/experiments/release_v1",
-    "run_name": "trained_policy",
-    "seed": 2026,
-    "clone": false,
-    "clone_samples": 4096,
-    "clone_epochs": 15,
-    "clone_entropy_coef": 0.02,
-    "pretrain_steps": 256000,
-    "pretrain_machine": "hetero-4",
-    "pretrain_machines": [
-      "hetero-4",
-      "hetero-4",
-      "hetero-4",
-      "cluster-fleet-3node",
-      "cluster-fleet-3node",
-      "uni-server-2gpu-induced",
-      "cluster-2x2",
-      "hetero-4-nvlink"
-    ],
-    "pretrain_envs": 8,
-    "domain_randomise": true,
-    "finetune_steps": 256,
-    "finetune_machine": "auto",
-    "finetune_backend": "auto",
-    "finetune_envs": 1,
-    "finetune_lr": 5e-05,
-    "ppo": {
-      "n_steps": 64,
-      "n_envs": 8,
-      "epochs": 4,
-      "batch_size": 256,
-      "lr": 8e-05,
-      "lr_final": 1.5e-05,
-      "gamma": 0.8,
-      "gae_lambda": 0.95,
-      "clip_range": 0.15,
-      "clip_range_final": 0.05,
-      "value_coef": 0.5,
-      "max_grad_norm": 0.5,
-      "target_kl": 0.15,
-      "normalise_advantages": true,
-      "seed": 2026
-    },
-    "reward": {
-      "w_speed": 1.2,
-      "w_comm": 0.25,
-      "w_idle": 0.35,
-      "w_regression": 1.4,
-      "w_failure": 12.0,
-      "use_speed": true,
-      "use_comm": true,
-      "use_idle": true,
-      "use_regression": true,
-      "use_failure": true,
-      "speed_clip": 3.0,
-      "device_cost": 0.015,
-      "cache_bonus": 0.0
-    },
-    "policy": {
-      "hidden": [
-        192,
-        192
-      ],
-      "activation": "tanh",
-      "obs_dim": 298,
-      "max_devices": 8,
-      "entropy_participation": 0.003,
-      "entropy_allocation": 0.001,
-      "entropy_discrete": 0.002,
-      "participation_bias": 0.25,
-      "allocation_bias": 0.5413
-    },
-    "classes": [],
-    "ablate": [],
-    "episode_length": 32,
-    "algorithm": "ppo",
-    "eval_every": 0,
-    "verify": false,
-    "publish_latest": true
-  }
+  "promoted": true
 }

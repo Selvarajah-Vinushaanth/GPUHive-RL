@@ -512,6 +512,7 @@
                   <select id="bench-workload" class="form-select" style="min-width:210px;">
                     <option value="matmul">Matrix Multiplication (GEMM)</option>
                     <option value="conv2d">2D Convolution (Conv2D)</option>
+                    <option value="heavy_compute">Heavy Compute Kernel (3-GPU Split)</option>
                     <option value="stencil">2D Stencil Heat Diffusion</option>
                     <option value="reduce">Parallel Tensor Reduction</option>
                     <option value="batched_infer">Batched MLP Inference</option>
@@ -525,6 +526,10 @@
                     <option value="2048">2048</option>
                     <option value="4096">4096</option>
                     <option value="5632">5632 (Heavy)</option>
+                    <option value="6144">6144</option>
+                    <option value="8192">8192 (Max)</option>
+                    <option value="16384">16384 (XL)</option>
+                    <option value="32768">32768 (XXL)</option>
                   </select>
                 </div>
                 <button class="btn btn-primary" id="bench-run-btn" onclick="runBenchmark()">Run Benchmark</button>
@@ -534,7 +539,7 @@
 
               <div id="benchmark-empty" class="empty-state" style="border:1px dashed var(--border-strong); border-radius:var(--radius-md);">
                 <div class="empty-state-title">Ready to benchmark real hardware</div>
-                <div class="empty-state-desc">Choose a workload and dimension above, then click <strong>Run Benchmark</strong> for a 6-strategy real hardware comparison or <strong>Run Scaling Sweep</strong> across [512, 1024, 2048, 4096].</div>
+                <div class="empty-state-desc">Choose a workload and dimension above, then click <strong>Run Benchmark</strong> for a 6-strategy real hardware comparison or <strong>Run Scaling Sweep</strong> across [512, 1024, 2048, 4096, 5632, 8192, 16384, 32768].</div>
               </div>
 
               <!-- SINGLE BENCHMARK RESULTS -->

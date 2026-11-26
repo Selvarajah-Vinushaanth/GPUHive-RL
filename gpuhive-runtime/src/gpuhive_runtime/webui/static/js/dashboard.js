@@ -446,18 +446,18 @@ function renderTopologySvg(data) {
   const nodes = (data.cluster && Array.isArray(data.cluster.nodes) && data.cluster.nodes.length)
     ? data.cluster.nodes
     : [{
-        id: 0,
-        name: "local-host",
-        host: "127.0.0.1",
-        port: 8080,
-        is_local: true,
-        role: "Master",
-        online: true,
-        state: "connected",
-        ping_ms: 0.0,
-        network_gbps: 12.0,
-        gpus: data.devices || []
-      }];
+      id: 0,
+      name: "local-host",
+      host: "127.0.0.1",
+      port: 8080,
+      is_local: true,
+      role: "Master",
+      online: true,
+      state: "connected",
+      ping_ms: 0.0,
+      network_gbps: 12.0,
+      gpus: data.devices || []
+    }];
 
   const master = nodes.find(n => n.is_local) || nodes[0];
   const workers = nodes.filter(n => n !== master);
@@ -470,18 +470,19 @@ function renderTopologySvg(data) {
   // Resolve latest work distribution shares if available
   const sharesByGpu = (lastDecision && lastDecision.work_distribution) || {};
 
-  const getShareForIdx = (idx) => {
-    const key = `GPU${idx}`;
+  const getShareForNode = (nodeObj, fallbackIdx) => {
+    const gpuIdx = (nodeObj && nodeObj.id !== undefined) ? nodeObj.id : fallbackIdx;
+    const key = `GPU${gpuIdx}`;
     if (sharesByGpu[key] !== undefined) {
       const v = Number(sharesByGpu[key]);
-      return Number.isFinite(v) ? `${Math.round(v <= 1 ? v * 100 : v)}%` : null;
+      return Number.isFinite(v) ? `${(Math.round((v <= 1 ? v * 100 : v) * 10) / 10).toFixed(1)}%` : null;
     }
     return null;
   };
 
   const masterMeta = stateMeta(master.state || (master.online ? "connected" : "offline"));
   const masterGpu = (master.gpus && master.gpus[0]) || null;
-  const masterShare = getShareForIdx(0);
+  const masterShare = getShareForNode(master, 0);
 
   let linksSvg = "";
   let workersSvg = "";
@@ -504,7 +505,7 @@ function renderTopologySvg(data) {
       const endY = wy + wH / 2;
       const midX = (startX + endX) / 2;
       const dash = w.online ? "" : 'stroke-dasharray="6,5"';
-      const shareStr = w.online ? getShareForIdx(idx + 1) : null;
+      const shareStr = w.online ? getShareForNode(w, idx + 1) : null;
       const linkLabel = w.online
         ? `${w.ping_ms ?? "--"} ms • ${w.network_gbps || 1} Gbps${shareStr ? ` • ${shareStr}` : ""}`
         : (w.state === "failed" ? "FAILOVER REDISTRIBUTED" : "UNREACHABLE");
@@ -576,18 +577,18 @@ function renderFleetCards(data) {
   const nodes = (data.cluster && Array.isArray(data.cluster.nodes) && data.cluster.nodes.length)
     ? data.cluster.nodes
     : [{
-        id: 0,
-        name: "local-host",
-        host: "127.0.0.1",
-        port: 8080,
-        is_local: true,
-        role: "Master",
-        online: true,
-        state: "connected",
-        ping_ms: 0.0,
-        network_gbps: 12.0,
-        gpus: data.devices || []
-      }];
+      id: 0,
+      name: "local-host",
+      host: "127.0.0.1",
+      port: 8080,
+      is_local: true,
+      role: "Master",
+      online: true,
+      state: "connected",
+      ping_ms: 0.0,
+      network_gbps: 12.0,
+      gpus: data.devices || []
+    }];
 
   container.innerHTML = nodes.map(node => {
     const st = node.state || (node.online ? "connected" : "offline");
@@ -664,6 +665,26 @@ function renderFleetCards(data) {
 /* ==========================================================================
    RL ALLOCATION DECISION PANEL & RECENT EXECUTIONS
    ========================================================================== */
+function normalizeSharesTo100(rawEntries) {
+  // Largest-remainder rounding in tenths of a percent so displayed shares always sum to 100.0%
+  if (!rawEntries.length) return {};
+  const scaled = rawEntries.map(([k, v]) => {
+    const val = Number(v);
+    const pct = Number.isFinite(val) ? (val <= 1.0 ? val * 100.0 : val) : 0.0;
+    return { k, exact: Math.max(0.0, pct * 10.0) };
+  });
+  const total = scaled.reduce((s, x) => s + x.exact, 0);
+  if (total <= 0) return {};
+  const normalized = scaled.map(x => ({ k: x.k, exact: (x.exact / total) * 1000.0 }));
+  const floored = normalized.map(x => ({ k: x.k, tenths: Math.floor(x.exact), rem: x.exact - Math.floor(x.exact) }));
+  const rem = 1000 - floored.reduce((s, x) => s + x.tenths, 0);
+  const byRem = [...floored].sort((a, b) => b.rem - a.rem);
+  for (let i = 0; i < rem && i < byRem.length; i++) byRem[i].tenths += 1;
+  const out = {};
+  floored.forEach(x => { out[x.k] = (x.tenths / 10.0).toFixed(1); });
+  return out;
+}
+
 function renderRlDecisionPanel(decision, meta = {}) {
   const panel = document.getElementById("rl-decision-panel");
   if (!panel || !decision) return;
@@ -671,15 +692,17 @@ function renderRlDecisionPanel(decision, meta = {}) {
 
   const gpus = Array.isArray(decision.selected_gpus) ? decision.selected_gpus : [0];
   const dist = decision.work_distribution || {};
-  const entries = Object.entries(dist);
-  const segs = entries.length
-    ? entries.map(([k, v], i) => {
-        const pct = Math.round((Number(v) <= 1.0 ? Number(v) * 100 : Number(v)) * 10) / 10;
-        return `<div class="share-seg" style="width:${Math.max(6, pct)}%; background:${SHARE_PALETTE[i % SHARE_PALETTE.length]};" title="${escHtml(k)}: ${pct}%">${escHtml(k)} ${pct}%</div>`;
+  const activeEntries = Object.entries(dist).filter(([, v]) => Number(v) > 0);
+  const pctByKey = normalizeSharesTo100(activeEntries);
+  const segs = activeEntries.length
+    ? activeEntries.map(([k], i) => {
+        const pctStr = pctByKey[k] || "0.0";
+        const pctNum = parseFloat(pctStr);
+        return `<div class="share-seg" style="width:${Math.max(6, pctNum)}%; background:${SHARE_PALETTE[i % SHARE_PALETTE.length]};" title="${escHtml(k)}: ${pctStr}%">${escHtml(k)} ${pctStr}%</div>`;
       }).join("")
     : gpus.map((g, i) => {
-        const pct = Math.round(100 / Math.max(1, gpus.length));
-        return `<div class="share-seg" style="width:${pct}%; background:${SHARE_PALETTE[i % SHARE_PALETTE.length]};">GPU${g} ${pct}%</div>`;
+        const pctStr = (100 / Math.max(1, gpus.length)).toFixed(1);
+        return `<div class="share-seg" style="width:${pctStr}%; background:${SHARE_PALETTE[i % SHARE_PALETTE.length]};">GPU${g} ${pctStr}%</div>`;
       }).join("");
 
   const failoverHtml = meta.failover_triggered
@@ -741,15 +764,15 @@ async function loadRecentRuns() {
         </thead>
         <tbody>
           ${runs.slice(0, 8).map(r => {
-            const t = r.timestamp ? new Date(r.timestamp * 1000).toLocaleTimeString() : "--";
-            const lat = r.total_latency_ms !== undefined && r.total_latency_ms !== null ? `${Number(r.total_latency_ms).toFixed(1)} ms` : "--";
-            const nodeText = Array.isArray(r.nodes) && r.nodes.length ? `${r.nodes.length} node(s)` : "Local";
-            const badge = r.failover_triggered
-              ? `<span class="pill pill-warn" style="padding:1px 7px; font-size:10.5px;">Failover OK</span>`
-              : (r.status === "completed"
-                  ? `<span class="pill pill-ok" style="padding:1px 7px; font-size:10.5px;">Completed</span>`
-                  : `<span class="pill pill-err" style="padding:1px 7px; font-size:10.5px;">Failed</span>`);
-            return `
+      const t = r.timestamp ? new Date(r.timestamp * 1000).toLocaleTimeString() : "--";
+      const lat = r.total_latency_ms !== undefined && r.total_latency_ms !== null ? `${Number(r.total_latency_ms).toFixed(1)} ms` : "--";
+      const nodeText = Array.isArray(r.nodes) && r.nodes.length ? `${r.nodes.length} node(s)` : "Local";
+      const badge = r.failover_triggered
+        ? `<span class="pill pill-warn" style="padding:1px 7px; font-size:10.5px;">Failover OK</span>`
+        : (r.status === "completed"
+          ? `<span class="pill pill-ok" style="padding:1px 7px; font-size:10.5px;">Completed</span>`
+          : `<span class="pill pill-err" style="padding:1px 7px; font-size:10.5px;">Failed</span>`);
+      return `
               <tr>
                 <td class="mono" style="font-size:11.5px; color:var(--text-muted);">${escHtml(t)}</td>
                 <td style="font-weight:600; color:var(--text-primary);">${escHtml(r.workload)}</td>
@@ -758,11 +781,11 @@ async function loadRecentRuns() {
                 <td>${badge}</td>
               </tr>
             `;
-          }).join("")}
+    }).join("")}
         </tbody>
       </table>
     `;
-  } catch (_) {}
+  } catch (_) { }
 }
 
 async function runQuickFleetBenchmark() {
@@ -912,7 +935,7 @@ async function executeCurrentCode() {
       try {
         if (typeof m.selected_gpus === "string") gpus = JSON.parse(m.selected_gpus);
         else if (Array.isArray(m.selected_gpus)) gpus = m.selected_gpus;
-      } catch (_) {}
+      } catch (_) { }
       renderRlDecisionPanel({
         selected_gpus: gpus,
         work_distribution: m.work_distribution_dict || {},
@@ -1015,7 +1038,7 @@ function renderStreamTimeline(metrics) {
     try {
       const parsed = typeof metrics.selected_gpus === "string" ? JSON.parse(metrics.selected_gpus) : metrics.selected_gpus;
       if (Array.isArray(parsed) && parsed.length) selectedGpus = parsed;
-    } catch (_) {}
+    } catch (_) { }
   }
 
   container.innerHTML = selectedGpus.map((gpuId, idx) => {
@@ -1065,6 +1088,15 @@ function renderFleetBreakdown(metrics) {
   if (!nodes.length) return;
 
   const dist = metrics.decision?.work_distribution || metrics.work_distribution_dict || metrics.work_distribution || {};
+  const distNorm = normalizeSharesTo100(Object.entries(dist).filter(([, v]) => Number(v) > 0));
+  const timelineByNode = {};
+  (metrics.per_device_timeline || []).forEach(entry => {
+    if (entry && entry.node) timelineByNode[entry.node] = entry;
+  });
+  const clusterNodeByName = {};
+  (currentClusterNodes || []).forEach(n => {
+    if (n && n.name) clusterNodeByName[n.name] = n;
+  });
   const failedSet = new Set(metrics.failed_nodes || []);
 
   const html = `
@@ -1081,28 +1113,46 @@ function renderFleetBreakdown(metrics) {
         </thead>
         <tbody>
           ${nodes.map((nodeName, idx) => {
+            const tl = timelineByNode[nodeName];
+            const cNode = clusterNodeByName[nodeName];
             const lat = latencies[nodeName] !== undefined ? `${Number(latencies[nodeName]).toFixed(2)} ms` : "--";
             let share = null;
             if (metrics.node_shares && metrics.node_shares[nodeName] !== undefined) {
               share = Number(metrics.node_shares[nodeName]).toFixed(1);
-            } else if (dist[`GPU${idx}`] !== undefined) {
-              const v = Number(dist[`GPU${idx}`]);
-              share = (v <= 1 ? v * 100 : v).toFixed(1);
+            } else if (tl && tl.share_pct !== undefined) {
+              share = Number(tl.share_pct).toFixed(1);
             } else {
-              share = (100 / Math.max(1, nodes.length)).toFixed(1);
+              const devMatch = currentClusterDevices.find(d => d.node_name === nodeName);
+              const gpuId = tl?.gpu_id ?? devMatch?.id ?? cNode?.id;
+              if (gpuId !== undefined && distNorm[`GPU${gpuId}`] !== undefined) {
+                share = distNorm[`GPU${gpuId}`];
+              } else if (distNorm[`GPU${idx}`] !== undefined) {
+                share = distNorm[`GPU${idx}`];
+              } else {
+                share = (100 / Math.max(1, nodes.length)).toFixed(1);
+              }
             }
-            const isMaster = idx === 0;
+            let roleText = "Remote Worker";
+            if (metrics.node_roles && metrics.node_roles[nodeName]) {
+              roleText = metrics.node_roles[nodeName];
+            } else if (tl && tl.is_local !== undefined) {
+              roleText = tl.is_local ? "Master / Coordinator" : "Remote Worker";
+            } else if (cNode && cNode.is_local !== undefined) {
+              roleText = cNode.is_local ? "Master / Coordinator" : "Remote Worker";
+            } else if (idx === 0 && !metrics.participating_nodes) {
+              roleText = "Master / Coordinator";
+            }
             const isFailed = failedSet.has(nodeName);
             return `
               <tr>
                 <td style="font-weight:700; color:var(--text-primary);">${escHtml(nodeName)}</td>
-                <td>${isMaster ? "Master / Coordinator" : "Remote Worker"}</td>
+                <td>${escHtml(roleText)}</td>
                 <td><span class="pill pill-info pill-mono" style="padding:1px 7px;">${share}%</span></td>
                 <td class="mono" style="font-weight:600;">${lat}</td>
                 <td><span class="pill ${isFailed ? "pill-err" : "pill-ok"}" style="padding:1px 7px; font-size:10.5px;">${isFailed ? "Failed" : "Completed"}</span></td>
               </tr>
             `;
-          }).join("")}
+  }).join("")}
         </tbody>
       </table>
     </div>
@@ -1127,17 +1177,17 @@ function buildCompCardsHtml(data) {
   const strategies = Array.isArray(data.baselines?.strategies) && data.baselines.strategies.length > 0
     ? data.baselines.strategies
     : (() => {
-        const rlMs = Number(data.total_latency_ms) || 0.01;
-        const eqMs = Number(data.baselines?.equal_split_ms) || 0.01;
-        const sgMs = Number(data.baselines?.single_gpu_ms) || 0.01;
-        const minMs = Math.min(rlMs, eqMs, sgMs);
-        const spSingle = data.baselines?.speedup_vs_single ?? (sgMs / rlMs).toFixed(2);
-        return [
-          { id: "gpuhive_rl", name: "GPUHive RL (PPO)", badge: `${spSingle}x vs Single`, ms: rlMs, feasible: true, winner: rlMs <= minMs * 1.01, meta: `${(eqMs / rlMs).toFixed(2)}x vs Equal Split` },
-          { id: "equal_split", name: "Static Equal Split", badge: "Baseline", ms: eqMs, feasible: true, winner: eqMs < rlMs * 0.99 && eqMs <= sgMs, meta: "Uniform static partitioning" },
-          { id: "single_gpu", name: "Best Single GPU", badge: "Reference", ms: sgMs, feasible: true, winner: sgMs < rlMs * 0.99 && sgMs < eqMs, meta: "Single device execution" },
-        ];
-      })();
+      const rlMs = Number(data.total_latency_ms) || 0.01;
+      const eqMs = Number(data.baselines?.equal_split_ms) || 0.01;
+      const sgMs = Number(data.baselines?.single_gpu_ms) || 0.01;
+      const minMs = Math.min(rlMs, eqMs, sgMs);
+      const spSingle = data.baselines?.speedup_vs_single ?? (sgMs / rlMs).toFixed(2);
+      return [
+        { id: "gpuhive_rl", name: "GPUHive RL (PPO)", badge: `${spSingle}x vs Single`, ms: rlMs, feasible: true, winner: rlMs <= minMs * 1.01, meta: `${(eqMs / rlMs).toFixed(2)}x vs Equal Split` },
+        { id: "equal_split", name: "Static Equal Split", badge: "Baseline", ms: eqMs, feasible: true, winner: eqMs < rlMs * 0.99 && eqMs <= sgMs, meta: "Uniform static partitioning" },
+        { id: "single_gpu", name: "Best Single GPU", badge: "Reference", ms: sgMs, feasible: true, winner: sgMs < rlMs * 0.99 && sgMs < eqMs, meta: "Single device execution" },
+      ];
+    })();
 
   const validMs = strategies.filter((s) => s.feasible && Number(s.ms) > 0).map((s) => Number(s.ms));
   const maxMs = Math.max(...validMs, 0.01);
@@ -1282,7 +1332,7 @@ async function runScalingSweep() {
     const resp = await fetch("/api/run_scaling_sweep", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ workload, sizes: [512, 1024, 2048, 4096] })
+      body: JSON.stringify({ workload, sizes: [512, 1024, 2048, 4096, 5632, 8192, 16384, 32768] })
     });
     const data = await resp.json();
     if (data.error) {
@@ -1503,7 +1553,7 @@ async function loadCacheInfo() {
 
     lastCacheEntries = data.entries || [];
     renderCacheRows(lastCacheEntries);
-  } catch (_) {}
+  } catch (_) { }
 }
 
 function renderCacheRows(entries) {

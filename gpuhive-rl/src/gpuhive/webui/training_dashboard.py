@@ -1367,19 +1367,28 @@ class TrainingManager:
                 hw_inputs, size_label = _build_benchmark_workload(kind, size)
                 ev = _evaluate_all_strategies(orch, kind, hw_inputs)
 
-                out_rl_np = np.asarray(ev["out_rl"], dtype=np.float32)
+                out_rl_raw = ev["out_rl"] if ev.get("out_rl") is not None else ev.get("out_sample")
+                out_rl_np = np.asarray(out_rl_raw, dtype=np.float32)
+                out_shape = tuple(ev.get("out_shape") or out_rl_np.shape)
+                out_stride = max(1, int(ev.get("out_stride", 1)))
                 # Verify numerical parity vs BestSingle (or finite reference)
                 max_diff = 0.0
-                parity_ok = bool(np.isfinite(out_rl_np).all())
+                parity_ok = bool(out_rl_np.size > 0 and np.isfinite(out_rl_np).all())
                 if len(devices) > 1 or True:
                     # Single GPU 0 execution reference if BestSingle ran elsewhere
                     dec_ref = {"selected_gpus": [0], "work_distribution": {"GPU0": 1.0}, "chunk_size": 1, "execution_mode": "single_device"}
                     try:
                         out_ref, _ = orch.submit(kind, hw_inputs, decision_override=dec_ref)
                         out_ref_np = np.asarray(out_ref, dtype=np.float32)
-                        if out_ref_np.shape == out_rl_np.shape and np.isfinite(out_ref_np).all():
-                            max_diff = float(np.max(np.abs(out_rl_np - out_ref_np)))
-                            parity_ok = parity_ok and bool(np.allclose(out_rl_np, out_ref_np, rtol=1e-2, atol=5e-2))
+                        ref_flat = (
+                            out_rl_np.ravel()
+                            if ev.get("out_rl") is None
+                            else np.asarray(out_rl_np.ravel()[::out_stride], dtype=np.float32)
+                        )
+                        ref_cmp = np.asarray(out_ref_np.ravel()[::out_stride], dtype=np.float32)
+                        if out_ref_np.shape == out_shape and ref_cmp.shape == ref_flat.shape and np.isfinite(ref_cmp).all():
+                            max_diff = float(np.max(np.abs(ref_flat - ref_cmp)))
+                            parity_ok = parity_ok and bool(np.allclose(ref_flat, ref_cmp, rtol=1e-2, atol=5e-2))
                     except Exception:
                         pass
 

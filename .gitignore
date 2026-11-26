@@ -67,6 +67,8 @@ experiments/**/trained_policy/
 experiments/audit_*/
 *.log
 /FYP*.pdf
+/paper/
+/experiments/
 
 
 # Environment configurations

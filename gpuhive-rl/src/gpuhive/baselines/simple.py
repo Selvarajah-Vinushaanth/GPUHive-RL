@@ -58,12 +58,19 @@ class BestSingleGPUPolicy(Policy):
         candidates = mask.allowed_solo or mask.allowed_devices
         if not candidates:
             candidates = state.device_ids
-        best = max(
-            candidates,
-            key=lambda g: state.snapshot.device(g).effective_throughput(
-                state.task.kernel_class
-            ),
-        )
+        task = state.task
+
+        def _solo_score(g: int) -> float:
+            dev = state.snapshot.device(g)
+            theta = max(1.0, dev.effective_throughput(task.kernel_class))
+            comp_s = task.work / theta
+            xfer_s = (
+                task.data_bytes / (max(0.1, dev.h2d_gbps) * 1e9)
+                + task.output_bytes / (max(0.1, dev.d2h_gbps) * 1e9)
+            )
+            return 1.0 / max(1e-12, comp_s + xfer_s)
+
+        best = max(candidates, key=_solo_score)
         return DecisionParams.single_device(
             best, block_size=_block(mask), policy_version=self.version, source=self.name
         )

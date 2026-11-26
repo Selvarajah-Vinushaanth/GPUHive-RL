@@ -173,11 +173,12 @@ class CostModel:
         per_device: list[float] = []
         compute_terms: list[float] = []
         h2d_terms: list[float] = []
+        remote_indices: list[int] = []
         bytes_h2d = 0
         chunks = max(1, params.chunk_size)
 
         divisible_bytes = max(0, task.data_bytes - task.replicated_bytes)
-        for dev, share in zip(devices, shares):
+        for idx, (dev, share) in enumerate(zip(devices, shares)):
             share = float(share)
             theta = dev.effective_throughput(
                 task.kernel_class,
@@ -224,6 +225,37 @@ class CostModel:
             compute_terms.append(compute_ms)
             h2d_terms.append(h2d_ms)
             per_device.append(device_ms)
+            if dev.node_id > 0 and dev.h2d_gbps < 5.0:
+                remote_indices.append(idx)
+
+        # Remote nodes over TCP/LAN share the coordinator's single NIC egress,
+        # so concurrent remote H2D transfers serialize on wire bandwidth.
+        effective_h2d_ms = max(h2d_terms) if h2d_terms else 0.0
+        if len(remote_indices) >= 2:
+            remote_h2d_sum = sum(h2d_terms[i] for i in remote_indices)
+            effective_h2d_ms = max(effective_h2d_ms, remote_h2d_sum)
+            remote_comp_max = max(compute_terms[i] for i in remote_indices)
+            remote_extra = max(
+                per_device[i] - (
+                    max(compute_terms[i], h2d_terms[i]) + min(compute_terms[i], h2d_terms[i]) / chunks
+                    if params.execution_mode is ExecutionMode.HYBRID_CHUNKED and chunks > 1
+                    else compute_terms[i] + h2d_terms[i]
+                )
+                for i in remote_indices
+            )
+            if params.execution_mode is ExecutionMode.HYBRID_CHUNKED and chunks > 1:
+                remote_group_ms = (
+                    max(remote_comp_max, remote_h2d_sum)
+                    + min(remote_comp_max, remote_h2d_sum) / chunks
+                    + remote_extra
+                )
+            else:
+                remote_group_ms = remote_comp_max + remote_h2d_sum + remote_extra
+            max_remote_dev = max(per_device[i] for i in remote_indices)
+            if remote_group_ms > max_remote_dev > 1e-9:
+                scale = remote_group_ms / max_remote_dev
+                for i in remote_indices:
+                    per_device[i] *= scale
 
         # ---- output transfer, merge, communication ----------------------
         d2h_ms, bytes_d2h = self._output_cost(task, params, state, shares)
@@ -265,7 +297,7 @@ class CostModel:
             total_ms=float(total),
             per_device_ms=[float(t) for t in per_device],
             compute_ms=float(sum(compute_terms)),
-            h2d_ms=float(max(h2d_terms) if h2d_terms else 0.0),
+            h2d_ms=float(effective_h2d_ms),
             d2h_ms=float(d2h_ms),
             comm_ms=float(comm_ms),
             merge_ms=float(merge_ms),
@@ -464,12 +496,17 @@ class CostModel:
             return 1000.0 * task.output_bytes / (gbps * 1e9), int(task.output_bytes)
 
         if not task.merge.is_reduction and params.comm_path is CommPath.HOST_STAGED:
-            worst = 0.0
+            local_worst = 0.0
+            remote_sum = 0.0
             for g, share in zip(selected, shares):
                 dev = state.snapshot.device(g)
                 gbps = max(0.1, dev.d2h_gbps) * cp.h2d_efficiency
-                worst = max(worst, 1000.0 * float(share) * task.output_bytes / (gbps * 1e9))
-            return worst, int(task.output_bytes)
+                t_ms = 1000.0 * float(share) * task.output_bytes / (gbps * 1e9)
+                if dev.node_id > 0 and dev.d2h_gbps < 5.0:
+                    remote_sum += t_ms
+                else:
+                    local_worst = max(local_worst, t_ms)
+            return max(local_worst, remote_sum), int(task.output_bytes)
 
         root = state.snapshot.device(selected[0])
         gbps = max(0.1, root.d2h_gbps) * cp.h2d_efficiency

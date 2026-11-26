@@ -46,8 +46,10 @@ class GPUHiveOrchestrator:
         self.synthesizer = CodeSynthesizer(cache=self.cache)
         self.dev_count, self.backend_name = self.executor.init_devices()
         self.cluster = ClusterManager(config_path=cluster_config)
-        self.dispatcher = DistributedDispatcher(self.cluster)
+        self.dispatcher = DistributedDispatcher(self.cluster, orchestrator=self)
         self._dispatch_tls = threading.local()
+        self._cdll_lock = threading.Lock()
+        self._cdll_cache: Dict[str, Any] = {}
 
         # Cached Decision Plane components so RL inference stays < 1 ms per call
         self._rl_lock = threading.Lock()
@@ -278,7 +280,13 @@ class GPUHiveOrchestrator:
             self.cluster.probe_cluster()
             online_remote = [n for n in self.cluster.nodes if not n.is_local and n.online]
             if online_remote:
-                dec = decision_override or self._get_rl_decision("custom", total_elements, 1, 1)
+                loop_m = re.search(r"for\s*\([^;]*;\s*\w+\s*<\s*(\d+)\b", kernel_code)
+                custom_iters = max(1, int(loop_m.group(1))) if loop_m else 1
+                has_transcendental = any(fn in kernel_code for fn in ("sinf(", "cosf(", "expf(", "sqrtf(", "tanf("))
+                custom_attrs = {"flops_per_element": 5.0 if has_transcendental else 2.0}
+                dec = decision_override or self._get_rl_decision(
+                    "custom", total_elements, 1, 1, iterations=custom_iters, attrs=custom_attrs
+                )
                 if self._decision_requires_remote(dec):
                     self._in_cluster_dispatch = True
                     try:
@@ -366,7 +374,12 @@ extern "C" int gpuhive_safe_entry_{safe_hash}(const float* in, float* out, int64
             cached_so = so_path
 
         # 3. Execute via ctypes (honoring RL work_distribution for multi-slice 1D CONCAT_DIM0)
-        custom_lib = ctypes.CDLL(str(cached_so))
+        so_key = str(cached_so)
+        with self._cdll_lock:
+            custom_lib = self._cdll_cache.get(so_key)
+            if custom_lib is None:
+                custom_lib = ctypes.CDLL(so_key)
+                self._cdll_cache[so_key] = custom_lib
         func = getattr(custom_lib, f"gpuhive_safe_entry_{safe_hash}", None)
         if not func:
             m = re.search(r'extern\s+"C"\s+(?:int|void)\s+(\w+)', kernel_code)
@@ -793,6 +806,8 @@ extern "C" int gpuhive_safe_entry_{safe_hash}(const float* in, float* out, int64
         extra_dims: Optional[Dict[str, Any]] = None,
         merge: str = "concat",
         halo: int = 0,
+        iterations: int = 1,
+        attrs: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """
         Queries the Decision Plane (gpuhive-rl) to produce a validated DecisionParams.
@@ -844,6 +859,8 @@ extern "C" int gpuhive_safe_entry_{safe_hash}(const float* in, float* out, int64
                 divisible_dim=0,
                 merge=merge,
                 halo=halo,
+                iterations=max(1, int(iterations)),
+                attrs=dict(attrs or {}),
             )
 
             with self._rl_lock:

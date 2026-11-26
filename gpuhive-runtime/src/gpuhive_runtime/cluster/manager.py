@@ -416,10 +416,25 @@ class ClusterManager:
             p2p_capable=p2p
         )
 
+        try:
+            host_mem_bytes = int(os.sysconf("SC_PAGE_SIZE")) * int(os.sysconf("SC_PHYS_PAGES"))
+        except (ValueError, OSError, AttributeError):
+            host_mem_bytes = 0
+            try:
+                with open("/proc/meminfo", "r", encoding="utf-8") as mf:
+                    for line in mf:
+                        if line.startswith("MemTotal:"):
+                            host_mem_bytes = int(line.split()[1]) * 1024
+                            break
+            except Exception:
+                host_mem_bytes = 0
+
         return SystemSnapshot(
             devices=devices,
             interconnect=interconnect,
             timestamp=time.time(),
+            host_mem_bytes=host_mem_bytes,
+            nodes=max(1, len({d.node_id for d in devices})),
             source="multi_node_cluster",
         )
 
