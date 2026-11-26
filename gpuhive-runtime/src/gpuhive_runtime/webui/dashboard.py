@@ -23,7 +23,7 @@ from collections import deque
 from pathlib import Path
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from socketserver import ThreadingMixIn
-from typing import Dict, Any, Optional
+from typing import Dict, Any, List, Optional
 
 # Thread-safe in-memory execution & worker health telemetry trackers (100% real runs)
 _STATE_LOCK = threading.RLock()
@@ -244,8 +244,10 @@ def _evaluate_all_strategies(orch, workload: str, benchmark_inputs: dict) -> Dic
 
     rl_gpus = decision.get("selected_gpus", [0])
     rl_mode = decision.get("execution_mode", "auto")
-    rl_vs_single = round(ref_single / max(0.001, gpuhive_ms), 2)
-    rl_vs_equal = round(ref_equal / max(0.001, gpuhive_ms), 2)
+    raw_vs_single = ref_single / max(0.001, gpuhive_ms)
+    raw_vs_equal = ref_equal / max(0.001, gpuhive_ms)
+    rl_vs_single = max(1e-4, round(raw_vs_single, 4) if raw_vs_single < 0.1 else round(raw_vs_single, 2))
+    rl_vs_equal = max(1e-4, round(raw_vs_equal, 4) if raw_vs_equal < 0.1 else round(raw_vs_equal, 2))
 
     raw_cards = [
         {
@@ -658,7 +660,7 @@ class GPUHiveDashboardHandler(BaseHTTPRequestHandler):
         return
 
     def _send_json(self, data: Dict[str, Any], status: int = 200):
-        body = json.dumps(data).encode("utf-8")
+        body = json.dumps(data, default=lambda o: o.item() if hasattr(o, "item") else str(o)).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
@@ -1313,6 +1315,8 @@ class GPUHiveDashboardHandler(BaseHTTPRequestHandler):
                 }
             })
         except Exception as e:
+            import traceback
+            traceback.print_exc()
             self._send_json({"error": str(e)}, status=500)
 
     def _handle_run_codegen(self, payload: Dict[str, Any]):
@@ -1385,6 +1389,8 @@ extern "C" void my_custom_kernel(const float* in, float* out, int64_t n) {
                 "output_shape": [size]
             })
         except Exception as e:
+            import traceback
+            traceback.print_exc()
             self._send_json({"error": str(e)}, status=500)
 
     def _handle_cache_clear(self, payload: Dict[str, Any]):
@@ -1401,6 +1407,8 @@ extern "C" void my_custom_kernel(const float* in, float* out, int64_t n) {
                 "stats": stats
             })
         except Exception as e:
+            import traceback
+            traceback.print_exc()
             self._send_json({"error": str(e)}, status=500)
 
     def _handle_run_scaling_sweep(self, payload: Dict[str, Any]):
@@ -1486,6 +1494,8 @@ extern "C" void my_custom_kernel(const float* in, float* out, int64_t n) {
                 "timestamp": time.time(),
             })
         except Exception as e:
+            import traceback
+            traceback.print_exc()
             self._send_json({"error": str(e)}, status=500)
 
 
