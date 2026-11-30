@@ -10,6 +10,9 @@ from pathlib import Path
 from typing import Tuple
 
 from gpuhive_runtime.security.codegate import CodeGateValidator, CodeGateSecurityError
+from gpuhive_runtime.log import get_runtime_logger
+
+_log = get_runtime_logger("codegen")
 
 
 class JITCompileError(RuntimeError):
@@ -63,11 +66,13 @@ class JITCompiler:
 
         cmd = []
         if has_nvcc and requires_nvcc:
+            _log.info("[Plane 2 | JIT] Compiling %s with nvcc -> %s", module_name, so_path.name)
             cmd = [
                 str(nvcc_bin), "-O3", "--shared", "-Xcompiler", "-fPIC",
                 "-std=c++17", "-x", "cu", str(src_path), "-o", str(tmp_so_path)
             ]
         else:
+            _log.info("[Plane 2 | JIT] Compiling %s with g++ -O3 -> %s", module_name, so_path.name)
             cmd = [
                 "g++", "-O3", "-shared", "-fPIC",
                 "-std=c++17", "-pthread", str(src_path), "-o", str(tmp_so_path)
@@ -77,6 +82,7 @@ class JITCompiler:
             res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=True)
         except subprocess.CalledProcessError as e:
             # If nvcc failed or is missing CUDA headers on CPU machine, fallback to stub g++
+            _log.warning("[Plane 2 | JIT] Primary compile failed (%s), falling back to g++ CPU stub", cmd[0])
             fallback_cmd = [
                 "g++", "-O3", "-shared", "-fPIC", "-std=c++17",
                 "-D__host__=", "-D__device__=",

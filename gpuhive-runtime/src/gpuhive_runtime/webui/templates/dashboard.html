@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/css/dashboard.css">
+  <link rel="stylesheet" href="/static/css/dashboard.css?v=20261130e">
 </head>
 <body>
 <div class="app-shell">
@@ -66,6 +66,17 @@
           <polyline points="12 7 12 12 15.5 14"></polyline>
         </svg>
         <span class="nav-label">Execution Pipeline</span>
+      </a>
+
+      <a href="#arch" class="nav-item" id="nav-item-arch" onclick="switchMainTab('arch', event)">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="3" width="7" height="5" rx="1"></rect>
+          <rect x="14" y="3" width="7" height="5" rx="1"></rect>
+          <rect x="8.5" y="16" width="7" height="5" rx="1"></rect>
+          <path d="M6.5 8v3.5h11V8M12 11.5V16"></path>
+        </svg>
+        <span class="nav-label">Architecture Flow</span>
+        <span class="nav-badge">Live</span>
       </a>
 
       <a href="#benchmark" class="nav-item" id="nav-item-benchmark" onclick="switchMainTab('benchmark', event)">
@@ -326,8 +337,6 @@
             <select id="llm-provider-select" class="form-select" onchange="onLLMProviderChange()" title="LLM Codegen Provider">
               <option value="template">Offline Template</option>
               <option value="gemini">Google Gemini</option>
-              <option value="openai">OpenAI GPT-4o</option>
-              <option value="ollama">Local Ollama</option>
             </select>
             <button class="btn btn-sm" onclick="resetPreset()" title="Restore default preset code">Reset</button>
             <button class="btn btn-sm" id="compare-btn" onclick="compareCurrentBaselines()">Compare Baselines</button>
@@ -487,6 +496,157 @@
               <div class="empty-state">
                 <div class="empty-state-title">No execution timeline captured yet</div>
                 <div class="empty-state-desc">Run a workload in Code Studio or Benchmark Lab to measure real compute, transfer, and sync phases per GPU.</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           VIEW 3B: LIVE ARCHITECTURE FLOW
+           ================================================================ -->
+      <section class="tab-view" id="view-arch">
+        <div class="view-container">
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title-group">
+                <div class="card-title">Live 3-Plane System Architecture Flow</div>
+                <div class="card-subtitle">Interactive execution trace matching the GPUHive system diagram — watch every plane, gate, cache, and cluster GPU light up step-by-step</div>
+              </div>
+              <span class="pill pill-offline" id="arch-status-badge">Ready</span>
+            </div>
+            <div class="card-body" style="display:flex; flex-direction:column; gap:14px;">
+              <div class="arch-toolbar">
+                <div class="arch-controls">
+                  <select id="arch-preset-select" class="form-select" style="min-width:210px;">
+                    <option value="01_gemm">01_gemm.py (MatMul 1024×1024)</option>
+                    <option value="02_custom">02_custom_kernel.py (JIT + BinaryCache)</option>
+                    <option value="03_rl">03_rl_decision.py (Plane 1 RL + Gate 1)</option>
+                    <option value="04_llm_gemini">04_llm_codegen.py (Google Gemini)</option>
+                    <option value="04_llm_template">04_llm_codegen.py (Offline Template)</option>
+                    <option value="06_failover">06_failover_demo.py (Mid-Flight Failover)</option>
+                  </select>
+                  <button class="btn btn-sm btn-primary" id="arch-run-btn" onclick="runArchitectureFlow()">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg>
+                    <span>Run &amp; Animate Flow</span>
+                  </button>
+                  <button class="btn btn-sm" id="arch-replay-btn" onclick="replayLastArchitectureFlow()" disabled>Replay Last Flow</button>
+                </div>
+                <div class="text-mono" style="font-size:11.5px; color:var(--text-muted);" id="arch-summary-line">
+                  Run any preset here or in Code Studio to animate the live architecture flow.
+                </div>
+              </div>
+
+              <div class="arch-split-layout">
+              <div class="arch-outer-frame" id="arch-canvas">
+                <!-- 1. Application Layer -->
+                <div class="arch-bar arch-box selected" id="arch-box-app" onclick="selectArchBox('app')">
+                  <div><span class="arch-bar-title">Application Layer</span><span class="arch-bar-sub">— unmodified user code (MatMul, AI training, simulation)</span></div>
+                  <div class="arch-bar-metric" id="arch-live-app">Waiting for workload…</div>
+                </div>
+                <div class="arch-v-arrow" id="arch-arrow-1">↓</div>
+
+                <!-- 2. Decision Plane (Learned Intelligence) -->
+                <div class="arch-group arch-group-p1">
+                  <div class="arch-group-title">Decision Plane (Learned Intelligence)</div>
+                  <div class="arch-cols-3">
+                    <div class="arch-node arch-node-blue arch-box" id="arch-box-enc" onclick="selectArchBox('enc')">
+                      <div class="arch-node-label">Task Information<br/>Extractor</div>
+                      <div class="arch-node-live" id="arch-live-enc">TaskSpec</div>
+                    </div>
+                    <div class="arch-node arch-node-blue arch-box" id="arch-box-nvml" onclick="selectArchBox('nvml')">
+                      <div class="arch-node-label">GPU Monitoring<br/>Module</div>
+                      <div class="arch-node-live" id="arch-live-nvml">Live VRAM / NVML</div>
+                    </div>
+                    <div class="arch-node arch-node-blue arch-box" id="arch-box-ppo" onclick="selectArchBox('ppo')">
+                      <div class="arch-node-label">RL Agent<br/>(Policy π<sub>θ</sub>)</div>
+                      <div class="arch-node-live" id="arch-live-ppo">PPO Policy</div>
+                    </div>
+                  </div>
+                </div>
+                <div class="arch-v-arrow" id="arch-arrow-2">↓</div>
+
+                <!-- 3. Security & Feasibility Validator -->
+                <div class="arch-bar arch-bar-sec arch-box" id="arch-box-gate1" onclick="selectArchBox('gate1')">
+                  <div><span class="arch-bar-title">Security &amp; Feasibility Validator</span><span class="arch-bar-sub">— validates live GPU state and policy feasibility</span></div>
+                  <div class="arch-bar-metric" id="arch-live-gate1">Gate 1 &amp; Gate 2 ready</div>
+                </div>
+                <div class="arch-v-arrow" id="arch-arrow-3">↓</div>
+
+                <!-- 4. Decision-Parameter Contract -->
+                <div class="arch-bar arch-bar-contract arch-box" id="arch-box-contract" onclick="selectArchBox('contract')">
+                  <div><span class="arch-bar-title">Decision-Parameter Contract</span><span class="arch-bar-sub">— provides execution parameters and configuration</span></div>
+                  <div class="arch-bar-metric" id="arch-live-contract">Pending RL decision…</div>
+                </div>
+                <div class="arch-v-arrow" id="arch-arrow-4">↓</div>
+
+                <!-- 5. Code-Generation Plane -->
+                <div class="arch-group arch-group-p2">
+                  <div class="arch-group-title">Code-Generation Plane</div>
+                  <div class="arch-cols-2">
+                    <div class="arch-node arch-node-purple arch-box" id="arch-box-llm" onclick="selectArchBox('llm')">
+                      <div class="arch-node-label">LLM Code Generator</div>
+                      <div class="arch-node-live" id="arch-live-llm">Gemini / Template / Built-in</div>
+                    </div>
+                    <div class="arch-node arch-node-purple arch-box" id="arch-box-cache" onclick="selectArchBox('cache')">
+                      <div class="arch-node-label">Compiled Code Cache</div>
+                      <div class="arch-node-live" id="arch-live-cache">SHA-256 .so cache</div>
+                    </div>
+                  </div>
+                </div>
+                <div class="arch-v-arrow" id="arch-arrow-5">↓</div>
+
+                <!-- 6. Execution Plane (CUDA Runtime) -->
+                <div class="arch-group arch-group-p3">
+                  <div class="arch-group-title">Execution Plane (CUDA Runtime)</div>
+                  <div class="arch-cols-4">
+                    <div class="arch-node arch-node-green arch-box" id="arch-box-mem" onclick="selectArchBox('mem')">
+                      <div class="arch-node-label">Memory<br/>Allocation</div>
+                      <div class="arch-node-live" id="arch-live-mem">cudaMalloc / pinned</div>
+                    </div>
+                    <div class="arch-node arch-node-green arch-box" id="arch-box-part" onclick="selectArchBox('part')">
+                      <div class="arch-node-label">Partition &amp;<br/>Transfer</div>
+                      <div class="arch-node-live" id="arch-live-part">H2D / TCP slice</div>
+                    </div>
+                    <div class="arch-node arch-node-green arch-box" id="arch-box-launch" onclick="selectArchBox('launch')">
+                      <div class="arch-node-label">Kernel Launch<br/>(per device)</div>
+                      <div class="arch-node-live" id="arch-live-launch">CUDA streams</div>
+                    </div>
+                    <div class="arch-node arch-node-green arch-box" id="arch-box-sync" onclick="selectArchBox('sync')">
+                      <div class="arch-node-label">Sync, Merge,<br/>Collect</div>
+                      <div class="arch-node-live" id="arch-live-sync">D2H / concat</div>
+                    </div>
+                  </div>
+                </div>
+                <div class="arch-v-arrow" id="arch-arrow-6">↓</div>
+
+                <!-- 7. CUDA Runtime + NCCL -->
+                <div class="arch-bar arch-box" id="arch-box-cuda" onclick="selectArchBox('cuda')">
+                  <div><span class="arch-bar-title">CUDA Runtime + NCCL</span><span class="arch-bar-sub">— Unmodified vendor substrate</span></div>
+                  <div class="arch-bar-metric" id="arch-live-cuda">libgpuhive_exec.so · SM 8.9</div>
+                </div>
+                <div class="arch-v-arrow" id="arch-arrow-7">↓</div>
+
+                <!-- 8. Hardware Layer -->
+                <div class="arch-bar arch-box" id="arch-box-hw" onclick="selectArchBox('hw')">
+                  <div><span class="arch-bar-title">Hardware Layer</span><span class="arch-bar-sub">— GPUs, NVLink/PCIe, Network Links</span></div>
+                  <div class="arch-bar-metric" id="arch-live-hw">gpuhive1 / gpuhive2 / gpuhive3</div>
+                </div>
+              </div>
+
+              <!-- Right-Hand Side Inspector Panel -->
+              <aside class="arch-inspector-panel" id="arch-inspector-panel">
+                <div class="arch-insp-header">
+                  <div>
+                    <div class="arch-insp-title" id="arch-insp-title">Application Layer</div>
+                    <div class="arch-insp-sub" id="arch-insp-sub">Click any box in the diagram to inspect live details, tensors, RL outputs, or generated CUDA code</div>
+                  </div>
+                  <span class="pill pill-offline" id="arch-insp-badge">Inspector</span>
+                </div>
+                <div id="arch-insp-body" class="arch-insp-kv">
+                  <div class="arch-insp-row"><span class="arch-insp-k">Tip</span><span class="arch-insp-v">Click Run &amp; Animate Flow, then click any box</span></div>
+                </div>
+              </aside>
               </div>
             </div>
           </div>
@@ -738,6 +898,6 @@
   </div>
 </div>
 
-<script src="/static/js/dashboard.js"></script>
+<script src="/static/js/dashboard.js?v=20261130g"></script>
 </body>
 </html>

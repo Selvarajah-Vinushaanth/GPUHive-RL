@@ -990,6 +990,8 @@ class GPUHiveDashboardHandler(BaseHTTPRequestHandler):
 
     def _handle_run_code(self, payload: Dict[str, Any]):
         """Executes user code or presets in a dedicated Python subprocess with full GPUHive runtime access."""
+        from gpuhive_runtime.config import load_dotenv
+        load_dotenv(override=False)
         code = payload.get("code", "").strip()
         llm_provider = payload.get("llm_provider", "").strip()
         if not code:
@@ -1073,6 +1075,13 @@ class GPUHiveDashboardHandler(BaseHTTPRequestHandler):
                             metrics["work_distribution_dict"] = dec_t.get("work_distribution")
                             metrics["chunk_size"] = dec_t.get("chunk_size")
                             metrics["comm_path"] = dec_t.get("comm_path")
+                            metrics["execution_mode"] = dec_t.get("execution_mode")
+                            metrics["decision_latency_ms"] = dec_t.get("decision_latency_ms")
+                        metrics["failover_triggered"] = bool(last_t.get("failover_triggered", False))
+                        metrics["failed_nodes"] = list(last_t.get("failed_nodes") or [])
+                        for k in ("generated_code", "llm_provider", "llm_cache_hit", "llm_latency_ms", "binary_cache_hit", "cache_hit", "synthesis_source", "cached_binary"):
+                            if last_t.get(k) not in (None, ""):
+                                metrics[k] = last_t.get(k)
                         if last_t.get("participating_nodes"):
                             metrics["participating_nodes"] = last_t.get("participating_nodes")
                         if last_t.get("node_latencies_ms"):
@@ -1477,19 +1486,12 @@ class GPUHiveDashboardHandler(BaseHTTPRequestHandler):
 
         t0 = time.time()
         try:
+            from gpuhive_runtime.config import load_dotenv
+            load_dotenv(override=False)
             requested_provider = str(provider or "gemini").lower()
             has_gemini = bool(os.environ.get("GEMINI_API_KEY"))
-            has_openai = bool(os.environ.get("OPENAI_API_KEY"))
-            ollama_active = (
-                requested_provider == "ollama"
-                or os.environ.get("GPUHIVE_LLM_PROVIDER", "").lower() == "ollama"
-            )
 
-            can_invoke_llm = (
-                (requested_provider == "gemini" and has_gemini)
-                or (requested_provider == "openai" and has_openai)
-                or ollama_active
-            )
+            can_invoke_llm = (requested_provider == "gemini" and has_gemini)
 
             fallback_used = False
             if can_invoke_llm:

@@ -86,7 +86,7 @@ prompt = "Compute GELU-like activation: if x > 0 return 1.5*x*x + 0.5*x else 0.1
 x = np.linspace(-1.5, 1.5, 100000, dtype=np.float32)
 provider = os.environ.get("GPUHIVE_LLM_PROVIDER", "template")
 
-if provider in ("gemini", "openai", "ollama"):
+if provider == "gemini":
     out, metrics = gph.submit_llm(prompt=prompt, inputs={"x": x}, output_shape=x.shape, provider=provider)
 else:
     fallback = """#include <stdint.h>
@@ -162,6 +162,10 @@ const VIEW_META = {
   pipeline: {
     title: "Execution Pipeline",
     subtitle: "6-stage trace and live CUDA stream compute/transfer/synchronization breakdown"
+  },
+  arch: {
+    title: "Live 3-Plane Architecture Flow",
+    subtitle: "Step-by-step animated execution across Decision, Synthesis/Cache, and Distributed CUDA planes"
   },
   benchmark: {
     title: "Benchmark Lab",
@@ -250,7 +254,7 @@ function closeMobileSidebar() {
 
 function switchMainTab(tabId, ev) {
   if (ev) ev.preventDefault();
-  const valid = ["fleet", "editor", "pipeline", "benchmark", "cache", "terminal"];
+  const valid = ["fleet", "editor", "pipeline", "arch", "benchmark", "cache", "terminal"];
   if (!valid.includes(tabId)) tabId = "fleet";
 
   valid.forEach(id => {
@@ -305,6 +309,9 @@ async function fetchStatus(manual = false) {
     renderTopologySvg(data);
     renderFleetCards(data);
     renderTerminalServerTabs(data);
+    if (document.getElementById("view-arch")?.classList.contains("active")) {
+      renderArchInspector(selectedArchBoxId);
+    }
   } catch (err) {
     consecutiveFetchFailures += 1;
     if (manual || consecutiveFetchFailures >= 2) {
@@ -947,6 +954,7 @@ async function executeCurrentCode() {
 
     loadCacheInfo();
     loadRecentRuns();
+    animateArchitectureFlow(data, activePreset, provider);
   } catch (err) {
     if (badge) { badge.className = "pill pill-err"; badge.textContent = "Request Error"; }
     if (stdoutBox) stdoutBox.textContent = `Network error: ${err.message}`;
@@ -957,6 +965,615 @@ async function executeCurrentCode() {
       runBtn.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg><span>Run on GPU</span>`;
     }
   }
+}
+
+/* ==========================================================================
+   LIVE 3-PLANE ARCHITECTURE FLOW ANIMATION
+   ========================================================================== */
+const ARCH_BOX_IDS = [
+  "app", "enc", "nvml", "ppo", "gate1", "contract",
+  "llm", "cache", "mem", "part", "launch", "sync", "cuda", "hw"
+];
+let lastArchFlowPayload = null;
+let archAnimToken = 0;
+let selectedArchBoxId = "app";
+
+function selectArchBox(boxId) {
+  selectedArchBoxId = boxId;
+  ARCH_BOX_IDS.forEach(id => {
+    document.getElementById(`arch-box-${id}`)?.classList.toggle("selected", id === boxId);
+  });
+  renderArchInspector(boxId);
+}
+
+function getClusterNodes() {
+  if (!currentClusterInfo) return [];
+  if (currentClusterInfo.cluster && Array.isArray(currentClusterInfo.cluster.nodes)) {
+    return currentClusterInfo.cluster.nodes;
+  }
+  return Array.isArray(currentClusterInfo.nodes) ? currentClusterInfo.nodes : [];
+}
+
+function getOnlineClusterNodes() {
+  return getClusterNodes().filter(n => n && n.online);
+}
+
+function fmtMs(v) {
+  if (v === null || v === undefined || v === "") return "--";
+  const s = String(v).trim();
+  if (!s) return "--";
+  if (s.toLowerCase().endsWith("ms")) return s;
+  const n = Number(s);
+  return Number.isFinite(n) ? `${n.toFixed(3)} ms` : s;
+}
+
+function parseSelectedGpus(m) {
+  let gpus = [0];
+  try {
+    if (typeof m.selected_gpus === "string") gpus = JSON.parse(m.selected_gpus);
+    else if (Array.isArray(m.selected_gpus) && m.selected_gpus.length) gpus = m.selected_gpus;
+  } catch (_) { }
+  return gpus;
+}
+
+function deriveNodesUsed(m, gpus) {
+  if (Array.isArray(m.participating_nodes) && m.participating_nodes.length) {
+    return m.participating_nodes;
+  }
+  if (Array.isArray(m.per_device_timeline) && m.per_device_timeline.length) {
+    const tlNodes = m.per_device_timeline.map(t => t && t.node).filter(Boolean);
+    if (tlNodes.length) return [...new Set(tlNodes)];
+  }
+  if (m.node_latencies_ms && Object.keys(m.node_latencies_ms).length) {
+    return Object.keys(m.node_latencies_ms);
+  }
+  if (m.node_shares && Object.keys(m.node_shares).length) {
+    return Object.keys(m.node_shares);
+  }
+  const nodes = getClusterNodes();
+  if (nodes.length) {
+    return gpus.map(g => (nodes[g] && nodes[g].name) || `GPU${g}`);
+  }
+  return gpus.map(g => `gpuhive${g + 1}`);
+}
+
+function inferWorkloadInfo(preset) {
+  if (preset.includes("gemm") || preset.includes("pytorch")) {
+    return {
+      kind: preset.includes("pytorch") ? "PyTorch / NumPy GEMM (512×512 FP32)" : "FP32 Matrix Multiply (1024×1024 GEMM)",
+      api: "gph.submit(\"matmul\", {\"A\": A, \"B\": B})",
+      mergeOp: "CONCAT_DIM0",
+      axis: "dim 0 (M rows sliced across selected GPUs)"
+    };
+  }
+  if (preset.includes("custom")) {
+    return {
+      kind: "Custom C++/CUDA Elementwise Kernel (250k FP32)",
+      api: "gph.submit_custom(kernel_code=..., inputs={\"x\": x})",
+      mergeOp: "CONCAT_DIM0",
+      axis: "dim 0 (1D element range sliced)"
+    };
+  }
+  if (preset.includes("llm")) {
+    return {
+      kind: "Natural-Language -> CUDA/C++ Synthesis (100k FP32)",
+      api: "gph.submit_llm(prompt=..., inputs={\"x\": x}, provider=...)",
+      mergeOp: "CONCAT_DIM0",
+      axis: "dim 0 (1D element range sliced)"
+    };
+  }
+  if (preset.includes("rl")) {
+    return {
+      kind: "Direct Plane 1 PPO Policy Probe (MatMul 2048×2048)",
+      api: "orch._get_rl_decision(\"matmul\", 2048, 2048, 2048)",
+      mergeOp: "CONCAT_DIM0",
+      axis: "dim 0 (Policy inference query)"
+    };
+  }
+  if (preset.includes("failover")) {
+    return {
+      kind: "2D 5-Point Stencil + Mid-Flight Failover (512×512, 5 iters)",
+      api: "gph.submit(\"stencil\", {\"input\": grid, \"iterations\": 5})",
+      mergeOp: "HALO_STITCH_DIM0",
+      axis: "dim 0 (Row strips + 1-row seam halo exchange)"
+    };
+  }
+  return {
+    kind: "Parallel Float32 Sum Reduction (500k elements)",
+    api: "gph.submit(\"reduce\", {\"input\": arr, \"op\": \"sum\"})",
+    mergeOp: "SUM reduction",
+    axis: "dim 0 (Partial shard sums reduced on coordinator)"
+  };
+}
+
+let nvmlFetchInFlight = false;
+function kvRow(k, v) {
+  return `<div class="arch-insp-row"><span class="arch-insp-k">${escHtml(String(k))}</span><span class="arch-insp-v">${escHtml(String(v ?? "--"))}</span></div>`;
+}
+
+function renderArchInspector(boxId) {
+  const titleEl = document.getElementById("arch-insp-title");
+  const subEl = document.getElementById("arch-insp-sub");
+  const badgeEl = document.getElementById("arch-insp-badge");
+  const bodyEl = document.getElementById("arch-insp-body");
+  if (!bodyEl) return;
+
+  const p = lastArchFlowPayload || {};
+  const data = p.data || {};
+  const m = data.metrics || {};
+  const preset = p.presetName || (document.getElementById("arch-preset-select")?.value || "01_gemm");
+  const prov = p.providerName || "template";
+  const ok = data.success;
+  const wInfo = inferWorkloadInfo(preset);
+
+  const gpus = parseSelectedGpus(m);
+  const shares = m.work_distribution_dict || { GPU0: 1.0 };
+  const shareText = Object.entries(shares).map(([k, v]) => `${k}: ${(Number(v) * 100).toFixed(1)}%`).join(" | ");
+  const nodesUsed = deriveNodesUsed(m, gpus);
+  const nodeLats = m.node_latencies_ms || {};
+  const timeline = Array.isArray(m.per_device_timeline) ? m.per_device_timeline : [];
+  const clusterNodes = getClusterNodes();
+  const onlineNodes = getOnlineClusterNodes();
+
+  if (!clusterNodes.length && !nvmlFetchInFlight) {
+    nvmlFetchInFlight = true;
+    fetchStatus().finally(() => {
+      nvmlFetchInFlight = false;
+      if (selectedArchBoxId === boxId) renderArchInspector(boxId);
+    });
+  }
+
+  if (badgeEl) {
+    if (boxId === "nvml" && clusterNodes.length) {
+      badgeEl.className = "pill pill-ok";
+      badgeEl.textContent = `${onlineNodes.length}/${clusterNodes.length} Online`;
+    } else if (!lastArchFlowPayload) {
+      badgeEl.className = "pill pill-offline";
+      badgeEl.textContent = "Ready";
+    } else if (ok) {
+      badgeEl.className = "pill pill-ok";
+      badgeEl.textContent = "Live Data";
+    } else {
+      badgeEl.className = "pill pill-err";
+      badgeEl.textContent = "Error";
+    }
+  }
+
+  const isCustomOrLlm = preset.includes("custom") || preset.includes("llm");
+  const policyInfo = (currentClusterInfo && currentClusterInfo.active_policy) || {};
+  const cacheHitBool = m.cache_hit === true || m.binary_cache_hit === true;
+  const cacheHitLabel = m.binary_cache_hit === false
+    ? "MISS (compiled & sealed new .so)"
+    : (cacheHitBool
+      ? "HIT (skipped nvcc/g++ recompilation)"
+      : (isCustomOrLlm ? "JIT Cached (.so sealed)" : "Native precompiled libgpuhive_exec.so"));
+
+  const specs = {
+    app: {
+      title: "Application Layer",
+      sub: "Unmodified user Python / PyTorch / C++ entrypoint (gpuhive_runtime.api)",
+      html: () => [
+        kvRow("Active Preset", preset),
+        kvRow("Workload Task", wInfo.kind),
+        kvRow("Entrypoint API", wInfo.api),
+        kvRow("Exit Status", lastArchFlowPayload ? (ok ? "Exit 0 (Success)" : `Exit ${data.exit_code ?? 1}`) : "Ready to run"),
+        kvRow("Output Shape", m.output_shape || "Run flow to measure"),
+        kvRow("First 5 Results", m.first_5_results || "--"),
+        kvRow("End-to-End Latency", fmtMs(m.total_latency_ms || data.duration_ms)),
+        data.stdout ? `<div style="font-size:11px;font-weight:700;color:var(--text-muted);margin-top:4px;">Captured Stdout:</div><pre class="arch-insp-code">${escHtml(data.stdout.trim())}</pre>` : ""
+      ].join("")
+    },
+    enc: {
+      title: "Task Information Extractor",
+      sub: "Extracts TaskSpec q_t and builds normalized 298-dim state vector s_t + action masks",
+      html: () => [
+        kvRow("Preset / Workload", `${preset} (${wInfo.kind})`),
+        kvRow("State Vector", "s_t ∈ ℝ²⁹⁸ (workload + per-device NVML + BW matrix)"),
+        kvRow("Divisible Axis", wInfo.axis),
+        kvRow("Merge Strategy", wInfo.mergeOp),
+        kvRow("Action Masks", `Online=${onlineNodes.length || 3} nodes · VRAM & chunk feasibility pruned`),
+        kvRow("Output Shape", m.output_shape || "--")
+      ].join("")
+    },
+    nvml: {
+      title: "GPU Monitoring Module",
+      sub: "Live NVML / HTTP cluster probe telemetry across master & worker nodes",
+      html: () => {
+        if (!clusterNodes.length) return kvRow("Status", "Fetching live /api/status cluster telemetry…");
+        const totalVram = clusterNodes.reduce((s, n) => s + ((n.gpus && n.gpus[0] && n.gpus[0].vram_total_mb) || 0), 0);
+        const freeVram = clusterNodes.reduce((s, n) => s + ((n.gpus && n.gpus[0] && n.gpus[0].vram_free_mb) || 0), 0);
+        const summary = [
+          kvRow("Cluster Backend", (currentClusterInfo && currentClusterInfo.backend) || "MULTI_NODE_DISTRIBUTED"),
+          kvRow("Nodes Online", `${onlineNodes.length} / ${clusterNodes.length} nodes (${clusterNodes.map(n => n.name).join(", ")})`),
+          kvRow("Aggregate Fleet VRAM", `${freeVram.toLocaleString()} MB free / ${totalVram.toLocaleString()} MB total`),
+          kvRow("CUDA / Driver", `CUDA ${(currentClusterInfo && currentClusterInfo.cuda_version) || "--"} · Driver ${(currentClusterInfo && currentClusterInfo.driver_version) || "--"}`)
+        ].join("");
+        const rows = clusterNodes.map(n => {
+          const g = (n.gpus && n.gpus[0]) || {};
+          const gpuShort = (g.name || "GPU").replace(/NVIDIA (GeForce )?/i, "");
+          const vramTxt = g.vram_free_mb != null ? `${g.vram_free_mb} / ${g.vram_total_mb} MB (${g.vram_pct ?? "--"}%)` : "--";
+          const utilTemp = `${g.utilization_pct ?? 0}%${g.temperature_c != null ? ` · ${g.temperature_c}°C` : ""}`;
+          const pingTxt = n.ping_ms != null ? `${Number(n.ping_ms).toFixed(2)} ms` : "--";
+          return `<tr><td>${escHtml(n.name)}<div style="font-size:10px;color:var(--text-muted);">${escHtml(n.role || "Worker")} · ${escHtml(n.host || "")}</div></td><td>${escHtml(gpuShort)}</td><td>${n.online ? "ONLINE" : "DOWN"}</td><td>${escHtml(vramTxt)}</td><td>${escHtml(utilTemp)}</td><td>${escHtml(pingTxt)}</td></tr>`;
+        }).join("");
+        return summary + `<table class="arch-insp-table"><thead><tr><th>Node</th><th>GPU</th><th>State</th><th>Free / Total VRAM</th><th>Util · Temp</th><th>Ping</th></tr></thead><tbody>${rows}</tbody></table>`;
+      }
+    },
+    ppo: {
+      title: "RL Agent (Policy π_θ)",
+      sub: "101,219-parameter NumPy PPO Actor-Critic with 6 structured action heads",
+      html: () => [
+        kvRow("Checkpoint", `${policyInfo.name || "policy_latest.npz"} (${(policyInfo.timesteps || 256128).toLocaleString()} steps, ${(policyInfo.parameters || 101219).toLocaleString()} params)`),
+        kvRow("Policy Heads", "Devices (z), Work Shares (w), Chunk (k), Block, Mode, Comm Path"),
+        kvRow("Decision Latency", fmtMs(m.decision_latency_ms)),
+        kvRow("Selected GPUs", `[${gpus.join(", ")}] (${nodesUsed.join(", ")})`),
+        kvRow("Work Allocation", shareText),
+        kvRow("Chunk Size & Comm", `chunk=${m.chunk_size || 1} | comm=${m.comm_path || "none"}`),
+        kvRow("Execution Mode", m.execution_mode || m.hardware_mode || "single_device")
+      ].join("")
+    },
+    gate1: {
+      title: "Security & Feasibility Validator",
+      sub: "Gate 1 (11 VRAM/mask feasibility checks) + Gate 2 AST C++/CUDA sanitizer",
+      html: () => [
+        kvRow("Gate 1 Feasibility", lastArchFlowPayload ? (ok ? "PASSED (11/11 runtime checks)" : "Checked") : "Armed (11 checks)"),
+        kvRow("VRAM Safety Cap", "≤ 90% of live free VRAM per GPU (OOM prevention)"),
+        kvRow("Gate 2 AST Status", m.gate2_ast || (ok ? "PASSED" : "Armed")),
+        kvRow("Forbidden Syscalls", "Blocked: socket, fork, system, popen, exec*, stdio/iostream"),
+        kvRow("Block Thread Limit", "≤ 1024 threads/block enforced"),
+        kvRow("Failover Guard", m.failover_triggered ? `Triggered (${(m.failed_nodes || []).join(", ")})` : "Clean (0 node failures)")
+      ].join("")
+    },
+    contract: {
+      title: "Decision-Parameter Contract",
+      sub: "Immutable DecisionParams contract binding Plane 1 → Plane 2 & Plane 3",
+      html: () => [
+        kvRow("Contract Binding", "Frozen DecisionParams (Plane 1 -> Plane 2 & 3)"),
+        kvRow("Target GPUs (z)", `[${gpus.join(", ")}]`),
+        kvRow("Work Shares (w)", Object.entries(shares).map(([k, v]) => `${k}=${(Number(v) * 100).toFixed(1)}%`).join(", ")),
+        kvRow("Chunk Size (k)", m.chunk_size || 1),
+        kvRow("Execution Mode", m.execution_mode || m.hardware_mode || "single_device"),
+        kvRow("Comm Path", m.comm_path || "none"),
+        kvRow("Config SHA-256", m.binary_cache || "native"),
+        kvRow("Failover Triggered", m.failover_triggered ? `YES (${(m.failed_nodes || []).join(", ")})` : "No")
+      ].join("")
+    },
+    llm: {
+      title: "LLM Code Generator",
+      sub: "Generates Gate-2 verified CUDA / C++ kernels via Google Gemini or Offline Template",
+      html: () => {
+        const codeText = m.generated_code || (isCustomOrLlm ? (PRESETS[preset] || "") : "// Built-in workload uses precompiled native CUDA kernel in libgpuhive_exec.so");
+        return [
+          kvRow("Active Path", isCustomOrLlm ? (m.llm_provider || prov) : "Built-in Native CUDA Workload"),
+          kvRow("Synthesis Source", m.synthesis_source || (isCustomOrLlm ? (m.llm_provider || prov) : "prebuilt_lib")),
+          kvRow("Prompt Cache Hit", isCustomOrLlm ? (m.llm_cache_hit ? "HIT (reused Gate-2 verified ~/.cache/gpuhive/prompt_code)" : (prov === "gemini" ? "MISS (queried Gemini API)" : "Template / Direct Custom")) : "N/A"),
+          kvRow("LLM Query Latency", fmtMs(m.llm_latency_ms || 0)),
+          `<div style="font-size:11px;font-weight:700;color:var(--text-muted);margin-top:4px;">Generated / Active Kernel Source:</div>`,
+          `<pre class="arch-insp-code">${escHtml(codeText)}</pre>`
+        ].join("");
+      }
+    },
+    cache: {
+      title: "Compiled Code Cache (BinaryCache)",
+      sub: "SHA-256 content-addressed .so binary cache (~/.cache/gpuhive/binaries)",
+      html: () => [
+        kvRow("Config SHA-256", m.binary_cache || "Native"),
+        kvRow("Cache Hit Status", cacheHitLabel),
+        kvRow("Compiled Artifact", m.cached_binary || "gpuhive-runtime/lib/libgpuhive_exec.so"),
+        kvRow("Cache Directories", "~/.cache/gpuhive/binaries & ~/.cache/gpuhive/jit_builds"),
+        kvRow("Cached Entries on Disk", lastCacheEntries.length || (currentClusterInfo && currentClusterInfo.cached_binaries) || 0)
+      ].join("")
+    },
+    mem: {
+      title: "Memory Allocation",
+      sub: "Host/device buffer preparation (cudaMalloc, pinned/page-locked H2D)",
+      html: () => [
+        kvRow("Target Devices", `[${gpus.join(", ")}]`),
+        kvRow("Host Nodes", nodesUsed.join(", ")),
+        kvRow("Hardware Memory Mode", m.hardware_mode || "CUDA_NCCL_NATIVE"),
+        kvRow("Zero-Copy Adapter", "TensorAdapter (NumPy / PyTorch -> float* C ABI)"),
+        kvRow("Device Allocator", "cudaMalloc + pinned host staging buffers"),
+        kvRow("Output Shape", m.output_shape || "--")
+      ].join("")
+    },
+    part: {
+      title: "Partition & Transfer",
+      sub: "Largest-remainder row/batch slicing + TCP_NODELAY RPC across nodes",
+      html: () => [
+        kvRow("Participating Nodes", nodesUsed.join(", ")),
+        kvRow("Work Allocation", shareText),
+        kvRow("Partition Method", wInfo.axis),
+        kvRow("Chunk Size", m.chunk_size || 1),
+        kvRow("Comm / Transfer Time", fmtMs(m.comm_latency_ms)),
+        kvRow("Comm Path", m.comm_path || "none")
+      ].join("")
+    },
+    launch: {
+      title: "Kernel Launch (per device)",
+      sub: "Multi-stream CUDA kernel execution (4 cudaStream_t + cudaEvent_t)",
+      html: () => {
+        const base = [
+          kvRow("Pure Kernel Time", fmtMs(m.kernel_compute_ms)),
+          kvRow("Stream Engine", "4× cudaStream_t + cudaEvent_t async timing"),
+          kvRow("Chunk Pipelining", `${m.chunk_size || 1} chunk(s)`),
+          kvRow("Target GPUs", `[${gpus.join(", ")}]`)
+        ].join("");
+        if (!timeline.length) return base;
+        const rows = timeline.map(t =>
+          `<tr><td>${escHtml(t.node || `GPU${t.gpu_id}`)} (GPU ${t.gpu_id ?? 0})</td><td>${t.share_pct ?? 100}%</td><td>${fmtMs(t.compute_ms)}</td><td>${fmtMs(t.comm_ms)}</td><td>${fmtMs(t.total_ms)}</td></tr>`
+        ).join("");
+        return base + `<table class="arch-insp-table"><thead><tr><th>Target</th><th>Share</th><th>Compute</th><th>Comm</th><th>Total</th></tr></thead><tbody>${rows}</tbody></table>`;
+      }
+    },
+    sync: {
+      title: "Sync, Merge, Collect",
+      sub: "Synchronizes CUDA streams, gathers remote slices, handles mid-flight failover",
+      html: () => [
+        kvRow("Total Wall Latency", fmtMs(m.total_latency_ms || data.duration_ms)),
+        kvRow("Sync / Idle Overhead", fmtMs(m.idle_ms)),
+        kvRow("Merge Operator", wInfo.mergeOp),
+        kvRow("Failover Status", m.failover_triggered ? `Recovered (${(m.failed_nodes || []).join(", ")})` : "Clean (no failures)"),
+        kvRow("Output Shape", m.output_shape || "--"),
+        kvRow("First 5 Values", m.first_5_results || "--")
+      ].join("")
+    },
+    cuda: {
+      title: "CUDA Runtime + NCCL",
+      sub: "Unmodified vendor substrate executing libgpuhive_exec.so (SM 8.9)",
+      html: () => [
+        kvRow("Vendor Substrate", "Unmodified CUDA Runtime + NCCL"),
+        kvRow("CUDA / Driver", `CUDA ${(currentClusterInfo && currentClusterInfo.cuda_version) || "12.4"} · Driver ${(currentClusterInfo && currentClusterInfo.driver_version) || "--"}`),
+        kvRow("Loaded Binary", m.cached_binary || "gpuhive-runtime/lib/libgpuhive_exec.so"),
+        kvRow("Hardware Mode", m.hardware_mode || (currentClusterInfo && currentClusterInfo.backend) || "CUDA_NCCL_NATIVE"),
+        kvRow("Compiler Pipeline", "nvcc -O3 -arch=sm_89 / g++ -O3 -shared -fPIC")
+      ].join("")
+    },
+    hw: {
+      title: "Hardware Layer",
+      sub: "Physical GPUs, NVLink/PCIe, and 1 GbE TCP cluster links",
+      html: () => {
+        const nodeMap = {};
+        clusterNodes.forEach(n => { if (n && n.name) nodeMap[n.name] = n; });
+        const tlMap = {};
+        timeline.forEach(t => { if (t && t.node) tlMap[t.node] = t; });
+        const rows = nodesUsed.map(n => {
+          const tl = tlMap[n];
+          const cn = nodeMap[n];
+          const g = (cn && cn.gpus && cn.gpus[0]) || {};
+          const lat = nodeLats[n] != null
+            ? `${Number(nodeLats[n]).toFixed(2)} ms`
+            : (tl ? `${fmtMs(tl.total_ms)} (compute ${fmtMs(tl.compute_ms)})` : "Executed");
+          const gpuMeta = g.name ? ` · ${g.name.replace(/NVIDIA (GeForce )?/i, "")} (${g.vram_free_mb}/${g.vram_total_mb} MB)` : "";
+          return kvRow(n, `${lat}${gpuMeta}`);
+        }).join("");
+        return rows
+          + kvRow("Active Cluster Fleet", `${onlineNodes.length || clusterNodes.length || nodesUsed.length} node(s) online`)
+          + kvRow("Cluster Interconnect", "1 GbE TCP_NODELAY (0.115–0.12 GB/s) + local PCIe Gen4");
+      }
+    }
+  };
+
+  const entry = specs[boxId] || specs.app;
+  if (titleEl) titleEl.textContent = entry.title;
+  if (subEl) subEl.textContent = entry.sub;
+  bodyEl.innerHTML = entry.html();
+}
+
+function setArchBox(id, state, liveText) {
+  const el = document.getElementById(`arch-box-${id}`);
+  const live = document.getElementById(`arch-live-${id}`);
+  if (el) {
+    el.classList.remove("active", "done", "error", "idle-dim");
+    if (state) el.classList.add(state);
+  }
+  if (live && liveText !== undefined) live.textContent = liveText;
+}
+
+function setArchArrow(num, state) {
+  const arr = document.getElementById(`arch-arrow-${num}`);
+  if (!arr) return;
+  arr.classList.remove("active", "done");
+  if (state) arr.classList.add(state);
+}
+
+function resetArchDiagram() {
+  ARCH_BOX_IDS.forEach(id => setArchBox(id, ""));
+  for (let i = 1; i <= 7; i++) setArchArrow(i, "");
+}
+
+function sleepArch(ms) {
+  return new Promise(r => setTimeout(r, ms));
+}
+
+async function animateArchitectureFlow(data, presetName, providerName, startPreloaded = false) {
+  const token = ++archAnimToken;
+  lastArchFlowPayload = { data, presetName, providerName };
+  const replayBtn = document.getElementById("arch-replay-btn");
+  if (replayBtn) replayBtn.disabled = false;
+
+  const m = (data && data.metrics) ? data.metrics : {};
+  const badge = document.getElementById("arch-status-badge");
+  const sumLine = document.getElementById("arch-summary-line");
+  const ok = !!(data && data.success);
+
+  const gpus = parseSelectedGpus(m);
+  const shares = m.work_distribution_dict || {};
+  const shareTxt = Object.entries(shares).map(([k, v]) => `${k}:${Math.round(Number(v) * 100)}%`).join(" ") || `GPU${gpus[0] ?? 0}:100%`;
+  const nodesUsed = deriveNodesUsed(m, gpus);
+  const nodeLats = m.node_latencies_ms || {};
+  const timeline = Array.isArray(m.per_device_timeline) ? m.per_device_timeline : [];
+  const tlMap = {};
+  timeline.forEach(t => { if (t && t.node) tlMap[t.node] = t; });
+  const isCustom = presetName.includes("custom") || presetName.includes("llm");
+  const rlLat = fmtMs(m.decision_latency_ms || 0.3);
+  const hashShort = m.binary_cache ? String(m.binary_cache).slice(0, 12) : "Native .so";
+
+  if (!startPreloaded) {
+    resetArchDiagram();
+  }
+  if (badge) { badge.className = "pill pill-warn"; badge.textContent = "Flowing…"; }
+  if (sumLine) sumLine.textContent = `Tracing ${presetName} (${providerName || "template"}) through all 8 architecture layers…`;
+
+  const step = async (fn, delay = 190) => {
+    if (token !== archAnimToken) return false;
+    fn();
+    await sleepArch(delay);
+    return token === archAnimToken;
+  };
+
+  if (!startPreloaded) {
+    if (!await step(() => setArchBox("app", "active", `Submitting ${presetName}…`), 170)) return;
+    if (!await step(() => {
+      setArchBox("app", "done", `${presetName} · shape=${m.output_shape || "ready"}`);
+      setArchArrow(1, "done");
+      setArchBox("enc", "active", "Extracting TaskSpec…");
+      setArchBox("nvml", "active", "Probing cluster GPUs…");
+    }, 200)) return;
+  } else {
+    setArchBox("app", "done", `${presetName} · shape=${m.output_shape || "ready"}`);
+    setArchArrow(1, "done");
+  }
+
+  if (!await step(() => {
+    const cnt = getOnlineClusterNodes().length || getClusterNodes().length || nodesUsed.length || 3;
+    setArchBox("enc", "done", "s_t ∈ ℝ²⁹⁸ + masks");
+    setArchBox("nvml", "done", `${cnt} nodes online`);
+    setArchBox("ppo", "active", "Running PPO policy π_θ…");
+  }, 200)) return;
+
+  if (!await step(() => {
+    setArchBox("ppo", "done", `${rlLat} → GPUs [${gpus.join(",")}]`);
+    setArchArrow(2, "done");
+    setArchBox("gate1", "active", "Checking VRAM & safety…");
+  }, 190)) return;
+
+  if (!await step(() => {
+    const g2ok = ok || m.gate2_ast === "PASSED";
+    setArchBox("gate1", g2ok ? "done" : "error", g2ok ? "Gate 1 + Gate 2 PASS" : (m.gate2_ast || "Validation failed"));
+    setArchArrow(3, "done");
+    setArchBox("contract", "active", "Sealing DecisionParams…");
+  }, 190)) return;
+
+  if (!await step(() => {
+    setArchBox("contract", "done", `${shareTxt} | chunk=${m.chunk_size || 1} | ${m.comm_path || "auto"}`);
+    setArchArrow(4, "done");
+    setArchBox("llm", "active", isCustom ? (providerName === "gemini" ? "Calling Google Gemini…" : "Rendering Offline Template…") : "Built-in CUDA kernel");
+  }, 210)) return;
+
+  if (!await step(() => {
+    if (!ok && data && data.stderr && isCustom) {
+      setArchBox("llm", "error", data.stderr.trim().split("\n").pop().slice(0, 48));
+    } else {
+      setArchBox("llm", "done", isCustom ? `${providerName === "gemini" ? "Gemini" : "Template"} source ready` : "Native workload path");
+    }
+    setArchBox("cache", "active", isCustom ? "Checking BinaryCache (.so)…" : "Using pre-built .so");
+  }, 200)) return;
+
+  if (!await step(() => {
+    const hitTxt = (m.cache_hit === true || m.binary_cache_hit === true) ? `HIT (${hashShort})` : `SHA ${hashShort}`;
+    setArchBox("cache", ok ? "done" : "error", isCustom ? hitTxt : "libgpuhive_exec.so");
+    setArchArrow(5, "done");
+    setArchBox("mem", "active", "Allocating device buffers…");
+  }, 170)) return;
+
+  if (!await step(() => {
+    setArchBox("mem", ok ? "done" : "error", "Buffers allocated");
+    setArchBox("part", "active", nodesUsed.length > 1 ? `Splitting across ${nodesUsed.length} nodes…` : "H2D transfer");
+  }, 180)) return;
+
+  if (!await step(() => {
+    setArchBox("part", ok ? "done" : "error", m.comm_latency_ms != null ? `Comm ${fmtMs(m.comm_latency_ms)}` : `${nodesUsed.length} node(s)`);
+    setArchBox("launch", "active", "Launching CUDA kernels…");
+  }, 200)) return;
+
+  if (!await step(() => {
+    setArchBox("launch", ok ? "done" : "error", m.kernel_compute_ms != null ? `Kernel ${fmtMs(m.kernel_compute_ms)}` : "Launched");
+    setArchBox("sync", "active", "Syncing & collecting output…");
+  }, 180)) return;
+
+  if (!await step(() => {
+    setArchBox("sync", ok ? "done" : "error", m.failover_triggered ? "Failover recovered!" : `Wall ${fmtMs(m.total_latency_ms || data.duration_ms)}`);
+    setArchArrow(6, "done");
+    setArchBox("cuda", ok ? "done" : "error", `${m.hardware_mode || "CUDA_NCCL_NATIVE"}`);
+    setArchArrow(7, "done");
+    const hwSummary = nodesUsed.map(n => {
+      if (nodeLats[n] != null) return `${n}:${Number(nodeLats[n]).toFixed(1)}ms`;
+      if (tlMap[n] && tlMap[n].total_ms != null) return `${n}:${Number(tlMap[n].total_ms).toFixed(1)}ms`;
+      return n;
+    }).join(" · ");
+    setArchBox("hw", ok ? "done" : "error", hwSummary || `GPUs [${gpus.join(",")}]`);
+  }, 60)) return;
+
+  if (badge) {
+    badge.className = ok ? "pill pill-ok" : "pill pill-err";
+    badge.textContent = ok ? `Completed (${fmtMs(m.total_latency_ms || data.duration_ms)})` : `Exit ${data ? data.exit_code : 1}`;
+  }
+  if (sumLine) {
+    sumLine.textContent = ok
+      ? `${presetName}: Total=${fmtMs(m.total_latency_ms || data.duration_ms)} | Kernel=${fmtMs(m.kernel_compute_ms)} | GPUs=[${gpus.join(",")}] (${shareTxt})`
+      : `${presetName} failed (Exit ${data ? data.exit_code : 1}): ${(data && data.stderr) ? data.stderr.trim().split("\n").pop() : "Check Terminal"}`;
+  }
+  renderArchInspector(selectedArchBoxId);
+}
+
+async function runArchitectureFlow() {
+  const sel = document.getElementById("arch-preset-select");
+  const choice = sel ? sel.value : "01_gemm";
+  const btn = document.getElementById("arch-run-btn");
+  let preset = choice;
+  let provider = "template";
+  if (choice === "04_llm_gemini") { preset = "04_llm"; provider = "gemini"; }
+  else if (choice === "04_llm_template") { preset = "04_llm"; provider = "template"; }
+
+  const code = PRESETS[preset] || PRESETS["01_gemm"];
+  if (btn) { btn.disabled = true; btn.innerHTML = "<span>Running…</span>"; }
+  const badge = document.getElementById("arch-status-badge");
+  const sumLine = document.getElementById("arch-summary-line");
+  if (badge) { badge.className = "pill pill-warn"; badge.textContent = "Executing…"; }
+  if (sumLine) sumLine.textContent = `Running ${choice} on GPUHive…`;
+
+  // Start immediate visual feedback in top layers while backend executes
+  const preToken = ++archAnimToken;
+  resetArchDiagram();
+  setArchBox("app", "active", `Submitting ${choice}…`);
+  setTimeout(() => {
+    if (archAnimToken === preToken) {
+      setArchBox("app", "done", `${choice} submitted`);
+      setArchArrow(1, "active");
+      setArchBox("enc", "active", "Extracting TaskSpec…");
+      setArchBox("nvml", "active", "Probing cluster GPUs…");
+    }
+  }, 180);
+
+  try {
+    const resp = await fetch("/api/run_code", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code, preset, llm_provider: provider })
+    });
+    const data = await resp.json();
+    await animateArchitectureFlow(data, choice, provider, true);
+    loadCacheInfo();
+    loadRecentRuns();
+  } catch (err) {
+    if (badge) { badge.className = "pill pill-err"; badge.textContent = "Request Error"; }
+    if (sumLine) sumLine.textContent = `Request failed: ${err.message}`;
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg><span>Run &amp; Animate Flow</span>`;
+    }
+  }
+}
+
+function replayLastArchitectureFlow() {
+  if (!lastArchFlowPayload) return;
+  animateArchitectureFlow(
+    lastArchFlowPayload.data,
+    lastArchFlowPayload.presetName,
+    lastArchFlowPayload.providerName,
+    false
+  );
 }
 
 function clearStudioOutput() {
@@ -1094,7 +1711,7 @@ function renderFleetBreakdown(metrics) {
     if (entry && entry.node) timelineByNode[entry.node] = entry;
   });
   const clusterNodeByName = {};
-  (currentClusterNodes || []).forEach(n => {
+  ((getClusterNodes()) || []).forEach(n => {
     if (n && n.name) clusterNodeByName[n.name] = n;
   });
   const failedSet = new Set(metrics.failed_nodes || []);

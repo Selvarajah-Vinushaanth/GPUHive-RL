@@ -324,6 +324,15 @@ class ClusterManager:
                 list(executor.map(_probe_node, self.nodes))
 
         self._last_probe_ts = time.time()
+        if force:
+            from gpuhive_runtime.log import get_runtime_logger
+            online_cnt = sum(1 for n in self.nodes if n.online)
+            desc = ", ".join(
+                f"{n.name}={'UP' if n.online else 'DOWN'}({n.gpus[0].get('vram_free_mb', '?')}MB free,{n.ping_ms:.1f}ms)"
+                if (n.online and n.gpus) else f"{n.name}={'UP' if n.online else 'DOWN'}"
+                for n in self.nodes
+            )
+            get_runtime_logger("cluster").info("[Cluster Probe] %d/%d node(s) online: %s", online_cnt, len(self.nodes), desc)
         return self.nodes
 
     def build_system_snapshot(self, *, force_probe: bool = False) -> Any:

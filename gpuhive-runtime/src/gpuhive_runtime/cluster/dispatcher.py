@@ -17,12 +17,17 @@ import numpy as np
 
 from gpuhive_runtime.cluster.protocol import TensorProtocol
 from gpuhive_runtime.cluster.manager import ClusterManager, ClusterNode
+from gpuhive_runtime.log import get_runtime_logger
+
+_cluster_log = get_runtime_logger("cluster")
 
 
 def _safe_log(msg: str) -> None:
     """Write console telemetry without crashing when daemon stdout/PTY is detached."""
     try:
-        print(msg, flush=True)
+        clean = msg.strip()
+        if clean:
+            _cluster_log.info(clean)
     except OSError:
         pass
 

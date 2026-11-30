@@ -199,7 +199,7 @@ class Agent:
         )
         self.policy = self._load_policy(policy if not isinstance(policy, (str, Path)) else None)
         log.info(
-            "runtime ready: %d device(s), backend=%s, policy=%s, codegen=%s",
+            "decision_plane ready: %d device(s), cost_estimator=%s, policy=%s, rl_codegen=%s",
             snapshot.n_devices, getattr(self.backend, "name", "?"),
             self.policy.describe(), "on" if self.code_plane else "off",
         )

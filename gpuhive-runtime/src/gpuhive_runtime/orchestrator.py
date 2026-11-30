@@ -35,6 +35,9 @@ from gpuhive_runtime.codegen.synthesizer import CodeSynthesizer
 from gpuhive_runtime.security.codegate import CodeGateValidator, CodeGateSecurityError
 from gpuhive_runtime.cluster.manager import ClusterManager
 from gpuhive_runtime.cluster.dispatcher import DistributedDispatcher
+from gpuhive_runtime.log import get_runtime_logger
+
+_log = get_runtime_logger("runtime")
 
 
 class GPUHiveOrchestrator:
@@ -47,6 +50,10 @@ class GPUHiveOrchestrator:
         self.dev_count, self.backend_name = self.executor.init_devices()
         self.cluster = ClusterManager(config_path=cluster_config)
         self.dispatcher = DistributedDispatcher(self.cluster, orchestrator=self)
+        _log.info(
+            "Execution engine ready: %d local GPU(s), backend=%s, cluster_nodes=%d",
+            self.dev_count, self.backend_name, len(self.cluster.nodes),
+        )
         self._dispatch_tls = threading.local()
         self._cdll_lock = threading.Lock()
         self._cdll_cache: Dict[str, Any] = {}
@@ -235,6 +242,14 @@ class GPUHiveOrchestrator:
                 f"Unsupported workload '{workload}'. Valid options: matmul, conv2d, stencil, reduce, batched_infer, custom."
             )
 
+        _log.info(
+            "[Plane 3 | Local Exec] workload=%s wall=%.2f ms kernel=%.2f ms comm=%.2f ms gpus=%s",
+            workload_lower,
+            float(metrics.get("wall_time_ms", metrics.get("t_total_ms", 0.0))),
+            float(metrics.get("t_exec_ms", 0.0)),
+            float(metrics.get("t_comm_ms", 0.0)),
+            (metrics.get("decision") or {}).get("selected_gpus", [0]),
+        )
         return TensorAdapter.wrap_output(res, ctx), metrics
 
     def submit_custom(
@@ -257,7 +272,9 @@ class GPUHiveOrchestrator:
         # Gate 2 Static Validation FIRST (before any dispatch or compilation)
         is_valid, violations = CodeGateValidator.validate_code(kernel_code)
         if not is_valid:
+            _log.error("[Plane 2 | Gate 2] Security check REJECTED custom kernel: %s", violations)
             raise CodeGateSecurityError(f"Security Gate 2 rejected custom kernel: {violations}")
+        _log.info("[Plane 2 | Gate 2] AST security check PASSED (%d chars)", len(kernel_code))
 
         prepared_inputs, ctx = TensorAdapter.prepare_inputs(inputs)
         in_arr = next(iter(prepared_inputs.values()))
@@ -322,6 +339,10 @@ class GPUHiveOrchestrator:
         cached_so = self.cache.get(binary_cache_key)
         cache_hit = cached_so is not None
         self.synthesizer.last_cache_hit = cache_hit
+        if cache_hit:
+            _log.info("[Plane 2 | BinaryCache] HIT (%s) -> %s (skipped compilation)", safe_hash, Path(cached_so).name)
+        else:
+            _log.info("[Plane 2 | BinaryCache] MISS (%s) -> compiling custom kernel", safe_hash)
 
         if cached_so is None:
             needs_cuda_h2d_wrap = ("<<<" in kernel_code) and ("cudaMalloc" not in kernel_code)
@@ -468,6 +489,7 @@ extern "C" int gpuhive_safe_entry_{safe_hash}(const float* in, float* out, int64
             "t_exec_ms": t_exec_ms,
             "t_comm_ms": max(0.0, t_total - t_exec_ms),
             "t_idle_ms": t_idle_ms,
+            "generated_code": kernel_code,
         }
         return TensorAdapter.wrap_output(out_arr, ctx), self._enrich_metrics(metrics, decision, cached_so)
 
@@ -544,6 +566,7 @@ extern "C" int gpuhive_safe_entry_{safe_hash}(const float* in, float* out, int64
             if is_valid:
                 clean_code = cached_src
                 cache_hit = True
+                _log.info("[Plane 2 | LLM Codegen] Prompt cache HIT (%s) -> skipped %s API call", prompt_hash[:12], provider)
             else:
                 # Purge any invalid cached prompt artefact
                 try:
@@ -552,6 +575,7 @@ extern "C" int gpuhive_safe_entry_{safe_hash}(const float* in, float* out, int64
                     pass
 
         if not clean_code:
+            _log.info("[Plane 2 | LLM Codegen] Querying %s API (prompt=%d chars)...", provider, len(prompt))
             llm_kwargs = {}
             if api_key:
                 llm_kwargs["api_key"] = api_key
@@ -565,9 +589,11 @@ extern "C" int gpuhive_safe_entry_{safe_hash}(const float* in, float* out, int64
             # Gate 2 validation BEFORE writing to prompt cache!
             is_valid, violations = CodeGateValidator.validate_code(clean_code)
             if not is_valid:
+                _log.error("[Plane 2 | Gate 2] Rejected %s-generated kernel: %s", provider, violations)
                 raise CodeGateSecurityError(
                     f"Security Gate 2 rejected LLM-generated kernel before caching: {violations}"
                 )
+            _log.info("[Plane 2 | LLM Codegen] %s returned %d chars in %.1f ms -> Gate 2 PASSED", provider, len(clean_code), llm_latency_ms)
             code_cache_file.write_text(clean_code)
 
         result, metrics = self.submit_custom(
@@ -581,6 +607,7 @@ extern "C" int gpuhive_safe_entry_{safe_hash}(const float* in, float* out, int64
         metrics["generated_code"] = clean_code
         metrics["llm_latency_ms"] = llm_latency_ms
         metrics["llm_cache_hit"] = cache_hit
+        self._record_studio_telemetry(metrics)
         return result, metrics
 
     @staticmethod
@@ -622,6 +649,14 @@ extern "C" int gpuhive_safe_entry_{safe_hash}(const float* in, float* out, int64
                 "per_device_timeline": list(metrics.get("per_device_timeline") or []),
                 "failover_triggered": bool(metrics.get("failover_triggered", False)),
                 "failed_nodes": list(metrics.get("failed_nodes") or []),
+                "generated_code": str(metrics.get("generated_code") or ""),
+                "llm_provider": str(metrics.get("llm_provider") or ""),
+                "llm_cache_hit": bool(metrics.get("llm_cache_hit", False)),
+                "llm_latency_ms": float(metrics.get("llm_latency_ms", 0.0) or 0.0),
+                "binary_cache_hit": metrics.get("binary_cache_hit", False),
+                "cache_hit": bool(metrics.get("cache_hit", False)),
+                "synthesis_source": str(metrics.get("synthesis_source") or ""),
+                "cached_binary": str(metrics.get("cached_binary") or ""),
             }
             entries.append(compact)
             p.write_text(json.dumps(entries), encoding="utf-8")
@@ -900,6 +935,13 @@ extern "C" int gpuhive_safe_entry_{safe_hash}(const float* in, float* out, int64
                         d = val_res.params.to_dict()
                         d["decision_latency_ms"] = lat_ms
                         d["communication_pattern"] = d.get("comm_path")
+                        _log.info(
+                            "[Plane 1 | RL + Gate 1] workload=%s dims=(%d,%d,%d) -> GPUs=%s shares=%s chunk=%d comm=%s mode=%s (%.2f ms)",
+                            kernel_name, d0, d1, d2,
+                            d.get("selected_gpus"), d.get("work_distribution"),
+                            int(d.get("chunk_size", 1)), d.get("comm_path"),
+                            d.get("execution_mode"), lat_ms,
+                        )
                         return d
                     except Exception:
                         if os.environ.get("GPUHIVE_DEBUG"):
