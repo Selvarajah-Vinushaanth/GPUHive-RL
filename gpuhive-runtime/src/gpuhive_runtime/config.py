@@ -99,6 +99,7 @@ class GPUHiveSettings:
     worker_port: int = field(default_factory=lambda: int(os.getenv("GPUHIVE_WORKER_PORT", os.getenv("GPUHIVE_PORT", "8765"))))
     coordinator_port: int = field(default_factory=lambda: int(os.getenv("GPUHIVE_COORDINATOR_PORT", os.getenv("GPUHIVE_DASHBOARD_PORT", "8080"))))
     host: str = field(default_factory=lambda: os.getenv("GPUHIVE_HOST", "0.0.0.0"))
+    transport: str = field(default_factory=lambda: os.getenv("GPUHIVE_TRANSPORT", "quic").strip().lower())
 
     # Execution & Hardware
     backend: str = field(default_factory=lambda: os.getenv("GPUHIVE_BACKEND", "auto").lower())
@@ -136,6 +137,7 @@ class GPUHiveSettings:
         self.worker_port = int(os.getenv("GPUHIVE_WORKER_PORT", os.getenv("GPUHIVE_PORT", "8765")))
         self.coordinator_port = int(os.getenv("GPUHIVE_COORDINATOR_PORT", os.getenv("GPUHIVE_DASHBOARD_PORT", "8080")))
         self.host = os.getenv("GPUHIVE_HOST", "0.0.0.0")
+        self.transport = os.getenv("GPUHIVE_TRANSPORT", "quic").strip().lower()
 
         self.backend = os.getenv("GPUHIVE_BACKEND", "auto").lower()
         self.force_simulation = os.getenv("GPUHIVE_FORCE_SIMULATION", "false").lower() in ("1", "true", "yes")
@@ -169,6 +171,7 @@ class GPUHiveSettings:
             "worker_port": self.worker_port,
             "coordinator_port": self.coordinator_port,
             "host": self.host,
+            "transport": self.transport,
             "backend": self.backend,
             "force_simulation": self.force_simulation,
             "nvcc_path": self.nvcc_path,
@@ -200,6 +203,7 @@ class GPUHiveSettings:
             f" Worker Port         : {self.worker_port}",
             f" Coordinator Port    : {self.coordinator_port}",
             f" Host Bind           : {self.host}",
+            f" Cluster Transport   : {self.transport.upper()}",
             f" Execution Backend   : {self.backend}",
             f" Force Simulation    : {self.force_simulation}",
             f" Security Mode       : {self.security_mode}",
@@ -220,4 +224,21 @@ settings = GPUHiveSettings()
 def get_config() -> GPUHiveSettings:
     """Returns the global GPUHiveSettings singleton."""
     return settings
+
+
+def get_active_transport() -> str:
+    """
+    Resolve active network RPC transport ('quic' or 'tcp').
+    Defaults to 'quic' (RFC 9000 over UDP + TLS 1.3); honors live GPUHIVE_TRANSPORT overrides.
+    """
+    mode = os.getenv("GPUHIVE_TRANSPORT", settings.transport).strip().lower()
+    if mode in ("tcp", "http", "http1"):
+        return "tcp"
+    from gpuhive_runtime.cluster.quic_transport import is_quic_available
+    if not is_quic_available():
+        raise RuntimeError(
+            "QUIC transport is configured (GPUHIVE_TRANSPORT=quic) but 'aioquic' is not installed. "
+            "Install it via `pip install aioquic` or set GPUHIVE_TRANSPORT=tcp."
+        )
+    return "quic"
 

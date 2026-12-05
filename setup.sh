@@ -41,8 +41,8 @@ if command -v uv >/dev/null 2>&1; then
     fi
     VENV_PY="${VENV_PATH}/bin/python"
     VENV_PIP="${VENV_PATH}/bin/pip"
-    echo -e "${BLUE}[*] Installing dependencies, torch & pytest via uv...${NC}"
-    uv pip install pytest pyyaml "numpy>=1.24.0" "gymnasium>=0.29.0" "jinja2>=3.1.0" "requests>=2.28.0" "nvidia-ml-py>=12.0" torch 2>/dev/null || true
+    echo -e "${BLUE}[*] Installing dependencies, aioquic, torch & pytest via uv...${NC}"
+    uv pip install pytest pyyaml "numpy>=1.24.0" "gymnasium>=0.29.0" "jinja2>=3.1.0" "requests>=2.28.0" "aioquic>=1.0.0" "nvidia-ml-py>=12.0" torch 2>/dev/null || true
     uv pip install -e "${REPO_ROOT}/gpuhive-rl" -e "${REPO_ROOT}/gpuhive-runtime" 2>/dev/null || true
 else
     echo -e "${YELLOW}[!] uv not available. Using standard Python venv.${NC}"
@@ -58,9 +58,9 @@ else
     VENV_PY="${VENV_PATH}/bin/python"
     VENV_PIP="${VENV_PATH}/bin/pip"
     ${VENV_PY} -m ensurepip --upgrade 2>/dev/null || true
-    echo -e "${BLUE}[*] Installing dependencies, torch & pytest via pip...${NC}"
-    ${VENV_PY} -m pip install --break-system-packages pytest pyyaml "numpy>=1.24.0" "gymnasium>=0.29.0" "jinja2>=3.1.0" "requests>=2.28.0" "nvidia-ml-py>=12.0" torch 2>/dev/null || \
-    ${VENV_PY} -m pip install pytest pyyaml "numpy>=1.24.0" "gymnasium>=0.29.0" "jinja2>=3.1.0" "requests>=2.28.0" "nvidia-ml-py>=12.0" torch 2>/dev/null || true
+    echo -e "${BLUE}[*] Installing dependencies, aioquic, torch & pytest via pip...${NC}"
+    ${VENV_PY} -m pip install --break-system-packages pytest pyyaml "numpy>=1.24.0" "gymnasium>=0.29.0" "jinja2>=3.1.0" "requests>=2.28.0" "aioquic>=1.0.0" "nvidia-ml-py>=12.0" torch 2>/dev/null || \
+    ${VENV_PY} -m pip install pytest pyyaml "numpy>=1.24.0" "gymnasium>=0.29.0" "jinja2>=3.1.0" "requests>=2.28.0" "aioquic>=1.0.0" "nvidia-ml-py>=12.0" torch 2>/dev/null || true
     ${VENV_PY} -m pip install --break-system-packages --no-build-isolation -e "${REPO_ROOT}/gpuhive-rl" -e "${REPO_ROOT}/gpuhive-runtime" 2>/dev/null || \
     ${VENV_PY} -m pip install --no-build-isolation -e "${REPO_ROOT}/gpuhive-rl" -e "${REPO_ROOT}/gpuhive-runtime" 2>/dev/null || true
 fi

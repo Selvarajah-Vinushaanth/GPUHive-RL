@@ -1306,9 +1306,44 @@ class GPUHiveDashboardHandler(BaseHTTPRequestHandler):
                                 status=503,
                             )
                             return
+                        from gpuhive_runtime.config import get_active_transport
+                        cmd_body = json.dumps({"command": raw_cmd}).encode("utf-8")
+                        if get_active_transport() == "quic":
+                            from gpuhive_runtime.cluster.quic_transport import quic_request
+                            try:
+                                status, _hdrs, resp_bytes = quic_request(
+                                    host=matched.host,
+                                    port=matched.port,
+                                    method="POST",
+                                    path="/api/exec_command",
+                                    body=cmd_body,
+                                    headers={"Content-Type": "application/json"},
+                                    timeout=32.0,
+                                )
+                                try:
+                                    remote_data = json.loads(resp_bytes.decode("utf-8", errors="replace"))
+                                except Exception:
+                                    remote_data = {"error": resp_bytes.decode("utf-8", errors="replace"), "exit_code": 1}
+                                remote_data["node"] = matched.name
+                                remote_data["host"] = matched.host
+                                remote_data["transport"] = "quic"
+                                self._send_json(remote_data, status=status)
+                                return
+                            except Exception as exc:
+                                self._send_json(
+                                    {
+                                        "command": raw_cmd,
+                                        "node": matched.name,
+                                        "error": f"Failed to reach worker '{matched.name}' ({matched.host}:{matched.port}) over QUIC: {exc}",
+                                        "exit_code": 1,
+                                    },
+                                    status=502,
+                                )
+                                return
+
                         req = urllib.request.Request(
-                            f"{matched.url}/api/exec_command",
-                            data=json.dumps({"command": raw_cmd}).encode("utf-8"),
+                            f"http://{matched.host}:{matched.port}/api/exec_command",
+                            data=cmd_body,
                             headers={"Content-Type": "application/json"},
                             method="POST",
                         )
@@ -1317,6 +1352,7 @@ class GPUHiveDashboardHandler(BaseHTTPRequestHandler):
                                 remote_data = json.loads(resp.read().decode("utf-8"))
                                 remote_data["node"] = matched.name
                                 remote_data["host"] = matched.host
+                                remote_data["transport"] = "tcp"
                                 self._send_json(remote_data, status=resp.status)
                                 return
                         except urllib.error.HTTPError as he:

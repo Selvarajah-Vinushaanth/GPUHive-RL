@@ -16,7 +16,9 @@ from typing import Dict, Any, Tuple, List, Optional
 import numpy as np
 
 from gpuhive_runtime.cluster.protocol import TensorProtocol
+from gpuhive_runtime.cluster.quic_transport import quic_request
 from gpuhive_runtime.cluster.manager import ClusterManager, ClusterNode
+from gpuhive_runtime.config import get_active_transport
 
 
 def _safe_log(msg: str) -> None:
@@ -39,6 +41,68 @@ class DistributedDispatcher:
             return self.orchestrator
         from gpuhive_runtime.api.submit import get_default_orchestrator
         return get_default_orchestrator()
+
+    @staticmethod
+    def _send_remote_slice(
+        node: ClusterNode,
+        payload: bytes,
+        timeout: float = 300.0,
+    ) -> Tuple[Dict[str, np.ndarray], Dict[str, Any]]:
+        """
+        Transmit a serialized TensorProtocol slice to a remote worker node using the active
+        transport ('quic' = RFC 9000 over UDP + TLS 1.3; 'tcp' = HTTP/1.1 + TCP_NODELAY).
+        """
+        transport = get_active_transport()
+        if transport == "quic":
+            status, _hdrs, body = quic_request(
+                host=node.host,
+                port=node.port,
+                method="POST",
+                path="/api/execute",
+                body=payload,
+                headers={
+                    "Content-Type": "application/octet-stream",
+                    "User-Agent": "GPUHive-Coordinator/QUIC",
+                },
+                timeout=timeout,
+            )
+            if status != 200:
+                raw_body = body.decode("utf-8", errors="replace")
+                raise RuntimeError(f"QUIC {status}: {raw_body}")
+            out_tensors, out_meta = TensorProtocol.deserialize_tensors(body)
+            del body
+            return out_tensors, out_meta
+
+        conn = None
+        try:
+            conn = http.client.HTTPConnection(node.host, node.port, timeout=timeout)
+            conn.connect()
+            if conn.sock is not None:
+                try:
+                    conn.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                except OSError:
+                    pass
+            conn.putrequest("POST", "/api/execute")
+            conn.putheader("Content-Type", "application/octet-stream")
+            conn.putheader("Content-Length", str(len(payload)))
+            conn.putheader("User-Agent", "GPUHive-Coordinator/TCP")
+            conn.endheaders()
+            conn.send(payload)
+
+            resp = conn.getresponse()
+            if resp.status != 200:
+                raw_body = resp.read().decode("utf-8", errors="replace")
+                raise RuntimeError(f"HTTP {resp.status}: {raw_body}")
+            body = resp.read()
+            out_tensors, out_meta = TensorProtocol.deserialize_tensors(body)
+            del body
+            return out_tensors, out_meta
+        finally:
+            if conn:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
 
     def dispatch_workload(
         self,
@@ -278,30 +342,11 @@ class DistributedDispatcher:
                 idx = task["idx"]
                 node = task["node"]
                 node_t0 = time.perf_counter()
-                conn = None
                 try:
-                    conn = http.client.HTTPConnection(node.host, node.port, timeout=300.0)
-                    conn.connect()
-                    if conn.sock is not None:
-                        try:
-                            conn.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-                        except OSError:
-                            pass
-                    conn.putrequest("POST", "/api/execute")
-                    conn.putheader("Content-Type", "application/octet-stream")
-                    conn.putheader("Content-Length", str(len(task["payload"])))
-                    conn.putheader("User-Agent", "GPUHive-Coordinator")
-                    conn.endheaders()
-                    conn.send(task["payload"])
+                    payload = task["payload"]
                     task["payload"] = None
-
-                    resp = conn.getresponse()
-                    if resp.status != 200:
-                        raw_body = resp.read().decode("utf-8", errors="replace")
-                        raise RuntimeError(f"HTTP {resp.status}: {raw_body}")
-                    body = resp.read()
-                    out_tensors, out_meta = TensorProtocol.deserialize_tensors(body)
-                    del body
+                    out_tensors, out_meta = self._send_remote_slice(node, payload, timeout=300.0)
+                    del payload
                     dt = (time.perf_counter() - node_t0) * 1000.0
                     node_latencies[node.name] = node_latencies.get(node.name, 0.0) + dt
                     return idx, _trim_halo(out_tensors.get("output"), task), out_meta.get("metrics", {})
@@ -309,12 +354,6 @@ class DistributedDispatcher:
                     with failed_lock:
                         failed_remote_nodes.append((node, e))
                     return idx, None, {"error": str(e)}
-                finally:
-                    if conn:
-                        try:
-                            conn.close()
-                        except Exception:
-                            pass
 
             def _execute_local_task(task: Dict[str, Any]) -> Tuple[int, np.ndarray, Dict[str, Any]]:
                 idx = task["idx"]
@@ -451,6 +490,7 @@ class DistributedDispatcher:
             "per_device_timeline": per_device_timeline,
             "backend": "MULTI_NODE_DISTRIBUTED",
             "hardware_mode": "MULTI_NODE_DISTRIBUTED",
+            "transport_protocol": get_active_transport(),
             "config_hash": decision.get("config_hash", "000000"),
             "security_gate2_passed": all(m.get("security_gate2_passed", True) for m in worker_metrics_list),
             "binary_cache_hit": "MULTI_NODE_RPC",
@@ -673,40 +713,17 @@ class DistributedDispatcher:
             idx = task["idx"]
             node = task["node"]
             node_t0 = time.perf_counter()
-            conn = None
             try:
-                conn = http.client.HTTPConnection(node.host, node.port, timeout=300.0)
-                conn.connect()
-                if conn.sock is not None:
-                    try:
-                        conn.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-                    except OSError:
-                        pass
-                conn.putrequest("POST", "/api/execute")
-                conn.putheader("Content-Type", "application/octet-stream")
-                conn.putheader("Content-Length", str(len(task["payload"])))
-                conn.putheader("User-Agent", "GPUHive-Coordinator")
-                conn.endheaders()
-                conn.send(task["payload"])
-
-                resp = conn.getresponse()
-                if resp.status != 200:
-                    raw_body = resp.read().decode("utf-8", errors="replace")
-                    raise RuntimeError(f"HTTP {resp.status}: {raw_body}")
-                body = resp.read()
-                out_tensors, out_meta = TensorProtocol.deserialize_tensors(body)
+                payload = task["payload"]
+                task["payload"] = None
+                out_tensors, out_meta = self._send_remote_slice(node, payload, timeout=300.0)
+                del payload
                 node_latencies[node.name] = (time.perf_counter() - node_t0) * 1000.0
                 return idx, out_tensors.get("output"), out_meta.get("metrics", {})
             except Exception as e:
                 with failed_lock:
                     failed_remote_nodes.append((node, e))
                 return idx, None, {"error": str(e)}
-            finally:
-                if conn:
-                    try:
-                        conn.close()
-                    except Exception:
-                        pass
 
         def _execute_custom_local_task(task: Dict[str, Any]) -> Tuple[int, np.ndarray, Dict[str, Any]]:
             idx = task["idx"]
@@ -828,6 +845,7 @@ class DistributedDispatcher:
             "per_device_timeline": per_device_timeline,
             "backend": "MULTI_NODE_DISTRIBUTED",
             "hardware_mode": "MULTI_NODE_DISTRIBUTED",
+            "transport_protocol": get_active_transport(),
             "config_hash": decision.get("config_hash", "000000") if decision else "000000",
             "security_gate2_passed": all(m.get("security_gate2_passed", True) for m in worker_metrics_list),
             "binary_cache_hit": "MULTI_NODE_RPC",

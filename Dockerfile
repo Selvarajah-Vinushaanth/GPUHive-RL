@@ -31,6 +31,7 @@ RUN python3 -m pip install --no-cache-dir --upgrade pip setuptools wheel && \
         "gymnasium>=0.29.0" \
         "jinja2>=3.1.0" \
         "requests>=2.28.0" \
+        "aioquic>=1.0.0" \
         "nvidia-ml-py>=12.0" \
         matplotlib \
         torch

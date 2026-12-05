@@ -31,10 +31,13 @@ class ClusterNode:
     network_gbps: float = field(default_factory=lambda: float(os.environ.get("GPUHIVE_NET_GBPS", "0.115")))
     online: bool = False
     last_seen: float = 0.0
+    transport: str = "quic"
 
     @property
     def url(self) -> str:
-        return f"http://{self.host}:{self.port}"
+        from gpuhive_runtime.config import get_active_transport
+        scheme = "quic" if get_active_transport() == "quic" else "http"
+        return f"{scheme}://{self.host}:{self.port}"
 
 
 class ClusterManager:
@@ -286,38 +289,67 @@ class ClusterManager:
                     node.ping_ms = 0.05
                     node.last_seen = time.time()
             else:
-                # Remote query with TCP_NODELAY to avoid Linux Nagle/Delayed-ACK ~35 ms stalls
-                import http.client
+                from gpuhive_runtime.config import get_active_transport
+                transport = get_active_transport()
                 t0 = time.perf_counter()
-                conn = None
-                try:
-                    conn = http.client.HTTPConnection(node.host, node.port, timeout=timeout)
-                    conn.connect()
-                    if conn.sock is not None:
-                        try:
-                            conn.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-                        except OSError:
-                            pass
-                    conn.request("GET", "/api/telemetry", headers={"User-Agent": "GPUHive-Coordinator", "Connection": "close"})
-                    resp = conn.getresponse()
-                    if resp.status == 200:
-                        data = json.loads(resp.read().decode("utf-8"))
-                        node.gpus = data.get("devices", [])
-                        node.online = True
-                        node.ping_ms = (time.perf_counter() - t0) * 1000.0
-                        node.last_seen = time.time()
-                    else:
+                if transport == "quic":
+                    from gpuhive_runtime.cluster.quic_transport import quic_request
+                    probe_timeout = min(float(timeout), 0.75)
+                    try:
+                        status, _hdrs, body = quic_request(
+                            host=node.host,
+                            port=node.port,
+                            method="GET",
+                            path="/api/telemetry",
+                            headers={"User-Agent": "GPUHive-Coordinator/QUIC"},
+                            timeout=probe_timeout,
+                        )
+                        if status == 200:
+                            data = json.loads(body.decode("utf-8"))
+                            node.gpus = data.get("devices", [])
+                            node.transport = str(data.get("transport", "quic"))
+                            node.online = True
+                            node.ping_ms = (time.perf_counter() - t0) * 1000.0
+                            node.last_seen = time.time()
+                        else:
+                            node.online = False
+                            node.ping_ms = 999.0
+                    except Exception:
                         node.online = False
                         node.ping_ms = 999.0
-                except Exception:
-                    node.online = False
-                    node.ping_ms = 999.0
-                finally:
-                    if conn is not None:
-                        try:
-                            conn.close()
-                        except Exception:
-                            pass
+                else:
+                    # Remote query with TCP_NODELAY to avoid Linux Nagle/Delayed-ACK ~35 ms stalls
+                    import http.client
+                    conn = None
+                    try:
+                        conn = http.client.HTTPConnection(node.host, node.port, timeout=timeout)
+                        conn.connect()
+                        if conn.sock is not None:
+                            try:
+                                conn.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                            except OSError:
+                                pass
+                        conn.request("GET", "/api/telemetry", headers={"User-Agent": "GPUHive-Coordinator/TCP", "Connection": "close"})
+                        resp = conn.getresponse()
+                        if resp.status == 200:
+                            data = json.loads(resp.read().decode("utf-8"))
+                            node.gpus = data.get("devices", [])
+                            node.transport = str(data.get("transport", "tcp"))
+                            node.online = True
+                            node.ping_ms = (time.perf_counter() - t0) * 1000.0
+                            node.last_seen = time.time()
+                        else:
+                            node.online = False
+                            node.ping_ms = 999.0
+                    except Exception:
+                        node.online = False
+                        node.ping_ms = 999.0
+                    finally:
+                        if conn is not None:
+                            try:
+                                conn.close()
+                            except Exception:
+                                pass
 
         if self.nodes:
             with ThreadPoolExecutor(max_workers=max(1, len(self.nodes))) as executor:
